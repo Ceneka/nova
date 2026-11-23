@@ -743,3 +743,89 @@ test('a custom drill stored only above level 1 is moved to level 1', () => {
 
     store.clear();
 });
+
+test('a custom drill copied into levels 2 and 3 is collapsed to level 1', () => {
+    // What every import made before this fix: the same balls written into all
+    // three levels. resolveDrillLevel() then saw a "stored" level for each
+    // star, so `stars` was always 1 and the star control did nothing at all on
+    // an imported drill.
+    store.clear();
+    const step = [[400, 4283, 20, 0, 50, 1, 1, 2, 4, 'back']];
+    const copy = () => JSON.parse(JSON.stringify(step));
+    store.set('custom_data', JSON.stringify({
+        'custom-a': [{ name: 'Copied', key: 'cust_A_copied' }],
+        'custom-b': [], 'custom-c': []
+    }));
+    store.set('custom_drills', JSON.stringify({
+        'cust_A_copied': { 1: copy(), 2: copy(), 3: copy(), random: false }
+    }));
+
+    S.initData();
+
+    const drill = S.currentDrills['cust_A_copied'];
+    assert.deepEqual([drill[2].length, drill[3].length], [0, 0], 'the copies are gone');
+    assert.equal(drill[1].length, 1, 'and the ball itself is untouched');
+
+    // The repair is persisted, and it gives the star control back.
+    assert.deepEqual(JSON.parse(store.get('custom_drills'))['cust_A_copied'][2], []);
+    const at3 = S.resolveDrillLevel('cust_A_copied', 3);
+    assert.deepEqual([at3.level, at3.stars], [1, 3]);
+
+    store.clear();
+});
+
+test('a custom level that is not a copy is left alone', () => {
+    // A drill whose level 2 was really tuned is somebody's work. The collapse
+    // above compares exact bytes, so this one keeps its level - and keeps
+    // playing it, which is what resolveDrillLevel() already supported.
+    store.clear();
+    const base = [[[400, 4283, 20, 0, 50, 1, 1, 2, 4, 'back']]];
+    const tuned = [[[900, 4500, 60, -5, 50, 1, 1, 6, 1, 'top']]];
+    store.set('custom_data', JSON.stringify({
+        'custom-a': [{ name: 'Tuned', key: 'cust_A_tuned' }],
+        'custom-b': [], 'custom-c': []
+    }));
+    store.set('custom_drills', JSON.stringify({
+        'cust_A_tuned': { 1: base, 2: tuned, 3: base, random: false }
+    }));
+
+    S.initData();
+
+    const drill = S.currentDrills['cust_A_tuned'];
+    assert.equal(drill[2].length, 1, 'the tuned level survives');
+    assert.deepEqual(drill[2], tuned);
+    assert.deepEqual(drill[3], [], 'the level that WAS a copy is still collapsed');
+
+    store.clear();
+});
+
+test('the shared CSV importer writes a custom drill at one stored level', () => {
+    store.clear();
+    S.initData();
+
+    // showToast() and the menu close are the only DOM this path touches.
+    const realDoc = globalThis.document;
+    globalThis.document = { getElementById: () => null };
+    let imported;
+    try {
+        imported = S.importCustomDrills(
+            'Set;Ball;Name;Speed;Spin;Type;Height;Drop;BPM;Reps\n'
+            + 'A;1;Imported;5;1;top;50;0;60;2\n'
+            + 'A;2;Imported;5;1;top;30;-5;60;2\n'
+        );
+    } finally {
+        globalThis.document = realDoc;
+    }
+
+    assert.equal(imported, true);
+    const key = S.userCustomDrills['custom-a'].find(d => d.name === 'Imported').key;
+    const drill = S.currentDrills[key];
+    assert.equal(drill[1].length, 2, 'both steps are on the base level');
+    assert.deepEqual([drill[2].length, drill[3].length], [0, 0], 'and nowhere else');
+
+    // Which is what makes the star control a modifier instead of a level picker.
+    const at3 = S.resolveDrillLevel(key, 3);
+    assert.deepEqual([at3.level, at3.stars], [1, 3]);
+
+    store.clear();
+});

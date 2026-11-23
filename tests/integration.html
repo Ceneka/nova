@@ -729,6 +729,20 @@ eq('Drill B1 ball has 2 variants', b1?.[1]?.[0]?.length, 2);
 const a2 = currentDrills[userCustomDrills['custom-a'].find(d => d.name === 'Drill A2')?.key];
 eq('an out-of-range bpm is clamped to the 30 floor', freqToBpm(a2?.[1]?.[0]?.[0][4]), 30);
 
+// A custom drill has ONE stored level: level 1. The importer used to write the
+// same balls into 1, 2 AND 3, so resolveDrillLevel() saw three stored levels,
+// `stars` stayed 1 for every one of them, and the star control silently did
+// nothing to any imported drill. Factory drills still keep their three
+// hand-tuned levels; that is the whole difference.
+eq('an imported custom drill is stored at level 1 only',
+   [1, 2, 3].map(l => (a1?.[l] || []).length), [2, 0, 0]);
+const a1Key = userCustomDrills['custom-a'].find(d => d.name === 'Drill A1')?.key;
+const a1At3 = resolveDrillLevel(a1Key, 3);
+eq('so three stars are a modifier on the base ball, not a stored level',
+   [a1At3.level, a1At3.stars], [1, 3]);
+ok('and the modifier really makes the ball harder',
+   applyStarLevel(a1At3.steps[0][0], a1At3.stars)[B.SPEED] > a1At3.steps[0][0][B.SPEED]);
+
 /* ---- 13. preset-inserted balls survive a save/normalize round trip ---- */
 openEditor('loop(b)');
 insertPresetIntoDrill('preset_fast_drive', 'variants');
@@ -809,6 +823,75 @@ eq('and a negative base height', Number(document.getElementById('pf-height').val
 eq('the summary follows it', document.getElementById('pf-summary').textContent,
    'Adds 9 balls (3 placements x 3 depths)');
 window.closePresetEditor();
+
+/* ---- 14b. the preset editor with a thumb: steppers and a tappable card ---- */
+// The same fix the drill editor got in the previous wave, for the same reason:
+// half of every number card was dead space, and a phone's decimal keypad has no
+// minus key - so a serve's negative height could not be typed at all from the
+// preset editor. Every press goes through handlePresetField(), which is the one
+// place that knows speed caps spin and drop caps scatter.
+{
+    const pf = (field) => document.getElementById(`pf-${field}`);
+    const cardOf = (field) => pf(field).closest('.editor-field');
+    const stepsOf = (field) => [...cardOf(field).querySelectorAll('.field-step')];
+
+    window.openPresetEditor('preset_short_under');
+    eq('a preset field still holds exactly one input', cardOf('height').querySelectorAll('input').length, 1);
+    eq('and two stepper buttons', stepsOf('height').length, 2);
+    ok('the steppers are buttons, not extra inputs',
+       stepsOf('height').every(b => b.tagName === 'BUTTON'));
+    ok('a stepper names the field it changes',
+       /Height/.test(stepsOf('height')[0].getAttribute('aria-label')),
+       stepsOf('height')[0].getAttribute('aria-label'));
+    eq('still seven numeric fields, so the suite and the coaches keep their order',
+       document.querySelectorAll('#preset-editor-body .editor-field input').length, 7);
+
+    // − is the only way to a negative height without a minus key.
+    const [downH, upH] = stepsOf('height');
+    const h0 = Number(pf('height').value);
+    upH.click();
+    eq('+ advances by the input’s own step', Number(pf('height').value), h0 + 1);
+    downH.click(); downH.click();
+    eq('- goes back past it, negative included', Number(pf('height').value), h0 - 1);
+    for (let i = 0; i < 300; i++) downH.click();
+    eq('- stops at the field floor, so a serve is reachable from a phone',
+       Number(pf('height').value), -50);
+    for (let i = 0; i < 300; i++) upH.click();
+    eq('+ stops at the ceiling', Number(pf('height').value), 100);
+
+    // The value is clamped by the preset handler, not by a second copy of the
+    // rules in the button: speed 10 leaves spin no room at all.
+    for (let i = 0; i < 40; i++) stepsOf('speed')[1].click();
+    eq('speed stops at 10', Number(pf('speed').value), 10);
+    eq('and the spin control it feeds follows', Number(pf('spin').max), 0);
+    eq('and so does the spin value', Number(pf('spin').value), 0);
+    eq('and the hint that names the ceiling', document.getElementById('pf-spin-max').textContent, t('unit.max', { n: 0 }));
+
+    for (let i = 0; i < 300; i++) stepsOf('reps')[0].click();
+    eq('reps cannot go below 1', Number(pf('reps').value), 1);
+    for (let i = 0; i < 300; i++) stepsOf('bpm')[1].click();
+    eq('bpm stops at the table’s 90', Number(pf('bpm').value), 90);
+
+    // The drop and the scatter share their 20 units of table, so stepping the
+    // drop has to move the scatter ceiling - which only the handler knows.
+    for (let i = 0; i < 400; i++) stepsOf('drop')[1].click();
+    eq('drop stops at the edge of the table', Number(pf('drop').value), 10);
+    eq('and the scatter it shares the table with is capped to match',
+       Number(pf('scatter').max), 0);
+    eq('with the number already clamped', Number(pf('scatter').value), 0);
+
+    // The whole card is the tap target, and a stepper does not get swallowed.
+    pf('reps').blur();
+    document.body.focus();
+    cardOf('bpm').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    ok('a tap on the card reaches its input', document.activeElement === pf('bpm'),
+       document.activeElement?.tagName + '.' + document.activeElement?.className);
+    const beforeStep = Number(pf('bpm').value);
+    stepsOf('bpm')[0].click();
+    eq('a tap on the stepper still steps', Number(pf('bpm').value), beforeStep - 1);
+
+    window.closePresetEditor();   // discard: the checks above edited a shipped preset
+}
 
 ok('sheet fits the viewport', document.querySelector('#preset-sheet .modal').getBoundingClientRect().height <= window.innerHeight,
    document.querySelector('#preset-sheet .modal').getBoundingClientRect().height + ' vs ' + window.innerHeight);
@@ -2476,6 +2559,53 @@ renderDrillButtons();
 // runs later still sees the state it expects.
 userCustomDrills['custom-b'].length = 0;
 localStorage.setItem('custom_data', JSON.stringify(userCustomDrills));
+
+/* ---- 19e-bis. an IA row opens its own steps, not one empty ball ---- */
+// Reported: tap the BODY of a row in the IA tab and the editor opens on a
+// single default ball, with none of the steps the assistant had built. The row
+// called openEditor() directly, and openEditor() is driven entirely by
+// currentDrills - an AI drill lives in nova_ai_drills, so it had nothing to
+// read. Favourites already went through openDrill(), which borrows the scratch
+// copy closeEditor() deletes again; the IA row did not.
+{
+    AIS.clearAiDrills();
+    const steps = [
+        [[500, 500, 10, 0, 50, 1, 1, 5, 2, 'top']],
+        [[400, 4283, 20, 0, 50, 1, 1, 2, 4, 'back']]
+    ];
+    const record = AIS.persistDrill({ name: 'Dos pasos', steps, source: 'text' });
+    renderDrillButtons();
+    const iaRowEl = () => document.querySelector('#view-ia .ia-row');
+
+    ok('the IA row is there to tap', !!iaRowEl());
+    iaRowEl().querySelector('.drill-main').click();
+    ok('tapping the row body opens the editor', document.getElementById('editor-modal').classList.contains('open'));
+    eq('titled with the drill name, not the clock-minted key',
+       document.getElementById('editor-drill-name').textContent, 'Dos pasos');
+    eq('holding every stored step, not one default ball',
+       document.querySelectorAll('#editor-body .ball-group').length, 2);
+    eq('and the stored numbers', [Number(document.getElementById('inp-speed-0-0').value),
+                                 Number(document.getElementById('inp-spin-1-0').value)], [5, 4]);
+
+    // Edit and save: it goes back to nova_ai_drills. Writing it into
+    // custom_drills would put it in the shared CSV and one CSV import away
+    // from deletion - the reason that store exists in the first place.
+    const repsInput = document.getElementById('inp-reps-1-0');
+    repsInput.value = '7';
+    window.handleEditorInput(1, 0, B.REPS, '7', repsInput);
+    saveDrillChanges();
+
+    const after = AIS.getAiDrills();
+    eq('the edit went back to the IA store, and only there', after.length, 1);
+    eq('under the same key', after[0]?.key, record.key);
+    eq('with the change', Number(after[0]?.steps[1][0][B.REPS]), 7);
+    ok('and nothing was written to custom_drills',
+       !(JSON.parse(localStorage.getItem('custom_drills') || '{}')[record.key]), record.key);
+    ok('the scratch copy the editor borrowed is gone', !currentDrills[record.key]);
+
+    AIS.deleteAiDrill(record.key);
+}
+renderDrillButtons();
 AIS.clearAiDrills();
 renderDrillButtons();
 

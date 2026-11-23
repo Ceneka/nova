@@ -8,7 +8,7 @@ import { sendPacket, packBall, bleState } from './bluetooth.js';
 import { showToast, clamp, toggleBodyScroll, drillKeyName } from './utils.js';
 import { t, drillDisplayName } from './i18n.js';
 import { uploadDrill } from './cloud.js';
-import { updateAiDrillSteps } from './aiStore.js';
+import { updateAiDrillSteps, getAiDrill } from './aiStore.js';
 import { applyRobotPosition, getRobotPosition } from './robotPosition.js';
 
 // --- Local State ---
@@ -937,6 +937,13 @@ function updateTitleDisplay(key) {
            const entry = userCustomDrills[catKey]?.find(d => d.key === key);
            displayName = entry ? entry.name : key.replace(/^cust_[A-C]_/, '');
         }
+    } else if (key.startsWith('ai_')) {
+        // An AI drill is named after the sentence that built it, and the name
+        // lives in nova_ai_drills. The key is a clock stamp plus a random
+        // suffix, so drillDisplayName() would title the editor with gibberish
+        // ("Ai Lx2 Abc9") directly above the drill's real steps. Not renameable
+        // here - that is what "Move to Custom A/B/C" is for.
+        displayName = getAiDrill(key)?.name || drillDisplayName(key);
     } else {
         displayName = drillDisplayName(key);
     }
