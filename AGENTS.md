@@ -919,9 +919,11 @@ the layout below is built on, not decoration.
   keeps every name on screen. The per-tab dot-grid icons went with the grid:
   seven copies of the same decoration were not an affordance.
 - **A drill row.** Play disc = run it (the only control that needs a robot, so
-  it is the only thing that dims when disconnected). Row body = edit it, with a
-  pencil and an `aria-label`. Grip = reorder on desktop. A custom set also
-  carries a "+" at the end of its list to create a drill.
+  it is the only thing that dims when disconnected; tapping it while
+  disconnected connects first and then plays - see "One tap to a drill"). Row
+  body = edit it, with a pencil and an `aria-label`. Grip = reorder on desktop.
+  A custom set also carries a "+" at the end of its list to create a drill, and
+  an empty set says what that "+" is for instead of showing a lone plus.
 - **The ball editor.** One card per step: a header (number, on/off, scatter) and
   a body with rotation, six fields and two controls - `Test`, and one `⋯` that
   holds Variant, Duplicate, Save as preset and Delete. The colours are the
@@ -961,9 +963,31 @@ at ~650px; it now begins at ~300px.
   Seven pills in a 3x3 grid left two holes and cost ~220px; the two-row strip
   is ~96px and every cell is used. The seven identical dot icons are gone -
   they were decoration duplicated seven times, and the label was always doing
-  the work.
+  the work. They are a real tablist: `<button role="tab" aria-selected
+  aria-controls>` inside `role="tablist"`, 44px tall, one roving tab stop, and
+  the arrow keys/Home/End move within the strip. `switchTab()` owns
+  `aria-selected`; a tab that does not say it is selected is a tab strip only a
+  sighted user can read.
+- **The "Drill Selection" row carries the ★ filter.** Favourites is a
+  cross-category view, **not an eighth tab** - the 3+4 strip is deliberate and
+  an eighth cell would leave a hole. The toggle is `aria-pressed`; while it is
+  on, no tab claims to be selected and the label says "Favorites". That label is
+  the one node whose text depends on state, so `data-i18n` is on it only while
+  the list is unfiltered: `applyI18n()` then owns the first paint (a Spanish
+  phone must not open on "Drill Selection"), and it cannot relabel a filtered
+  list.
+- **The hamburger and the menu rows are buttons.** `aria-expanded`, `aria-
+  controls="theme-menu"`, an `aria-label`; `ui.js` watches `#theme-menu`'s class
+  with a MutationObserver rather than trusting the four call sites that close
+  the menu (two of them are in `state.js`) to keep the attribute honest. The
+  dropdown is still **inside** the sticky header - see Conventions.
 - **A drill row is play, name, edit.** The green disc is a real `<button>`,
-  and only it needs a robot (`handleDrillClick`). The body of the row is
+  and only it needs a robot (`handleDrillClick`). Two small chips can follow the
+  ball count in the row's meta line: **"Last"** for the drill just played (it
+  used to be a 6px dot painted at `right: 12px`, which is exactly where the
+  pencil sits, so it read as a green blob on the edit glyph) and **★** for a
+  favourite. Both are words/glyphs rather than colour alone, which is what
+  survives 2m and colour blindness. The body of the row is
   another `<button>` that opens the editor, with a pencil affordance that is
   always visible on touch and on hover on desktop. This is the fix for "a tap
   starts a drill and I cannot get to the editor": the common action got an
@@ -971,6 +995,49 @@ at ~650px; it now begins at ~300px.
   rather than buttons, because a button cannot contain a button; the grip
   still reorders on desktop only, since HTML5 drag-and-drop does not fire on
   touch.
+
+### One tap to a drill, and one to reconnect
+
+Pressing ▶ with no robot used to be a dead end: a toast, then Connect, then the
+system picker, then ▶ again - three taps and a dialog for the first ball of
+every session. The play disc is a user gesture, which is exactly what
+`connectDevice()` needs, so `handleDrillClick()` (in `ui.js`, bound to
+`window` by `main.js`) spends the tap bringing the link up and remembers the
+drill it was for. `connection-changed` starts that drill when the handshake
+finishes.
+
+- **The pending drill is deliberately forgettable**: replaced by another play
+  tap, dropped on a failed or cancelled connection, dropped on a disconnect, and
+  dropped after `PENDING_MS` (120s, `setPendingStartTimeout()` is the seam).
+  A drill that starts by itself ten minutes later is a robot firing a ball at
+  somebody who left the table - and the row's "starting" state has to come back
+  off with it, or a failed connect leaves a row looking like it is running.
+- **It lives in `ui.js`, not `main.js`.** A `window.*` handler cannot be driven
+  by the suite without booting the whole app (and `main.js` registers the
+  service worker, which under `--virtual-time-budget` never settles when it
+  succeeds). `main.js` only binds it.
+- **Web Bluetooth is checked before the tap does anything.** Every iOS browser
+  lacks it; "Pick your robot…" for a picker that cannot open is a dead spinner.
+  The same guard is at the top of `connectDevice()`.
+
+**Reconnect skips the picker.** `nova_last_robot` remembers the device **id**
+once the handshake completes - not when the device was picked, because a device
+that never authorised is not a robot to reconnect to. `connectDevice()` then
+tries `navigator.bluetooth.getDevices()` and `gatt.connect()` on that device
+before it ever opens the picker; `watchAdvertisements()` is called when it
+exists and raced against `ADVERTISE_WAIT`, but it only ever *shortens* the wait
+(a robot that is already connected is not advertising, so not hearing it is not
+evidence it is off).
+
+Three rules, all of which are "fall through to the picker, never to an error":
+
+- no `getDevices` API, no stored id, or a device the browser no longer has →
+  the picker, immediately.
+- the remembered device fails to connect (off, out of range, held by another
+  tab) → the picker, not a failure toast. `linkDevice()` therefore returns its
+  error instead of reporting it; only the picked device's failure is fatal.
+- the whole attempt is inside the existing GATT/handshake watchdogs, so a
+  remembered robot that hangs ends where it always did.
 
 ### The editor card
 
@@ -995,6 +1062,39 @@ outline.
 editor, so the balls you had just added were behind it and the insert looked
 like it had done nothing. The listener is in `editor.js` (the `preset-insert`
 event) rather than `presetUi.js`: the editor owns the outcome.
+
+## Favourites
+
+`js/favourites.js` + `nova_favourites`: a star in the editor header, and a ★
+toggle in the "Drill Selection" row that swaps the list for a cross-category
+favourites view.
+
+- **A list of keys, in its own storage key.** Not a `custom-ia`-style set inside
+  `custom_data`, for the same reason AI drills are not: `importCustomDrills()`
+  rebuilds `custom_data` from scratch, so anything kept there is one CSV import
+  away from deletion - including one the user just exported. A key also means a
+  favourite follows the drill when it is edited.
+- **Never in the shared drill CSV.** That column set is a frozen compatibility
+  surface, and "I like this" is not a property of a ball.
+- **Hostile input, and nothing throws.** A hand-edited, truncated or non-array
+  value reads as "no favourites"; a full `localStorage` costs the favourite and
+  nothing else. `tests/favourites.test.mjs` pins this - a favourite is the
+  smallest thing the app keeps, and it must never cost somebody their drills.
+- **Unknown keys are skipped when rendering, never deleted on read.** The drill
+  can come back (a restore, a re-import), and a list that prunes itself cannot
+  survive one. Keys are compared, never interpolated into a selector.
+- **The editor does not know the star exists.** `favourites.js` resolves the
+  open drill from the title the editor already renders (`drillDisplayName(key)`,
+  or the custom name) using the `drill-editor-state` event, and hides the star
+  when a title resolves to two drills. That is why the editor module is
+  untouched, and why a drill whose title nobody can tell apart does not get a
+  star that might hit the wrong one.
+- **AI drills work too.** Their owning store is `nova_ai_drills`, so a favourite
+  row opens them by borrowing the same scratch `currentDrills` copy the
+  assistant's panel makes, and plays them through `window.playAiDrill`.
+- **The star is `--primary`, not `--spin-top`.** Amber means topspin everywhere
+  else in the editor; a gold star next to a blue BACK capsule reads as a
+  rotation setting.
 
 ## Design
 
@@ -1162,8 +1262,11 @@ load-bearing rather than taste:
 - **Storage keys**: `custom_drills`, `custom_data`, `drill_order`,
   `user_defaults`, `nova_stats`, `nova_theme_pref`, `nova_last_played`,
   `nova_ball_presets`, `nova_sessions`, `nova_active_session`, `nova_lang`,
-  `nova_ai_drills`, `nova_ai_config`, `nova_robot_position`, plus the account
-  trio `nova_account`, `nova_last_sync`, `nova_api_base`.
+  `nova_ai_drills`, `nova_ai_config`, `nova_robot_position`, `nova_favourites`,
+  `nova_last_robot`, plus the account trio `nova_account`, `nova_last_sync`,
+  `nova_api_base`. `nova_favourites` travels in a backup (it is user content);
+  `nova_last_robot` is a Bluetooth device id and stays on the phone -
+  `LOCAL_ONLY_KEYS` in `sync.js` says so, and `tests/account.test.mjs` pins it.
   `factoryReset()` wipes all of them (it calls `localStorage.clear()`; the key
   list here is documentation, not a second implementation).
   `nova_api_base` is developer-only — there is no UI that writes it.
@@ -1417,6 +1520,14 @@ auth handshake. It covers the happy path, the connect/handshake watchdogs, a
 dismissed picker, a GATT failure, a device missing the write channel, and
 rapid double-taps.
 
+The fake also answers `getDevices()`, carries an `id`, and can hang the picker
+or refuse `watchAdvertisements()` - that is how the reconnect path is checked:
+a remembered robot with no picker at all, a grant the browser has forgotten, a
+remembered robot that is off, and a browser with no `getDevices` to begin with.
+The pending "connect, then start" drill is checked in the same block: it starts
+on ready, is replaced by a second tap, and is dropped on a failed connection and
+on the timeout.
+
 **Two ordering rules in `connectDevice()` are load-bearing.** Both were bugs
 that presented as "nothing happens, click Connect again":
 
@@ -1428,7 +1539,15 @@ that presented as "nothing happens, click Connect again":
    branch and is thrown away.
 
 `setConnectTimeouts()` exists so the watchdogs can be tested without a 10s
-wait. Do not remove it as "test-only cruft".
+wait, and `setAdvertiseWait()` for the same reason - the reconnect path must not
+add a second to every Connect. Do not remove either as "test-only cruft".
+
+**`sendPacket()` queues writes on one promise chain, and a rejected link poisons
+it.** A packet that was queued for a link that has already gone leaves
+`writeLock` rejected, so the *next* connection's first packet fails with the
+previous error ("cannot read properties of null") and the connection dies for
+no visible reason. The suite waits one turn before it tears the fake robot down
+for exactly this reason. Fixing it belongs in `sendPacket`, not in a caller.
 
 ## Things that look like bugs but are not
 

@@ -105,6 +105,7 @@ const PRECACHE = [
     'js/cloud.js',
     'js/constants.js',
     'js/editor.js',
+    'js/favourites.js',
     'js/i18n.js',
     'js/locales/en.js',
     'js/locales/es.js',

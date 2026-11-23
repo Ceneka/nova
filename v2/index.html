@@ -64,9 +64,16 @@
                     <line x1="12" y1="18.5" x2="12" y2="22"></line>
                 </svg>
             </button>
-            <div class="menu-btn" onclick="toggleMenu()">
-                <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
-            </div>
+            <!-- A real <button>: the old <div onclick> had no accessible name,
+                 could not be focused, and its 36px box was the smallest target
+                 in the header. aria-expanded is kept honest by ui.js, which
+                 observes the menu's class rather than trusting four call
+                 sites to remember. -->
+            <button type="button" class="menu-btn" onclick="toggleMenu()"
+                    aria-expanded="false" aria-controls="theme-menu"
+                    data-i18n-attr="aria-label:a11y.mainMenu;title:a11y.mainMenu">
+                <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+            </button>
         </div>
 
         <!-- The dropdown lives INSIDE the header, and that is load-bearing.
@@ -83,22 +90,21 @@
              like a dead button. -->
         <div id="theme-menu" class="theme-menu">
         <div class="menu-title" data-i18n="menu.drill">Drill</div>
-        <!-- The colour chips stand in for the icon each row would have. They
-             are decorative, so they follow the palette's semantic colours
-             rather than carrying hexes of their own - two of the originals
-             (#0984e3, #f5a623) were not in the palette at all after the
-             redesign. -->
-        <div class="theme-item" onclick="window.handleDownloadDialog()">
+        <!-- The rows are <button>s, not <div onclick>s: a menu of five
+             unfocusable divs is a menu a keyboard cannot use, and the app's
+             own rule is that a control is a control. The colour chips stand in
+             for the icon each row would have. -->
+        <button type="button" class="theme-item" onclick="window.handleDownloadDialog()">
             <span class="color-preview" style="background:var(--spin-back)"></span> <span data-i18n="menu.downloadDrill">Download Drill</span>
-        </div>
+        </button>
 
-        <div class="theme-item" onclick="exportCustomDrills()"><span class="color-preview" style="background:var(--text)"></span> <span data-i18n="menu.exportDrills">Export Drills</span></div>
-        <div class="theme-item" onclick="document.getElementById('csv-input').click()"><span class="color-preview" style="background:var(--text)"></span> <span data-i18n="menu.importDrills">Import Drills</span></div>
+        <button type="button" class="theme-item" onclick="exportCustomDrills()"><span class="color-preview" style="background:var(--text)"></span> <span data-i18n="menu.exportDrills">Export Drills</span></button>
+        <button type="button" class="theme-item" onclick="document.getElementById('csv-input').click()"><span class="color-preview" style="background:var(--text)"></span> <span data-i18n="menu.importDrills">Import Drills</span></button>
 
         <div style="border-top: 1px solid var(--border); margin: 5px 0;"></div>
 
-        <div class="theme-item" onclick="window.openSettings()"><span class="color-preview" style="background:var(--spin-top)"></span> <span data-i18n="menu.settings">Settings</span></div>
-        <div class="theme-item" onclick="window.openAboutModal()" data-i18n="menu.about">About</div>
+        <button type="button" class="theme-item" onclick="window.openSettings()"><span class="color-preview" style="background:var(--spin-top)"></span> <span data-i18n="menu.settings">Settings</span></button>
+        <button type="button" class="theme-item" onclick="window.openAboutModal()" data-i18n="menu.about">About</button>
         </div>
     </header>
 
@@ -114,7 +120,9 @@
     <section class="session-card" id="session-card">
         <div class="session-state">
             <span class="conn-dot" id="conn-dot" aria-hidden="true"></span>
-            <span class="conn-label" id="status-text" data-i18n="status.disconnected">Disconnected</span>
+            <!-- aria-live: the dot is decorative, so the words beside it are the
+                 whole state, and they change without the user asking. -->
+            <span class="conn-label" id="status-text" role="status" aria-live="polite" data-i18n="status.disconnected">Disconnected</span>
             <button id="btn-connect" class="btn-connect" data-i18n="action.connect">Connect</button>
         </div>
 
@@ -188,51 +196,81 @@
         </details>
     </section>
 
-    <div class="section-label" data-i18n="label.drillSelection">Drill Selection</div>
+    <!-- The star filter lives here rather than as an eighth tab: the 3+4 strip
+         is a deliberate layout (a 3x3 grid left two holes and cost ~120px) and
+         a cross-category list is not a category. ui.js swaps this label to
+         "Favorites" while the filter is on, and keeps the data-i18n attribute
+         only while it is off, so applyI18n() owns the first paint and a
+         language switch never relabels a filtered list. -->
+    <div class="section-label-row">
+        <div class="section-label" id="label-drill-selection" data-i18n="label.drillSelection">Drill Selection</div>
+        <button type="button" class="fav-toggle" id="btn-favourites"
+                onclick="window.toggleFavouritesView()"
+                aria-pressed="false" aria-controls="view-favourites"
+                data-i18n-attr="aria-label:favourites.title;title:favourites.title">☆</button>
+    </div>
 
     <!-- Two rows instead of a 3x3 grid: the factory drills read as one group and
          the user's own sets as another, and the whole strip costs half the
          height. The icons were seven copies of the same decoration and are
-         gone; the label is the affordance. -->
-    <div class="tabs-container">
+         gone; the label is the affordance.
+
+         A real tablist: buttons (focusable, Enter/Space), role="tab", and
+         aria-selected maintained by switchTab() - the arrow keys move within
+         the strip, which is what role="tab" promises. -->
+    <div class="tabs-container" role="tablist" data-i18n-attr="aria-label:label.drillSelection">
         <div class="tab-row">
-            <div class="tab-btn active" onclick="switchTab('basic', this)"><span data-i18n="tab.basic">Basic</span></div>
-            <div class="tab-btn" onclick="switchTab('combined', this)"><span data-i18n="tab.combined">Combined</span></div>
-            <div class="tab-btn" onclick="switchTab('complex', this)"><span data-i18n="tab.complex">Complex</span></div>
+            <button type="button" class="tab-btn active" id="tab-basic" role="tab"
+                    data-tab="basic" aria-selected="true" aria-controls="view-basic"
+                    onclick="switchTab('basic', this)"><span data-i18n="tab.basic">Basic</span></button>
+            <button type="button" class="tab-btn" id="tab-combined" role="tab"
+                    data-tab="combined" aria-selected="false" aria-controls="view-combined"
+                    onclick="switchTab('combined', this)"><span data-i18n="tab.combined">Combined</span></button>
+            <button type="button" class="tab-btn" id="tab-complex" role="tab"
+                    data-tab="complex" aria-selected="false" aria-controls="view-complex"
+                    onclick="switchTab('complex', this)"><span data-i18n="tab.complex">Complex</span></button>
         </div>
         <div class="tab-row tab-row-4">
-            <div class="tab-btn"
+            <button type="button" class="tab-btn" id="tab-custom-a" role="tab"
+                 data-tab="custom-a" aria-selected="false" aria-controls="view-custom-a"
                  onclick="switchTab('custom-a', this)"
                  ondrop="window.handleTabDrop(event, 'custom-a')"
                  ondragover="window.allowTabDrop(event)">
                 <span data-i18n="tab.custom-a">Custom A</span>
-            </div>
-            <div class="tab-btn"
+            </button>
+            <button type="button" class="tab-btn" id="tab-custom-b" role="tab"
+                 data-tab="custom-b" aria-selected="false" aria-controls="view-custom-b"
                  onclick="switchTab('custom-b', this)"
                  ondrop="window.handleTabDrop(event, 'custom-b')"
                  ondragover="window.allowTabDrop(event)">
                 <span data-i18n="tab.custom-b">Custom B</span>
-            </div>
-            <div class="tab-btn"
+            </button>
+            <button type="button" class="tab-btn" id="tab-custom-c" role="tab"
+                 data-tab="custom-c" aria-selected="false" aria-controls="view-custom-c"
                  onclick="switchTab('custom-c', this)"
                  ondrop="window.handleTabDrop(event, 'custom-c')"
                  ondragover="window.allowTabDrop(event)">
                 <span data-i18n="tab.custom-c">Custom C</span>
-            </div>
+            </button>
             <!-- The assistant's own category. It is NOT a custom set: AI drills
                  live in nova_ai_drills, so importing a CSV cannot reach them and
                  they are not in the shared drill file until one is moved. -->
-            <div class="tab-btn" onclick="switchTab('ia', this)"><span data-i18n="tab.ia">IA</span></div>
+            <button type="button" class="tab-btn" id="tab-ia" role="tab"
+                    data-tab="ia" aria-selected="false" aria-controls="view-ia"
+                    onclick="switchTab('ia', this)"><span data-i18n="tab.ia">IA</span></button>
         </div>
     </div>
 
-    <div id="view-basic" class="drill-list"></div>
-    <div id="view-combined" class="drill-list hidden"></div>
-    <div id="view-complex" class="drill-list hidden"></div>
-    <div id="view-custom-a" class="drill-list hidden"></div>
-    <div id="view-custom-b" class="drill-list hidden"></div>
-    <div id="view-custom-c" class="drill-list hidden"></div>
-    <div id="view-ia" class="drill-list hidden"></div>
+    <div id="view-basic" class="drill-list" role="tabpanel" aria-labelledby="tab-basic"></div>
+    <div id="view-combined" class="drill-list hidden" role="tabpanel" aria-labelledby="tab-combined"></div>
+    <div id="view-complex" class="drill-list hidden" role="tabpanel" aria-labelledby="tab-complex"></div>
+    <div id="view-custom-a" class="drill-list hidden" role="tabpanel" aria-labelledby="tab-custom-a"></div>
+    <div id="view-custom-b" class="drill-list hidden" role="tabpanel" aria-labelledby="tab-custom-b"></div>
+    <div id="view-custom-c" class="drill-list hidden" role="tabpanel" aria-labelledby="tab-custom-c"></div>
+    <div id="view-ia" class="drill-list hidden" role="tabpanel" aria-labelledby="tab-ia"></div>
+    <!-- Filled by ui.js while the star filter is on. Not a tab, so not a
+         tabpanel: it is the same list, filtered. -->
+    <div id="view-favourites" class="drill-list hidden"></div>
 
     <div class="footer-row">
         <!-- The running totals are also the way into the statistics screen.
@@ -313,7 +351,10 @@
     </div>
 </div>
 
-<div id="toast" data-i18n="toast.default">Notification</div>
+<!-- role="status" + aria-live: showToast() only rewrites the text of this node
+     in place, so without it every failure path in the app - including "the
+     robot is not connected" - was silent to a screen reader. -->
+<div id="toast" role="status" aria-live="polite" data-i18n="toast.default">Notification</div>
 <div id="editor-modal" class="modal-overlay">
     <div class="modal">
         <div class="modal-header">
@@ -325,6 +366,16 @@
                 <div class="modal-close" onclick="closeEditor()">×</div>
             </div>
             <div class="header-actions">
+                <!-- One star, toggling the open drill's membership of the
+                     Favorites view. Shown/hidden and painted by
+                     js/favourites.js, which resolves the open drill from the
+                     editor's own 'drill-editor-state' announcement - the editor
+                     does not have to know this exists. -->
+                <button type="button" class="btn-header-fav" id="btn-editor-favourite"
+                        hidden onclick="window.toggleFavouriteForOpenDrill()"
+                        aria-pressed="false" aria-label="Add to favourites" title="Add to favourites">
+                    <span id="editor-fav-glyph" aria-hidden="true">☆</span>
+                </button>
                 <button class="btn-header-share" onclick="window.handleShareDrill()" data-i18n-attr="title:editor.shareDrill">
                     <svg viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
                 </button>
@@ -380,10 +431,12 @@
             <div class="modal-close" onclick="window.closeDownloadModal()">×</div>
         </div>
         <div class="modal-body" style="display:flex; flex-direction:column; gap:20px; padding-top:15px;">
-            <div class="control-pill" style="box-shadow:none; border:1px solid var(--border);">
+            <div class="control-pill">
                 <label data-i18n="label.shareCode">Share Code</label>
-                <input type="text" id="dl-code" data-i18n-attr="placeholder:placeholder.shareCode" placeholder="ABC123" maxlength="6" 
-                       style="text-align:center; letter-spacing:4px; text-transform:uppercase; font-size:1.6rem; color:var(--primary); font-weight:800;">
+                <!-- The box is the pill's; the field itself is transparent, so
+                     it follows the theme instead of painting a browser-default
+                     white rectangle in the middle of a dark modal. -->
+                <input type="text" id="dl-code" data-i18n-attr="placeholder:placeholder.shareCode" placeholder="ABC123" maxlength="6">
             </div>
             <div>
                 <div class="section-label" style="text-align:center; margin-bottom:8px;" data-i18n="label.selectDestination">Select Destination</div>
@@ -407,10 +460,9 @@
             <div class="modal-close" onclick="window.closeSaveAsModal()">×</div>
         </div>
         <div class="modal-body" style="display:flex; flex-direction:column; gap:20px; padding-top:15px;">
-            <div class="control-pill" style="box-shadow:none; border:1px solid var(--border);">
+            <div class="control-pill">
                 <label data-i18n="label.drillNameMax40">Drill Name (Max 40)</label>
-                <input type="text" id="save-name" data-i18n-attr="placeholder:placeholder.myNewDrill" placeholder="My New Drill" maxlength="40" 
-                       style="text-align:center; font-size:1.2rem; color:var(--primary); font-weight:800; background:transparent;">
+                <input type="text" id="save-name" data-i18n-attr="placeholder:placeholder.myNewDrill" placeholder="My New Drill" maxlength="40">
             </div>
             <div>
                 <div class="section-label" style="text-align:center; margin-bottom:8px;" data-i18n="label.selectDestination">Select Destination</div>

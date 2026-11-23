@@ -37,7 +37,8 @@ import {
     toggleMenu, 
     switchTab, 
     updateStatsUI,
-    showSessionSummary 
+    showSessionSummary,
+    handleDrillClick
 } from './ui.js';
 
 import { showToast, drillKeyName } from './utils.js';
@@ -84,6 +85,11 @@ document.addEventListener('DOMContentLoaded', () => {
     initData();
     initStats(); // seals any session a previous page left open
     renderDrillButtons();
+    // First paint has no connection event to wait for. Without this every play
+    // disc rendered as ready while the row above it said Disconnected, and the
+    // truth only arrived as a toast after a tap. renderDrillButtons() re-applies
+    // it too, for rows built after a tab switch.
+    updateDrillButtonStates();
     updateStatsUI();
     renderRobotPosition();
     updateSetupSummary();
@@ -303,15 +309,7 @@ window.stopRun = stopRun;
 // the real page - including tools/screenshots.mjs.
 window.startDrillSequence = startDrillSequence;
 
-window.handleDrillClick = (key, btn) => {
-    if (!bleState.isConnected) {
-        showToast(t('toast.notConnected'));
-        return;
-    }
-    document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
-    btn.classList.add('running');
-    startDrillSequence(key);
-};
+window.handleDrillClick = handleDrillClick;
 
 // --- DOWNLOAD MODAL LOGIC (New) ---
 
@@ -413,7 +411,7 @@ window.performDownload = async () => {
         window.closeDownloadModal();
         
         // Auto-switch to the target tab
-        const tabBtn = document.querySelector(`.tab-btn[onclick*="${selectedDownloadCat}"]`);
+        const tabBtn = document.querySelector(`.tab-btn[data-tab="${selectedDownloadCat}"]`);
         if (tabBtn) switchTab(selectedDownloadCat, tabBtn);
 
         showToast(t('toast.importedTo', { bank: catChar }));

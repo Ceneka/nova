@@ -41,6 +41,10 @@ export const SYNC_KEYS = [
     'user_defaults',
     'nova_ball_presets',
     'nova_ai_drills',
+    // Which drills this person actually uses. A list of keys, not of drills, so
+    // it is harmless to carry and worth carrying: it is the one thing on the
+    // main screen that took a human decision to create.
+    'nova_favourites',
     'nova_stats',
     'nova_sessions',
     'nova_active_session',
@@ -51,7 +55,15 @@ export const SYNC_KEYS = [
 ];
 
 /** Keys that must never leave the device, restated so the pairing is visible. */
-export const LOCAL_ONLY_KEYS = ['nova_ai_config', 'nova_account', 'nova_api_base'];
+export const LOCAL_ONLY_KEYS = [
+    'nova_ai_config',
+    'nova_account',
+    'nova_api_base',
+    // A Bluetooth device id, which identifies this phone's pairing, not the
+    // person. Restoring it onto another phone would point at a radio that is
+    // not there.
+    'nova_last_robot'
+];
 
 const LAST_SYNC_KEY = 'nova_last_sync';
 

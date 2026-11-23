@@ -70,6 +70,20 @@ test('the stored credentials and the dev API override never travel either', () =
     assert.ok(!JSON.stringify(bundle).includes('a-refresh-token'));
 });
 
+test('favourites travel, the remembered robot does not', () => {
+    reset();
+    // Favourites are a decision the person made and would miss on a new phone.
+    local.setItem('nova_favourites', JSON.stringify(['push(b)']));
+    // A Bluetooth device id identifies this phone's pairing, not the person.
+    local.setItem('nova_last_robot', 'bluetooth-device-id');
+
+    const bundle = collectBundle();
+
+    assert.deepEqual(bundle.nova_favourites, ['push(b)'], 'favourites are user content');
+    assert.equal(bundle.nova_last_robot, undefined, 'a device id stays on the device');
+    assert.ok(LOCAL_ONLY_KEYS.includes('nova_last_robot'));
+});
+
 test('a key that will not parse is kept as its raw string, not dropped', () => {
     reset();
     local.setItem('nova_theme_pref', 'night');

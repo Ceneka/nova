@@ -89,7 +89,10 @@ export const es = {
         positionShort: 'Pos {n}',
         repsShort: '{n} reps',
         timeShort: '{n}s',
-        pauseShort: '{n}s'
+        pauseShort: '{n}s',
+        // El chip de la fila del ejercicio. Antes era un punto de 6px pintado
+        // encima del lápiz, que no decía nada en palabras.
+        lastPlayed: 'Último'
     },
 
     // --- index.html + main.js: la grilla de nueve posiciones del robot. Los
@@ -181,6 +184,7 @@ export const es = {
     // --- bluetooth.js: los mensajes de una conexion fallida ---
     ble: {
         pickerFailed: 'No se pudo abrir el selector de dispositivos',
+        unsupported: 'Este navegador no puede hablar con el robot. Abrí la app en Chrome en Android.',
         noAnswer: 'El robot no respondió. Acércalo, comprueba que está encendido y vuelve a intentarlo.',
         noAuthorise: 'Conectado al robot, pero no terminó la autorización. Inténtalo de nuevo.',
         alreadyConnected: 'Ese robot sigue conectado en otra pestaña. Desconéctalo e inténtalo de nuevo.',
@@ -392,6 +396,19 @@ export const es = {
         }
     },
 
+    // --- ui.js: un set Personal vacío ---
+    custom: {
+        emptySet: 'Todavía no tenés ejercicios acá. Tocá + para crear uno.'
+    },
+
+    // --- favourites.js + ui.js: la estrella del editor y el filtro ★ ---
+    favourites: {
+        title: 'Favoritos',
+        add: 'Agregar a favoritos',
+        remove: 'Quitar de favoritos',
+        empty: 'Todavía no tenés favoritos. Abrí un ejercicio y tocá la estrella.'
+    },
+
     // --- aiConfig.js + settingsUi.js: la sección del asistente IA ---
     settingsAi: {
         section: 'Asistente IA',
@@ -579,7 +596,13 @@ export const es = {
     toast: {
         default: 'Notificación',
         installing: 'Instalando Nova…',
-        notConnected: 'Dispositivo no conectado',
+        // Una instrucción, no un estado: "Dispositivo no conectado" describía el
+        // mundo en vez de decir qué hacer.
+        notConnected: 'Conectá el robot para jugar un ejercicio.',
+        connectAndPlay: 'Conectando… el ejercicio arranca cuando el robot esté listo',
+        pendingExpired: 'El robot no se conectó, así que el ejercicio no arrancó. Tocá ▶ para probar de nuevo.',
+        favouriteAdded: 'Agregado a favoritos',
+        favouriteRemoved: 'Quitado de favoritos',
         configSaved: 'Configuración guardada',
         openDrillFirst: 'Abre un ejercicio primero',
         presetNotFound: 'Preset no encontrado',
@@ -666,6 +689,8 @@ export const es = {
     a11y: {
         backToDrills: 'Volver a los ejercicios',
         backToSettings: 'Volver a los ajustes',
+        // El menú hamburguesa no tenía nombre accesible.
+        mainMenu: 'Menú principal',
         deleteDrill: 'Eliminar',
         deletePreset: 'Eliminar preset',
         deleteSessionFrom: 'Eliminar la sesión del {when}',

@@ -76,7 +76,10 @@ export const en = {
         positionShort: 'Pos {n}',
         repsShort: 'Reps {n}',
         timeShort: 'Time {n}s',
-        pauseShort: '{n}s'
+        pauseShort: '{n}s',
+        // The chip in a drill row's meta line. The mark used to be a 6px dot
+        // painted on top of the pencil, which said nothing in words.
+        lastPlayed: 'Last'
     },
 
     // --- index.html + main.js: the nine-square robot position grid. The names
@@ -172,6 +175,9 @@ export const en = {
     //     thing anyone does at the table. ---
     ble: {
         pickerFailed: 'Could not open the device picker',
+        // Every iOS browser, and any desktop browser without Web Bluetooth.
+        // "Pick your robot…" for a picker that cannot open is a dead spinner.
+        unsupported: 'This browser cannot talk to the robot. Open the app in Chrome on Android.',
         noAnswer: 'The robot did not answer. Move it closer, make sure it is on, then try again.',
         noAuthorise: 'Connected to the robot but it did not finish authorising. Try again.',
         alreadyConnected: 'That robot is still connected to another tab. Disconnect it and try again.',
@@ -386,6 +392,21 @@ export const en = {
         }
     },
 
+    // --- ui.js: an empty Custom A/B/C set ---
+    custom: {
+        // The empty set used to be a lone "+" in the middle of nothing. The + is
+        // still the action; this is the sentence that says what it does.
+        emptySet: 'Nothing here yet. Tap + to create one.'
+    },
+
+    // --- favourites.js + ui.js: the star in the editor and the ★ filter ---
+    favourites: {
+        title: 'Favorites',
+        add: 'Add to favorites',
+        remove: 'Remove from favorites',
+        empty: 'No favorites yet. Open a drill and tap the star.'
+    },
+
     // --- aiConfig.js + settingsUi.js: the AI assistant settings section ---
     settingsAi: {
         section: 'AI assistant',
@@ -590,7 +611,13 @@ export const en = {
     toast: {
         default: 'Notification',
         installing: 'Installing Nova…',
-        notConnected: 'Device not connected',
+        // A statement, not an instruction: "Device not connected" told someone
+        // at a table what the world looks like instead of what to do about it.
+        notConnected: 'Connect the robot to play a drill.',
+        connectAndPlay: 'Connecting… the drill starts when the robot is ready',
+        pendingExpired: 'The robot did not connect, so the drill did not start. Tap ▶ to try again.',
+        favouriteAdded: 'Added to favorites',
+        favouriteRemoved: 'Removed from favorites',
         configSaved: 'Configuration saved',
         openDrillFirst: 'Open a drill first',
         presetNotFound: 'Preset not found',
@@ -677,6 +704,8 @@ export const en = {
     a11y: {
         backToDrills: 'Back to drills',
         backToSettings: 'Back to settings',
+        // The hamburger had no accessible name at all.
+        mainMenu: 'Main menu',
         deleteDrill: 'Delete',
         deletePreset: 'Delete preset',
         deleteSessionFrom: 'Delete session from {when}',
