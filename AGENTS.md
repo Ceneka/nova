@@ -1196,7 +1196,7 @@ that needed care:
 
 - **Factory drill keys are storage** — they are the `custom_drills` object
   keys and the `Set` column of the shared CSV. `drillDisplayName()` composes
-  the *label* from tokens (`push(b)` → `Saque(Rev.)`) and returns custom keys
+  the *label* from tokens (`push(b)` → `Saque (Rev.)`) and returns custom keys
   verbatim. `ui.js`, `editor.js` and `statsUi.js` each used to have their own
   copy of this; they now share the one in `i18n.js`, which is why switching
   language re-labels all three at once. The suite asserts the English output
@@ -1220,6 +1220,53 @@ reason themes are: it is a setting, not a mid-session action. The first visit
 picks the language from `navigator.languages`; any later choice is stored in
 `nova_lang` and always wins, so a trip through an English browser cannot undo
 it.
+
+### One word per concept
+
+The Spanish is **rioplatense voseo** — "tocá", "elegí", "probá", "acá" — and it
+uses one word for each concept. A new string that reaches for a synonym is a
+bug even when the synonym is correct Spanish: the app is read at a table, and
+nobody should have to work out that "posición" and "lateral" are one axis.
+
+| Concept | Spanish | Not |
+| --- | --- | --- |
+| drill | **ejercicio** | drill, rutina |
+| ball | **pelota** | bola (Peninsular, and it means other things) |
+| serve | **saque** | — |
+| backspin | **cortado** / **corte** | backspin |
+| topspin | **top** | liftado |
+| sidespin | **efecto lateral** | sidespin, sideways, "lateral" alone |
+| forehand stroke | **drive** | golpe (any hit), derecha (a side) |
+| the two sides | **revés** / **derecha** | BH / FH |
+| the ball's lateral axis | **lateral** | drop, posición |
+| the robot's square | **posición del robot** / `Pos {n}` | — |
+| depth | **profundidad** | — |
+| difficulty | **dificultad**, **estrellas** | nivel |
+| drill sets | **Personal A/B/C** | banco, a bare letter |
+| settings | **Ajustes** | configuración |
+| here | **acá** | aquí |
+
+Two consequences that are easy to undo by accident:
+
+- **The Spanish factory label carries a space before the side token**
+  (`drill.side.b` is `" (Rev.)"`, so `push(b)` reads "Saque (Rev.)") and
+  `drill.stroke.drive` is "Drive", not "Golpe". The English tokens must stay
+  byte-for-byte, because the suite pins all 30 labels.
+- **The spin capsule says TOP / CORTE in Spanish** (`unit.back`), while the
+  stored ball type is still `'back'`: "BACK" reads as "atrás". The preset
+  sheet's `describePreset()` line still uppercases the raw type, so it shows
+  BACK until `presets.js` uses `t('unit.' + type)` there too.
+
+A label that grows costs layout, and the failure is silent. `Personal A` needs
+70px in the 64px tab a 320px phone gives it, which is why `.tab-btn` drops to
+0.7rem with 2px of padding below 360px; "Pelota 1 de 20" plus its switch no
+longer fitted the editor card's header, so `.group-title` wraps instead of
+letting the switch paint over the "D" of "Dispersión". Both were measured at
+320, not guessed.
+
+The assistant reads **"corte" as the push stroke**, not only as a rotation (see
+the header of `js/aiTerms.js`): a bare "corte al revés" is a backspin push, and
+the same depth-word rule still turns "corte corto" into a serve.
 
 ## The screens, and what each tap does
 

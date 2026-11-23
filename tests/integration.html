@@ -764,7 +764,7 @@ const axisBlocks = [...document.querySelectorAll('#preset-editor-body .axis-bloc
 eq('3 placement rows', axisBlocks[0].querySelectorAll('.axis-row').length, 3);
 eq('2 depth rows: a serve claims only its half of the band', axisBlocks[1].querySelectorAll('.axis-row').length, 2);
 eq('summary states the expanded size',
-   document.getElementById('pf-summary').textContent, 'Adds 6 balls (3 placements x 2 depths)');
+   document.getElementById('pf-summary').textContent, 'Adds 6 balls: 3 × 2');
 ok('delete button is hidden for a shipped preset being edited',
    !document.querySelector('.btn-delete-preset').hidden);
 
@@ -807,7 +807,7 @@ eq('the serve action writes the serve band',
    [...serveBlock.querySelectorAll('.axis-value-input')].map(i => Number(i.value)), [-35, -40, -45]);
 eq('and a negative base height', Number(document.getElementById('pf-height').value), -35);
 eq('the summary follows it', document.getElementById('pf-summary').textContent,
-   'Adds 9 balls (3 placements x 3 depths)');
+   'Adds 9 balls: 3 × 3');
 window.closePresetEditor();
 
 ok('sheet fits the viewport', document.querySelector('#preset-sheet .modal').getBoundingClientRect().height <= window.innerHeight,
@@ -4834,13 +4834,13 @@ ok('no call site asks for a key that does not exist', called.length === 0, calle
 ok('the placeholder check actually looked at the app', supplied.size > 100, `${supplied.size} call sites`);
 
 /* --- t() itself --- */
-eq('t() returns the English string', t('toast.drillDeleted'), 'Drill Deleted');
-eq('t() interpolates a parameter', t('toast.bankFull', { bank: 'C' }), 'Bank C is full!');
+eq('t() returns the English string', t('toast.drillDeleted'), 'Drill deleted');
+eq('t() interpolates a parameter', t('toast.bankFull', { bank: 'C' }), 'Custom C is full!');
 eq('t() picks the singular for n=1', t('unit.countBalls', { n: 1 }), '1 ball');
 eq('t() picks the plural for n=3', t('unit.countBalls', { n: 3 }), '3 balls');
 eq('t() treats 0 as plural', t('unit.countDrills', { n: 0 }), '0 drills');
 eq('t() leaves an unfilled hole alone rather than printing undefined',
-   t('toast.savedTo'), 'Saved to {bank}');
+   t('toast.savedTo'), 'Saved to Custom {bank}');
 eq('a key in no dictionary comes back as itself, not as undefined',
    t('no.such.key'), 'no.such.key');
 ok('t() survives a junk key', (() => { try { t(null); t(''); t(undefined); return true; } catch (e) { return false; } })());
@@ -4927,9 +4927,9 @@ const spanish = factoryKeys.map(k => drillDisplayName(k));
 ok('every factory drill is actually translated',
    factoryKeys.every((k, i) => spanish[i] !== oldDrillLabel(k)),
    factoryKeys.filter((k, i) => spanish[i] === oldDrillLabel(k)).join(', '));
-eq('a backhand push reads as a Spanish label', drillDisplayName('push(b)'), 'Saque(Rev.)');
-eq('a combined drill keeps its order', drillDisplayName('loop(f)-drive(b)'), 'Loop(Der.) · Golpe(Rev.)');
-eq('a numbered random drill keeps its number', drillDisplayName('23-random-drive'), '23 Aleatorio · Golpe');
+eq('a backhand push reads as a Spanish label', drillDisplayName('push(b)'), 'Saque (Rev.)');
+eq('a combined drill keeps its order', drillDisplayName('loop(f)-drive(b)'), 'Loop (Der.) · Drive (Rev.)');
+eq('a numbered random drill keeps its number', drillDisplayName('23-random-drive'), '23 Aleatorio · Drive');
 setLang('en');
 eq('a custom drill key is left exactly as stored',
    drillDisplayName('cust_A_My_Drill_1712345'), 'cust_A_My_Drill_1712345');

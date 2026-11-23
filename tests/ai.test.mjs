@@ -111,6 +111,46 @@ test('"saque" and "push" are one word with two readings, told by a depth word', 
     assert.equal(T.parseUtterance('push b suave').intents[0].role, 'push');
 });
 
+test('"corte" is the push stroke, not a serve', () => {
+    // The most natural way an Argentine player asks for a backspin push used
+    // to come back as a SERVE: "corte" filled only the rotation slot, so the
+    // role defaulted, and the ball was launched from below the table. The
+    // word is now a role as well, and the depth-word rule is unchanged.
+    const r = T.parseUtterance('corte al revés');
+    assert.equal(r.intents[0].role, 'push');
+    assert.equal(r.intents[0].rotation, 'back');
+    assert.equal(r.intents[0].side, 'bh');
+
+    // ...and it settles on the heavy backspin push, played UPWARD.
+    const plan = C.buildPlan({ intents: r.intents, presets: library });
+    assert.equal(plan.meta[0].presetId, 'preset_heavy_push');
+    assert.ok(plan.steps[0][0][B.HEIGHT] > 0, `${plan.steps[0][0][B.HEIGHT]}`);
+
+    // One rule, not two: a depth word still makes it a serve.
+    assert.equal(T.parseUtterance('corte corto').intents[0].role, 'serve');
+    assert.equal(T.parseUtterance('saque cortado corto').intents[0].role, 'serve');
+    // The plural and the synonym behave the same way.
+    assert.equal(T.parseUtterance('cortes a la derecha').intents[0].role, 'push');
+    assert.equal(T.parseUtterance('empuje al revés').intents[0].role, 'push');
+});
+
+test('a ball word is filler, not a word nobody read', () => {
+    // The app says "pelota" now, and a player says it too ("haceme un corte
+    // con pelota"). Counting it as dropped would report an ordinary sentence as
+    // half-understood and send it to the model for no reason.
+    for (const said of [
+        'corte al revés con pelota',
+        'dos cortes al medio con pelotas',
+        'push b, la pelota va al medio',
+        'drive f con la bola'
+    ]) {
+        const r = T.parseUtterance(said);
+        assert.ok(r, `${said} parsed to nothing`);
+        assert.equal(r.coverage, 100, `${said}: dropped ${JSON.stringify(r.dropped)}`);
+        assert.equal(r.unresolved, false, `${said}: unknown ${JSON.stringify(r.unknown)}`);
+    }
+});
+
 test('a comma splits shots but not modifiers', () => {
     const two = T.parseUtterance('push b, drive f');
     assert.equal(two.intents.length, 2);

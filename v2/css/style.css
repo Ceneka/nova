@@ -998,6 +998,15 @@ button.tab-btn { font-family: inherit; }
 
 .tab-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
+/* At 320px the four user tabs get a 64px column and "Personal A" needs 70px, so
+   the four names ran together as one line of words - the A was clipped by
+   `overflow: hidden` and the gap between tabs disappeared. A touch smaller and
+   2px of side padding instead of 6 fits all seven labels with room to spare,
+   and 0.7rem is still above the 10.4px floor. */
+@media (max-width: 360px) {
+    .tab-btn { font-size: 0.7rem; padding: 0 2px; }
+}
+
 /* --- DRILL LIST --- */
 .drill-list {
     display: flex;
@@ -1563,8 +1572,15 @@ button.tab-btn { font-family: inherit; }
     justify-content: space-between;
     align-items: center;
     gap: 10px;
+    /* The label, its switch and the scatter number have to coexist in a 275px
+       row at 320px. "Pelota 1 de 20" plus a 32px switch is 137px and the
+       scatter field 121px, so shrinking the label (which is what `min-width: 0`
+       on .group-id did) painted the switch over the D of "Dispersión". Nothing
+       shrinks; the scatter field drops to its own line when the row really
+       cannot hold both, which is what happens at 320 in Spanish. */
+    flex-wrap: wrap;
 }
-.group-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.group-id { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 0 auto; }
 .ball-index { white-space: nowrap; }
 
 /* Nine variant cards used to read as nine balls in a row. One line says what
@@ -1590,6 +1606,8 @@ button.tab-btn { font-family: inherit; }
     font-size: 0.65rem;
     font-weight: 700;
     letter-spacing: 0.08em;
+    /* Never squeezed: a half-shown "Dispersión" is worse than a second line. */
+    flex: 0 0 auto;
 }
 .scatter-field input {
     width: 42px;
