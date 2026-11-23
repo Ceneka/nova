@@ -815,10 +815,12 @@ export const es = {
         pendingExpired: 'El robot no se conectó, así que el ejercicio no arrancó. Tocá ▶ para probar de nuevo.',
         favouriteAdded: 'Agregado a favoritos',
         favouriteRemoved: 'Quitado de favoritos',
+        favouritesFull: 'Favoritos llenos ({max}). Quitá uno primero.',
         configSaved: 'Ajustes guardados',
         ballDeleted: 'Pelota eliminada',
         openDrillFirst: 'Abrí un ejercicio primero',
         presetNotFound: 'Preset no encontrado',
+        drillMissing: 'Ese ejercicio ya no existe',
         drillFull: 'El ejercicio está lleno ({max} pelotas)',
         onlyLeft: 'Solo caben {n} pelotas más en este ejercicio',
         ballsAdded: {

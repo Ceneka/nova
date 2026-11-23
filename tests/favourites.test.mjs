@@ -118,3 +118,24 @@ test('a favourite is a key, never a copy of the drill', () => {
     assert.deepEqual(F.getFavourites(), ['push(b)', 'deleted-drill'],
         'a key with no drill behind it is kept, not deleted on read');
 });
+
+test('the 201st favourite is refused, not accepted and dropped on reload', () => {
+    // `read()` truncates at MAX in insertion order, so a key pushed past the
+    // limit was the one that vanished on the next load - after a toast had said
+    // it was added and a star had filled in.
+    reset();
+    const full = Array.from({ length: 200 }, (_, i) => `cust_A_Drill_${i}`);
+    localStorage.setItem('nova_favourites', JSON.stringify(full));
+    assert.equal(F.countFavourites(), 200);
+    assert.equal(F.isFavouritesFull(), true);
+
+    assert.equal(F.toggleFavourite('cust_A_One_Too_Many'), null, 'refused at the door');
+    assert.equal(F.getFavourites().length, 200);
+    assert.equal(F.isFavourite('cust_A_One_Too_Many'), false);
+
+    // Removing one makes room again; the limit is a cap, not a lock.
+    assert.equal(F.removeFavourite('cust_A_Drill_0'), true);
+    assert.equal(F.isFavouritesFull(), false);
+    assert.equal(F.toggleFavourite('cust_A_One_Too_Many'), true);
+    assert.deepEqual(F.getFavourites().slice(-1), ['cust_A_One_Too_Many']);
+});

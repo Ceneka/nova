@@ -75,6 +75,10 @@ window.requestCloseEditor = () => {
 
 export function closeEditor() {
     document.getElementById('editor-modal').classList.remove('open');
+    // The deleted-ball toast outlives the editor by design, but its Undo does
+    // not: closing throws away `tempDrillData`, and a stale action could only
+    // splice into whatever drill is open later - or into a factory one.
+    dismissUndoToast();
     // An AI drill is owned by the IA store. While it was open the editor
     // borrowed a scratch copy under an `ai_` key so openEditor() - which is
     // driven entirely by currentDrills - could find it at all. That copy never
@@ -92,11 +96,30 @@ export function closeEditor() {
     toggleBodyScroll(false);
 }
 
+/** Drop the Undo action from the one toast. The text stays: the ball was deleted. */
+function dismissUndoToast() {
+    const toast = document.getElementById('toast');
+    const action = toast && toast.querySelector('.toast-action');
+    if (action) action.remove();
+}
+
 export function saveDrillChanges() {
     if (!editingDrillKey || !tempDrillData) return;
 
+    // The editor is driven entirely by `currentDrills`, so a key that is not
+    // there is a drill that no longer exists - an AI drill whose scratch copy
+    // was cleared, or a record deleted from another path. It used to throw on
+    // `currentDrills[key].random` with no toast and the editor left open, which
+    // reads as "Save does nothing".
+    const record = currentDrills[editingDrillKey];
+    if (!record) {
+        showToast(t('toast.drillMissing'));
+        closeEditor();
+        return;
+    }
+
     const chk = document.getElementById('chk-drill-random');
-    if (chk) currentDrills[editingDrillKey].random = chk.checked;
+    if (chk) record.random = chk.checked;
 
     tempDrillData.forEach(step => {
         step.forEach(ball => normalizeBall(ball));
@@ -110,7 +133,7 @@ export function saveDrillChanges() {
         // `editingLevel`, not `selectedLevel`: a custom drill opened while the
         // star control said 3 still edits its base level-1 balls. Writing to
         // level 3 would create a drill that vanishes when the control moves.
-        currentDrills[editingDrillKey][editingLevel] = tempDrillData;
+        record[editingLevel] = tempDrillData;
         saveDrillsToStorage();
     }
 
@@ -791,6 +814,14 @@ window.handleDeleteBall = (stepIdx, optIdx) => {
     // Keep what was removed so one tap can put it back. There is no confirm
     // here on purpose: the edit lives in tempDrillData until Save, but closing
     // the editor to undo a delete also throws away everything else typed.
+    //
+    // The toast outlives the editor, so the undo captures WHICH drill it came
+    // from: the module-level `tempDrillData` is replaced by every openEditor(),
+    // and splicing into it later used to insert this ball into whatever drill
+    // happened to be open - including a factory one. Both the key and the array
+    // object have to still be the same, or the tap does nothing.
+    const ownerKey = editingDrillKey;
+    const ownerData = tempDrillData;
     const removed = tempDrillData[stepIdx].splice(optIdx, 1)[0];
     const stepGone = tempDrillData[stepIdx].length === 0;
     if (stepGone) tempDrillData.splice(stepIdx, 1);
@@ -800,7 +831,7 @@ window.handleDeleteBall = (stepIdx, optIdx) => {
     showToast(t('toast.ballDeleted'), {
         label: t('action.undo'),
         onClick: () => {
-            if (!tempDrillData) return;
+            if (!tempDrillData || tempDrillData !== ownerData || editingDrillKey !== ownerKey) return;
             const ball = JSON.parse(JSON.stringify(removed));
             if (stepGone) {
                 tempDrillData.splice(Math.min(stepIdx, tempDrillData.length), 0, [ball]);
@@ -882,19 +913,24 @@ window.handleDeleteDrill = () => {
     if (!editingDrillKey || !editingDrillKey.startsWith('cust_')) return;
     if (!confirm(t('confirm.deleteDrill'))) return;
 
+    const removedKey = editingDrillKey;
     const parts = editingDrillKey.split('_');
     const catKey = `custom-${parts[1].toLowerCase()}`;
     if (userCustomDrills[catKey]) {
-        userCustomDrills[catKey] = userCustomDrills[catKey].filter(d => d.key !== editingDrillKey);
+        userCustomDrills[catKey] = userCustomDrills[catKey].filter(d => d.key !== removedKey);
     }
 
-    delete currentDrills[editingDrillKey];
+    delete currentDrills[removedKey];
     saveDrillsToStorage();
     localStorage.setItem('custom_data', JSON.stringify(userCustomDrills));
 
     closeEditor();
     showToast(t('toast.drillDeleted'));
-    document.dispatchEvent(new CustomEvent('drills-updated'));
+    // The key travels with the event so a favourite can be retired with the
+    // drill it pointed at. Pruning "any key that no longer resolves" would be
+    // wrong: an import rebuilds custom_data, and a favourite is allowed to
+    // outlive a drill that a restore or a re-import may bring back.
+    document.dispatchEvent(new CustomEvent('drills-updated', { detail: { removed: removedKey } }));
 };
 
 window.handleRenameDrill = () => {
@@ -916,16 +952,21 @@ window.handleRenameDrill = () => {
     const entry = list.find(d => d.key === editingDrillKey);
     
     if (entry) {
+        const previousKey = editingDrillKey;
         entry.name = newName;
         entry.key = newKey;
-        currentDrills[newKey] = currentDrills[editingDrillKey];
-        delete currentDrills[editingDrillKey];
+        currentDrills[newKey] = currentDrills[previousKey];
+        delete currentDrills[previousKey];
 
         editingDrillKey = newKey;
         localStorage.setItem('custom_data', JSON.stringify(userCustomDrills)); 
         saveDrillsToStorage(); 
         updateTitleDisplay(newKey);
         showToast(t('toast.renamed'));
+        // The key moved. Anything holding the old one has to move with it: the
+        // favourite is the only thing that does, and it cannot be reached from
+        // here without an import cycle, so it listens for this event.
+        document.dispatchEvent(new CustomEvent('drill-renamed', { detail: { from: previousKey, to: newKey } }));
         document.dispatchEvent(new CustomEvent('drills-updated'));
     }
 };

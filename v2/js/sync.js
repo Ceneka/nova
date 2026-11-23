@@ -21,9 +21,10 @@
  * `nova_account` and `nova_api_base` are excluded for the obvious reasons: one
  * is the credential used to talk to the server, the other points at it.
  *
- * `nova_robot_square`, `nova_run_setup` and `nova_calibration` are excluded
- * too: they describe the table and the session in front of you, not content
- * worth carrying to another phone (see LOCAL_ONLY_KEYS).
+ * `nova_robot_square`, `nova_run_setup`, `nova_calibration` and
+ * `nova_training_prefs` are excluded too: they describe the table and the
+ * session in front of you, not content worth carrying to another phone (see
+ * LOCAL_ONLY_KEYS).
  *
  * Nothing in this module runs unless somebody is signed in and asks for it.
  */
@@ -75,6 +76,9 @@ export const LOCAL_ONLY_KEYS = [
     'nova_api_base',
     'nova_robot_square',
     'nova_run_setup',
+    // Cues and vibration describe THIS phone, not the training. A backup
+    // restored onto another device should not turn somebody's sound on.
+    'nova_training_prefs',
     // The table trim, for the same reason as the square: it corrects THIS
     // table with THIS robot head. Restoring somebody else's would re-aim and
     // re-scale every drill and the only sign would be a marker in the summary.

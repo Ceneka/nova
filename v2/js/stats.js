@@ -295,13 +295,24 @@ function startOfDay(ts) {
  * One bucket per day for the last `days` days, oldest first, ending today.
  * Days with no training are present with zeroes: gaps are information, and a
  * sparse chart hides the streak you were trying to notice.
+ *
+ * `now` is injectable so the DST behaviour is testable without moving the
+ * system clock.
  */
-export function getDailySeries(days = 14) {
-    const today = startOfDay(Date.now());
+export function getDailySeries(days = 14, now = Date.now()) {
     const buckets = [];
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
     for (let i = days - 1; i >= 0; i--) {
-        const dayStart = today - i * 86400000;
-        buckets.push({ dayStart, drills: 0, balls: 0, sessions: 0 });
+        // Calendar arithmetic on the LOCAL date, not `today - i * 86400000`.
+        // A local day is 23 or 25 hours long across a DST change, so
+        // subtracting fixed milliseconds from local midnight lands at 23:00
+        // the day before (which skipped 14 March entirely in spring) or at
+        // 01:00 (which dropped a session in the first hour of the oldest day
+        // in autumn, costing a day of streak).
+        const d = new Date(today);
+        d.setDate(today.getDate() - i);
+        buckets.push({ dayStart: d.getTime(), drills: 0, balls: 0, sessions: 0 });
     }
     const first = buckets.length ? buckets[0].dayStart : 0;
     for (const s of sessions) {
@@ -332,8 +343,8 @@ function dailyIndex(ts, first, count) {
  * Derived from the same series the chart draws, so "this week" can never
  * disagree with the bars beside it.
  */
-export function getWeekTotals(days = 7) {
-    return getDailySeries(days).reduce((acc, d) => {
+export function getWeekTotals(days = 7, now = Date.now()) {
+    return getDailySeries(days, now).reduce((acc, d) => {
         acc.sessions += d.sessions;
         acc.drills += d.drills;
         acc.balls += d.balls;
@@ -350,8 +361,8 @@ export function getWeekTotals(days = 7) {
  * run - the streak is only lost once a full day has gone by - and the series is
  * as long as the history cap, because a streak cannot be longer than the log.
  */
-export function getStreak(days = MAX_SESSIONS) {
-    const series = getDailySeries(days);
+export function getStreak(days = MAX_SESSIONS, now = Date.now()) {
+    const series = getDailySeries(days, now);
     let i = series.length - 1;
     if (i >= 0 && series[i].sessions === 0) i -= 1;
     let streak = 0;
