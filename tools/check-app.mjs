@@ -43,6 +43,32 @@ const send = (method, params = {}) => new Promise((resolve, reject) => {
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
+/**
+ * Poll until an expression is true in the page.
+ *
+ * A fixed `sleep(900)` after a reload is a guess, and on a cold browser it is
+ * the wrong one: the reload's blank document gets committed, `#session-setup`
+ * does not exist yet and `window.setRobotPosition` is still undefined, so the
+ * probe below reported ten confident FAILs about a page that had simply not
+ * booted. Poll for the two things the probe actually needs instead.
+ */
+async function waitFor(expression, timeoutMs = 5000, label = expression) {
+    const started = Date.now();
+    for (;;) {
+        let value;
+        try {
+            const r = await send('Runtime.evaluate', { expression, returnByValue: true });
+            value = r.result && r.result.value;
+        } catch { /* the execution context is swapping under a navigation */ }
+        if (value) return true;
+        if (Date.now() - started > timeoutMs) {
+            throw new Error(`timed out after ${timeoutMs}ms waiting for ${label}`);
+        }
+        await sleep(100);
+    }
+}
+
+
 const problems = [];
 const notes = [];
 
@@ -119,7 +145,11 @@ await send('Page.reload', { ignoreCache: true });
 await new Promise(r => setTimeout(r, 1500));
 
 // Let the modules load, the service worker register and the first paint settle.
-await new Promise(r => setTimeout(r, 4000));
+// Not a bare sleep any more: the probe below reads a rendered drill list, so
+// wait for one (see waitFor()'s header).
+await waitFor(`document.readyState === 'complete' && document.querySelectorAll('#view-basic .btn-drill').length > 0`,
+    15000, 'the drill list after the reload').catch(() => {});
+await new Promise(r => setTimeout(r, 1200));
 
 const probe = await send('Runtime.evaluate', {
     expression: `(() => {
@@ -369,10 +399,10 @@ for (const h of headerWidths) {
 // The surfaces the wave-1 UX work added, which this tool did not look at.
 //
 // Everything below is measured against the real page, not the integration
-// harness: the session-setup panel, the run overlay in each of its five states,
-// the editor's ⋯ menu and the Spanish editor at 320px. They are the screens a
-// player actually holds at the table, and each one has already shipped a
-// layout bug that only a real viewport found.
+// harness: the session-setup panel, the run overlay in each of its six states
+// (rest included), the editor's ⋯ menu and the Spanish editor at 320px. They are
+// the screens a player actually holds at the table, and each one has already
+// shipped a layout bug that only a real viewport found.
 // ---------------------------------------------------------------------------
 const newChecks = [];
 
@@ -384,7 +414,24 @@ const newChecks = [];
 // wrong square - so they are asserted here, not just eyeballed in a screenshot.
 await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
 await send('Page.reload', { ignoreCache: true });
-await sleep(900);
+
+// Poll for the two things the probe needs, instead of guessing 900ms. On a cold
+// browser (first run of the tool, gates running in parallel) the fixed sleep
+// landed on the reload's blank document: `#session-setup` did not exist,
+// `window.setRobotPosition` was undefined, and the ten checks below all failed
+// against a page that had not booted. Neither failure said so, because the tool
+// printed neither the exception nor which URL it had probed.
+let booted = true;
+try {
+    await waitFor(
+        `document.readyState === 'complete' && typeof window.setRobotPosition === 'function'`,
+        8000,
+        'the app shell after the reload'
+    );
+} catch (err) {
+    booted = false;
+    problems.push(`the page did not boot after the reload (${err.message})`);
+}
 
 const setupProbe = await send('Runtime.evaluate', {
     expression: `(() => {
@@ -461,7 +508,22 @@ const setupProbe = await send('Runtime.evaluate', {
     })()`,
     returnByValue: true
 });
-const setupState = JSON.parse(setupProbe.result.value || '{}');
+const setupState = JSON.parse(setupProbe.result?.value || '{}');
+
+// A probe that returned nothing is not a layout finding, and it used to read as
+// ten of them. Say which URL was probed and what the page threw, so a real break
+// (an exception) reads differently from a boot race (no value, no exception).
+const setupBroke = setupProbe.exceptionDetails
+    || !setupProbe.result
+    || setupProbe.result.value === undefined;
+if (setupBroke) {
+    const pageUrl = (await send('Runtime.evaluate', { expression: 'document.URL', returnByValue: true }))
+        .result?.value;
+    console.log('  probe          FAILED', `at ${pageUrl || '(no document)'}`,
+        setupProbe.exceptionDetails?.exception?.description
+        || setupProbe.exceptionDetails?.text
+        || '(returned no value and threw nothing - the document was probably still blank)');
+}
 
 console.log('--- the session setup, open at 375px');
 console.log('  rows          ', (setupState.rows || []).join(' / '), '(DOM order ' + (setupState.domOrder || '?') + ')');
@@ -472,6 +534,8 @@ console.log('  controls <44px', (setupState.small || []).join('; ') || 'none');
 console.log('  summary       ', `${setupState.summary?.scrollW} / ${setupState.summary?.clientW}px, ${setupState.summary?.whiteSpace}, text-overflow ${setupState.summary?.overflow}`);
 
 newChecks.push(
+    [ booted === true, 'the page booted after the reload (readyState complete, main.js bound setRobotPosition)' ],
+    [ !setupBroke, 'the session-setup probe returned a value (see the FAILED line above if not)' ],
     [ setupState.rows?.join('|') === '9 8 7|6 5 4|3 2 1', 'the robot grid reads 9 8 7 / 6 5 4 / 3 2 1, left to right and top to bottom' ],
     [ setupState.domOrder === '987654321', 'the grid is numbered in DOM order too (the model, not just the layout)' ],
     [ setupState.netBelowGrid === true, 'the net is drawn BELOW the grid' ],
@@ -553,7 +617,9 @@ await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, devi
 // Spanish editor has its own section below.
 await send('Runtime.evaluate', { expression: `localStorage.setItem('nova_lang', 'en')`, returnByValue: true });
 await send('Page.reload', { ignoreCache: true });
-await sleep(1200);
+await waitFor(`document.readyState === 'complete' && typeof window.startDrillSequence === 'function'`,
+    15000, 'the app shell before the run states').catch(() => {});
+await sleep(200);
 await send('Runtime.evaluate', { expression: `document.getElementById('btn-connect').click()`, returnByValue: true });
 let robotReady = false;
 for (let i = 0; i < 30; i++) {
@@ -570,24 +636,40 @@ for (let i = 0; i < 30; i++) {
 // Pins the setup first: the session-setup section above left time mode behind
 // (it measures the widest summary), and `runMode` is persisted, so a drive that
 // did not say "reps" would get a clock and never reach the finished card.
+// `Sets` is pinned for the same reason, and it is the one that bit: the tool can
+// be run twice in one profile, and a run left at 3 sets turns the "finished"
+// drive into a REST card (the first set ends, the schedule is not complete) -
+// which read as "wrong state" on three viewports for a layout that was fine.
 const RUN_SETUP = `window.__novaFakeRobot.replyToDrill = false; window.stopRun();
     window.setMode('reps'); document.getElementById('input-reps').value = '10';
-    document.getElementById('input-pause').value = '0';`;
+    document.getElementById('input-pause').value = '0';
+    document.getElementById('input-sets').value = '1';
+    document.getElementById('input-time').value = '60';`;
 const RUN_DRIVE = {
     countdown: `${RUN_SETUP} window.startDrillSequence('push(b)');`,
     running: `${RUN_SETUP} window.startDrillSequence('push(b)'); window.skipCountdown();`,
     paused: `${RUN_SETUP} window.startDrillSequence('push(b)'); window.skipCountdown(); window.togglePause();`,
+    // The sixth state, and the one no other check reaches: one round with the
+    // robot answering "done" ends set 1 of 2, and the app waits 45s with
+    // nothing to send. It used to overflow a 320x568 dialog by 28px.
+    rest: `${RUN_SETUP} window.__novaFakeRobot.replyToDrill = true;
+        document.getElementById('input-reps').value = '1';
+        document.getElementById('input-sets').value = '2';
+        document.getElementById('input-rest').value = '45';
+        window.startDrillSequence('push(b)'); window.skipCountdown();`,
     finished: `window.__novaFakeRobot.replyToDrill = true; window.stopRun();
         window.setMode('reps');
         document.getElementById('input-reps').value = '1';
         document.getElementById('input-pause').value = '0';
+        document.getElementById('input-sets').value = '1';
         window.startDrillSequence('push(b)'); window.skipCountdown();`,
     // The runner's own contract for a dead link, not a DOM class: the listener
     // in runner.js is what turns it into the terminal card.
     lost: `${RUN_SETUP} window.startDrillSequence('push(b)'); window.skipCountdown();
         document.dispatchEvent(new CustomEvent('robot-link-lost'));`
 };
-const RUN_SETTLE = { countdown: 160, running: 160, paused: 160, finished: 420, lost: 160 };
+const RUN_SETTLE = { countdown: 160, running: 160, paused: 160, rest: 900, finished: 420, lost: 160 };
+const RUN_STATES = ['countdown', 'running', 'paused', 'rest', 'finished', 'lost'];
 
 const RUN_AUDIT = `(() => {
     const overlay = document.getElementById('run-overlay');
@@ -649,6 +731,11 @@ const RUN_AUDIT = `(() => {
         past: [...new Set(past)].slice(0, 6),
         modal: { top: Math.round(mr.top), bottom: Math.round(mr.bottom), left: Math.round(mr.left), right: Math.round(mr.right) },
         modalInside: mr.top >= -0.5 && mr.bottom <= vh + 0.5 && mr.left >= -0.5 && mr.right <= vw + 0.5,
+        // Content taller than the dialog is content you have to scroll to reach
+        // with a paddle in your hand. At 320x568 the REST card measured 537px in
+        // a 509px scrollport, so the bottom 8px of PARAR was cut by the dialog's
+        // own edge. Nothing here may need that scroller.
+        modalFits: modal.scrollHeight <= modal.clientHeight + 1,
         smallLabels,
         freeze: getComputedStyle(modal).overflowY,
         label: (document.getElementById('run-label')?.textContent || '').trim(),
@@ -669,7 +756,7 @@ for (const viewport of runViewports) {
     await send('Emulation.setDeviceMetricsOverride', {
         width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: true
     });
-    for (const stateName of ['countdown', 'running', 'paused', 'finished', 'lost']) {
+    for (const stateName of RUN_STATES) {
         await send('Runtime.evaluate', { expression: RUN_DRIVE[stateName], returnByValue: true });
         await sleep(RUN_SETTLE[stateName]);
         const raw = await send('Runtime.evaluate', { expression: RUN_AUDIT, returnByValue: true });
@@ -677,11 +764,14 @@ for (const viewport of runViewports) {
         row.viewport = viewport.label;
         row.state = stateName;
         row.stateOk = (row.classes || []).includes('run-' + stateName);
-        row.stopOk = ['countdown', 'running', 'paused'].includes(stateName)
+        // STOP is the control you reach for in a hurry, so it is present in
+        // every state where the robot may still be feeding - a rest included,
+        // where PAUSE is deliberately absent (there is nothing to pause).
+        row.stopOk = ['countdown', 'running', 'paused', 'rest'].includes(stateName)
             ? row.stop === true
             : row.stop === false;
         row.closeOk = ['finished', 'lost'].includes(stateName) ? row.close === true : true;
-        row.ok = row.stateOk && row.modalInside && row.past.length === 0
+        row.ok = row.stateOk && row.modalInside && row.modalFits && row.past.length === 0
             && row.smallLabels.length === 0 && row.stopOk && row.closeOk;
         runRows.push(row);
     }
@@ -691,11 +781,13 @@ await send('Runtime.evaluate', { expression: `window.stopRun && window.stopRun()
 console.log('--- the run screen, every state at three viewports (375, 320, landscape)');
 for (const row of runRows) {
     console.log(`  ${row.viewport.padEnd(19)} ${row.state.padEnd(9)} `
-        + `${row.ok ? 'ok' : 'BAD'}  "${row.label}" ${row.display} · stops=${row.stop} · past=${row.past.length} · labels<15.2px=${row.smallLabels.length}`);
+        + `${row.ok ? 'ok' : 'BAD'}  "${row.label}" ${row.display} · stops=${row.stop} · past=${row.past.length} · labels<15.2px=${row.smallLabels.length}`
+        + ` · fits=${row.modalFits}`);
     if (!row.ok) {
         console.log(`      modal ${row.modal?.top}..${row.modal?.bottom} inside=${row.modalInside}`
             + `${row.past.length ? ' | ' + row.past.join(' | ') : ''}`
-            + `${row.smallLabels.length ? ' | ' + row.smallLabels.join(' | ') : ''}`);
+            + `${row.smallLabels.length ? ' | ' + row.smallLabels.join(' | ') : ''}`
+            + `${row.modalFits ? '' : ' | the dialog needs its own scroller'}`);
     }
 }
 newChecks.push(
@@ -704,6 +796,7 @@ newChecks.push(
         row.ok,
         `the run screen is clean in its ${row.state} state at ${row.viewport}`
             + ` (${row.stateOk ? 'state' : 'wrong state'}${row.past.length ? ', ' + row.past[0] : ''}`
+            + `${row.modalFits ? '' : ', content taller than the dialog'}`
             + `${row.smallLabels.length ? ', ' + row.smallLabels[0] : ''}${row.stopOk ? '' : ', STOP visibility'})`
     ])
 );
@@ -714,17 +807,13 @@ newChecks.push(
 // the top of the scrollport put its whole 186px list above the visible area,
 // with nothing hit-testable in it. onBallMenuToggle() measures and flips it;
 // this is the geometry that proves it.
-await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
-await send('Runtime.evaluate', { expression: `window.stopRun && window.stopRun(); window.closeEditor && window.closeEditor()`, returnByValue: true });
-await send('Runtime.evaluate', {
-    expression: `window.openEditor('push(b)');
-        if (document.querySelectorAll('#editor-body .ball-group').length < 2) window.handleAddSequenceStep(0);
-        if (document.querySelectorAll('#editor-body .ball-group').length < 3) window.handleAddSequenceStep(1);`,
-    returnByValue: true
-});
-await sleep(300);
-const menuProbe = await send('Runtime.evaluate', {
-    expression: `(() => {
+//
+// Run at 375 AND at 320: at 320 the scrollport is ~356px and the list is 194px,
+// so a toolbar 100px down fits neither above nor below, and "pick the bigger
+// side" put the fourth action 39px past the fold. The menu has to be SCROLLED
+// into view when neither side fits - which is a bug 375px cannot see.
+const EDITOR_MENU_PROBE = {
+    scroll: `(() => {
         const body = document.getElementById('editor-body');
         const details = body.querySelector('details.ball-more');
         if (!details) return JSON.stringify({ missing: true });
@@ -738,12 +827,7 @@ const menuProbe = await send('Runtime.evaluate', {
         details.open = true;
         return JSON.stringify({ scrollTop: Math.round(body.scrollTop), roomAbove: Math.round(after.top - br.top) });
     })()`,
-    returnByValue: true
-});
-const menuOpen = JSON.parse(menuProbe.result.value || '{}');
-await sleep(250);
-const menuLayout = await send('Runtime.evaluate', {
-    expression: `(() => {
+    layout: `(() => {
         const body = document.getElementById('editor-body');
         const details = body.querySelector('details.ball-more[open]');
         if (!details) return JSON.stringify({ missing: true });
@@ -763,21 +847,45 @@ const menuLayout = await send('Runtime.evaluate', {
                 && lr.left >= br.left - 0.5 && lr.right <= br.right + 0.5,
             belowSummary: lr.top >= sr.bottom - 0.5
         });
-    })()`,
-    returnByValue: true
-});
-const editorMenuState = JSON.parse(menuLayout.result.value || '{}');
+    })()`
+};
+const editorMenuStates = [];
+await send('Runtime.evaluate', { expression: `window.stopRun && window.stopRun(); window.closeEditor && window.closeEditor()`, returnByValue: true });
+for (const viewport of [{ label: '375x667', width: 375, height: 667 }, { label: '320x568', width: 320, height: 568 }]) {
+    await send('Emulation.setDeviceMetricsOverride', {
+        width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: true
+    });
+    await send('Runtime.evaluate', { expression: `window.closeEditor()`, returnByValue: true });
+    await send('Runtime.evaluate', {
+        expression: `window.openEditor('push(b)');
+            if (document.querySelectorAll('#editor-body .ball-group').length < 2) window.handleAddSequenceStep(0);
+            if (document.querySelectorAll('#editor-body .ball-group').length < 3) window.handleAddSequenceStep(1);`,
+        returnByValue: true
+    });
+    await sleep(300);
+    const menuProbe = await send('Runtime.evaluate', { expression: EDITOR_MENU_PROBE.scroll, returnByValue: true });
+    const menuOpen = JSON.parse(menuProbe.result.value || '{}');
+    await sleep(250);
+    const menuLayout = await send('Runtime.evaluate', { expression: EDITOR_MENU_PROBE.layout, returnByValue: true });
+    const editorMenuState = JSON.parse(menuLayout.result.value || '{}');
+    editorMenuStates.push({ viewport: viewport.label, menuOpen, editorMenuState });
+}
 await send('Runtime.evaluate', { expression: `window.closeEditor()`, returnByValue: true });
 
 console.log('--- the editor ⋯ menu, opened near the top of the scroll area');
-console.log(`  toolbar        ${menuOpen.roomAbove}px below the top of #editor-body, scrollTop ${menuOpen.scrollTop}`);
-console.log(`  list           ${editorMenuState.height}px, ${editorMenuState.top}..${editorMenuState.bottom} of ${editorMenuState.visibleHeight}, opens-down=${editorMenuState.opensDown}`);
-newChecks.push(
-    [menuOpen.roomAbove !== undefined && menuOpen.roomAbove < 120, 'the menu was opened with its toolbar near the top of the scrollport' ],
-    [editorMenuState.opensDown === true, 'the ⋯ menu flips downward when there is no room above' ],
-    [editorMenuState.inside === true, "the ⋯ menu's rect is inside #editor-body's visible rect" ],
-    [editorMenuState.belowSummary === true, 'the menu opens below its own toolbar' ]
+for (const { viewport, menuOpen, editorMenuState } of editorMenuStates) {
+    console.log(`  ${viewport.padEnd(9)} toolbar ${menuOpen.roomAbove}px below the top of #editor-body, scrollTop ${menuOpen.scrollTop}`);
+    console.log(`            list ${editorMenuState.height}px, ${editorMenuState.top}..${editorMenuState.bottom} of ${editorMenuState.visibleHeight}, opens-down=${editorMenuState.opensDown}`);
+}
+const editorMenuChecks = editorMenuStates.flatMap(({ viewport, menuOpen, editorMenuState }) => [
+    [menuOpen.roomAbove !== undefined && menuOpen.roomAbove < 120, `the menu was opened with its toolbar near the top of the scrollport (${viewport})` ],
+    [editorMenuState.inside === true, `the ⋯ menu's rect is inside #editor-body's visible rect (${viewport})` ],
+    [editorMenuState.belowSummary === true, `the menu opens below its own toolbar (${viewport})` ]
+]);
+editorMenuChecks.push(
+    [editorMenuStates.every(s => s.editorMenuState.opensDown === true), 'the ⋯ menu flips downward when there is no room above' ]
 );
+newChecks.push(...editorMenuChecks);
 
 // --- Spanish at 320px: the editor footer and the field headers -------------
 //
@@ -787,7 +895,9 @@ newChecks.push(
 await send('Runtime.evaluate', { expression: `localStorage.setItem('nova_lang', 'es')`, returnByValue: true });
 await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: true });
 await send('Page.reload', { ignoreCache: true });
-await sleep(1100);
+await waitFor(`document.readyState === 'complete' && typeof window.openEditor === 'function'`,
+    15000, 'the app shell before the Spanish editor').catch(() => {});
+await sleep(200);
 await send('Runtime.evaluate', {
     expression: `window.openEditor('push(b)');
         if (document.querySelectorAll('#editor-body .ball-group').length < 2) window.handleAddSequenceStep(0);`,
@@ -911,13 +1021,13 @@ const must = [
     // floating controls must never touch, and the title must stay centred.
     [settingsState.screens <= 1.05, `settings lands in one screen (${settingsState.screens})`],
     [settingsState.groups === 10, 'settings is ten collapsible groups (Training is the wave-1 addition)'],
-    // One open group, not two: Language moved behind its own summary when the
-    // Training group pushed the screen to 1.11 of a 430x932 phone. Appearance
-    // alone measures 0.996, so the footer is on the first screen.
-    [settingsState.open === 1, 'only Appearance is expanded on arrival'],
+    // Nothing open: the screen is ten summary rows, and each closed row already
+    // shows the current value (theme, language, session count, backup date), so
+    // opening one is a choice rather than the only way to read the screen.
+    [settingsState.open === 0, 'no group is expanded on arrival (all ten are one row, each with its live note)'],
     [settingsState.smallestRow >= 44, 'every settings row is a usable tap target'],
     [overflows.length === 0, `no screen has a box past the edge (${overflows[0] || 'all clean'})`],
-    // The wave-1 surfaces: the session setup, the run screen in all five
+    // The wave-1 surfaces: the session setup, the run screen in all six
     // states at three viewports, the editor's ⋯ menu, and Spanish at 320px.
     ...newChecks,
     ...headerWidths.map(h => [

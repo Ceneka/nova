@@ -218,11 +218,18 @@ export const es = {
         repeat: 'REPETIR',
         close: 'CERRAR',
         time: 'TIEMPO',
-        unitSeries: { one: 'serie', other: 'series' },
+        // El número del anillo cuenta PASADAS por toda la secuencia, y en
+        // inglés eso es "rounds". Decía "series" - la misma palabra que usa
+        // SERIE 1/3 para los sets del entrenamiento, dos líneas más arriba en
+        // la misma pantalla - así que "40 SERIES" y "Serie 1/3" parecían la
+        // misma cantidad. Son dos: las series son los bloques con descanso
+        // (`setsLabel`), las rondas son las repeticiones dentro de una serie.
+        unitSeries: { one: 'ronda', other: 'rondas' },
         unitBalls: { one: 'pelota', other: 'pelotas' },
         unitTime: 'restante',
         // El descanso se dice dos veces a propósito: la línea de estado dice
-        // DESCANSO y la frase debajo dice qué serie viene.
+        // DESCANSO y la frase debajo dice qué serie viene. "Serie" es el set y
+        // se queda así: la unidad de arriba pasó a ser "ronda".
         rest: 'DESCANSO',
         skipRest: 'SEGUIR YA',
         nextSet: 'Serie {n} de {total} a continuación',

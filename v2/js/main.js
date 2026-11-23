@@ -380,7 +380,13 @@ export function updateSetupSummary() {
     if (loadRunSetup().mirror) bits.push(glued(t('label.mirrorShort')));
     if (isCalibrated()) bits.push(glued(t('label.calibrationShort')));
 
-    el.textContent = bits.join(' · ');
+    // Separator: a non-breaking space BEFORE the dot and a normal one after, so
+    // a wrap can only ever fall between two values. `join(' · ')` let the line
+    // break before "· Cal", and the screenshot read as an orphan leading a
+    // line with punctuation: "… Desc. 45s" / "· Zurdo · Cal". The glue inside
+    // each bit (above) is what keeps a value with its own label; this is the
+    // same rule between them.
+    el.textContent = bits.join('\u00a0· ');
 }
 
 /**

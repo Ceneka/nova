@@ -208,6 +208,20 @@ body {
     transition: background-color var(--trans-speed), color var(--trans-speed);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* One declaration, and it is about the micro-copy: at `auto` Blink rounds
+       every glyph's raster origin to a whole device pixel while the advances
+       stay fractional, so at 10.4px the space between two letters alternates
+       between nothing and more than half an x-height. Measured at DPR 4 on
+       "Dónde está el robot...", the in-word gaps of "Dónde" came out
+       4/1/9/3 device px - two letters touching, then a hole the width of a
+       space - which is why the screenshots read "Dón de es tá" and "n orm al".
+       geometricPrecision is Blink's unhinted, subpixel-positioned mode: the
+       same string measures exactly the same width (359px both ways) and the
+       gaps become 5/5/5/5. Raising the size does not fix it on its own - 12px
+       `auto` was still 3/5/6/8 - so this is inherited from `body` and is the
+       whole fix. Short copy stops looking broken; large type softens very
+       slightly, which is the trade. */
+    text-rendering: geometricPrecision;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -618,9 +632,14 @@ button.theme-item:focus-visible { outline: 2px solid var(--primary); outline-off
 }
 /* The one-line explanation under the stars. A row of its own, full width,
    because "Más estrellas: más velocidad y efecto." does not fit beside the
-   label on a 320px phone and a hint that wraps is a hint nobody reads. */
+   label on a 320px phone and a hint that wraps is a hint nobody reads.
+   0.75rem, not the 0.65rem micro-label floor: these are the sentences that
+   explain a control, they are read from where the phone is propped (a metre or
+   two away, not at arm's length), and the micro-label size is for a caption you
+   already know the meaning of. Every hint in this panel - position, mirror,
+   calibration, stars, sets - is a `setup-hint`, so they all move together. */
 .setup-hint {
-    font-size: 0.65rem;
+    font-size: 0.75rem;
     color: var(--text-light);
     line-height: 1.35;
 }
@@ -852,7 +871,9 @@ button.mode-option {
 }
 
 .position-hint {
-    font-size: 0.65rem;
+    /* Same size and the same reason as `.setup-hint`: it is one of the panel's
+       explanations, so it is 0.75rem and not the 0.65rem micro-label floor. */
+    font-size: 0.75rem;
     color: var(--text-light);
     line-height: 1.35;
 }
@@ -2416,7 +2437,20 @@ button.sc-opt {
     color: var(--primary);
     flex: 1.2;
 }
-.btn-test-combo:hover { background: var(--accent-fill); }
+.btn-test-combo:hover:not(:disabled) { background: var(--accent-fill); }
+/* The footer's Probar is disabled without a robot, and `.btn-modal:disabled`'s
+   .45 opacity was not enough for THIS button: its text is mint on a transparent
+   background, so at 45% it was a dimmer green - still the only accent-coloured
+   thing in the footer, still reading as the live default next to three grey
+   ones. The per-ball Probar greys out properly (`.btn-action:disabled` also
+   drops the accent border), and both are `disabled` for the same reason, so
+   both have to look it. Flat and muted: no accent text, no accent border. */
+.btn-test-combo:disabled {
+    opacity: 1;
+    color: var(--text-light);
+    border-color: var(--border);
+    background: transparent;
+}
 
 .btn-save-as {
     background: transparent;
@@ -2687,16 +2721,29 @@ button.sc-opt {
     font-size: 1.3rem;
 }
 
-/* Rest: one inviting action and one safe one. SKIP REST is the filled primary
-   - it is the "I am ready" tap - and PARAR keeps its danger fill and its
-   doubled size underneath, so the destructive control is never the small one. */
+/* Rest: one thing worth doing and one safe way out. It used to be TWO filled
+   full-width primaries - mint "SEGUIR YA" stacked on red PARAR - and at a
+   table that reads as a choice between two alarms, when a rest is not a
+   decision at all: the number is the instruction. PARAR keeps the running
+   state's danger fill and its doubled size (stopping is the one thing you may
+   have to do in a hurry, and it must never be the small control); SKIP REST
+   drops to the outline treatment CLOSE uses. It stays 1rem of text and well
+   over the 44px floor - the run screen's own rule is that no label here is
+   under 0.95rem. */
 .btn-skip-rest {
-    background: var(--primary);
-    color: var(--on-accent);
-    border-color: transparent;
-    padding: 22px;
-    font-size: 1.15rem;
+    background: transparent;
+    color: var(--text);
+    border-color: var(--border);
+    padding: 16px;
+    font-size: 1rem;
 }
+/* An empty ring is not a ring. During a rest the progress arc is set to the
+   full 565 offset (the ring is the WORK clock, not the rest clock, and a ring
+   draining over a rest is exactly what a finished drill looks like) - but with
+   `stroke-linecap: round` a zero-length dash still paints one round dot, so the
+   rest screen carried a stray mint pixel above the count. Hiding the stroke
+   says the same thing without the artifact. */
+.run-rest .progress { visibility: hidden; }
 .btn-close-run {
     background: transparent;
     color: var(--text);
@@ -2712,6 +2759,32 @@ button.sc-opt {
     /* A paused drill does not need to flash to be understood: the state line
        says EN PAUSA in words, and a pulse is a distraction at the table. */
     .pulse-anim { animation: none; }
+}
+
+/* Short phones, portrait (568px is a 320-wide phone; 640 is the next step up).
+   The card is capped at 90vh, so at 320x568 it gets 511px and the REST state
+   needed 537: the bottom 8px of PARAR - its rounded edge - fell past the
+   dialog, and the one control you hit in a hurry looked clipped in half. The
+   numbers were measured, not guessed.
+
+   Nothing here shrinks a LABEL: the run screen's floor is 0.95rem because it is
+   read from two metres away, so what gives is the ring (decorative next to the
+   number inside it) and the padding around it. The ring clamp is height-aware
+   for the same reason: at 320x568 `52vw` is 166px, which used to lose to the
+   190px floor and eat 37% of the card. */
+@media (max-height: 640px) and (min-height: 501px) {
+    #run-overlay .run-modal { padding: 12px 14px; }
+    .countdown-circle {
+        width: clamp(140px, 30vh, 200px);
+        height: clamp(140px, 30vh, 200px);
+        margin-bottom: 8px;
+    }
+    .run-head { margin-bottom: 6px; }
+    .status-label { margin-bottom: 10px; }
+    .run-controls { gap: 8px; margin-top: 6px; }
+    .btn-stop-run { padding: 18px; }
+    .run-paused .btn-stop-run { padding: 12px; }
+    .btn-skip-rest { padding: 13px; }
 }
 
 /* Landscape: a phone propped sideways is a remote, not a modal. The number

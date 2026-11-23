@@ -107,8 +107,9 @@ tools/
   #   came back as the wrong document - see "The worker must not swallow
   #   the callback"
   #   check-app.mjs audits 12 screens at two widths for boxes past the edge,
-  #   and separately the session setup, the run overlay in all five states at
-  #   three viewports, the editor's ⋯ menu and the Spanish editor at 320px
+  #   and separately the session setup, the run overlay in all six states at
+  #   three viewports, the editor's ⋯ menu at two widths and the Spanish
+  #   editor at 320px
 tests/              node unit tests + a browser integration page
 nova_drills_v2_example.csv   a sample of the shared drill CSV, for reference
 ```
@@ -1438,15 +1439,22 @@ nobody should have to work out that "posición" and "lateral" are one axis.
 | depth | **profundidad** | — |
 | difficulty | **dificultad**, **estrellas** | nivel |
 | drill sets | **Personal A/B/C** | banco, a bare letter |
+| one pass through the sequence (the run unit) | **ronda** | serie, vuelta |
+| a block separated by a rest (the run header) | **serie** | ronda |
 | settings | **Ajustes** | configuración |
 | here | **acá** | aquí |
 
-Two consequences that are easy to undo by accident:
+Three consequences that are easy to undo by accident:
 
 - **The Spanish factory label carries a space before the side token**
   (`drill.side.b` is `" (Rev.)"`, so `push(b)` reads "Saque (Rev.)") and
   `drill.stroke.drive` is "Drive", not "Golpe". The English tokens must stay
   byte-for-byte, because the suite pins all 30 labels.
+- **"Serie" is the SET, "ronda" is the round.** The run screen prints both at
+  once (the unit under the count and `Serie 1/3` in the header), so they cannot
+  share a word: `run.unitSeries` is `rondas` in Spanish, `run.setsLabel` and
+  `run.setsDone` keep "serie". English was already `rounds` vs `sets`, and the
+  suite pins the pair.
 - **The spin capsule says TOP / CORTE in Spanish** (`unit.back`), while the
   stored ball type is still `'back'`: "BACK" reads as "atrás". So does
   everything that PRINTS a rotation: `describePreset()`'s sheet line and the
@@ -1525,6 +1533,14 @@ repetitions of the whole sequence, not balls: one step of a five-ball drill is
 five balls and one "round". Time mode is `mm:ss`, and the end card shows the
 number of balls actually sent.
 
+**"Round" and "set" are two numbers on the screen at once, and Spanish said the
+same word for both.** The unit under the count is `run.unitSeries` and the
+header's `Serie 1/3` is `run.setsLabel`, so "40 SERIES" over "Serie 1/3" read as
+one quantity written two ways. English was always `round`/`rounds`, and the
+Spanish unit is now **`rondas`** - a set stays a *serie*, because that is the
+block the rest separates and the word the setup already uses (`Cantidad`,
+`Series`, `Descanso`). Do not "fix" this by renaming the set.
+
 **The states are classes on `#run-ui`** (`run-countdown`, `run-running`,
 `run-paused`, `run-rest`, `run-finished`, `run-lost`), and the CSS decides which
 controls exist. Paused is a state, not a caption: the ring dims, the label says
@@ -1554,6 +1570,26 @@ skipped the rest resumes feeding after the player has walked away. The rest
 number is the same `clamp()`-sized count as a round, with "DESCANSO"/"REST"
 above it and "Serie 2 de 3 a continuación" under it; the header says which set
 is playing, and the finished card says the ball total and "3 series".
+
+Three things about that state are easy to undo:
+
+- **SEGUIR YA is the secondary control, not a second primary.** It used to be a
+  mint fill stacked on PARAR's red one, two full-width primaries that read as a
+  choice between two alarms - and a rest is not a decision: the number is the
+  instruction. SKIP REST is now the outline treatment CERRAR uses; PARAR keeps
+  the running state's danger fill and doubled size, because stopping is the one
+  thing you may have to do in a hurry.
+- **The empty ring paints nothing.** The progress arc is the WORK clock and is
+  set to the full 565 offset during a rest, but `stroke-linecap: round` still
+  paints one round dot for a zero-length dash - a stray mint pixel above the
+  count. `.run-rest .progress` is `visibility: hidden` for that reason.
+- **A rest fits a 320x568 dialog.** The card is capped at 90vh, which is 511px
+  there, and the rest state needed 537: the bottom of PARAR was cut by the
+  dialog's own edge, and the tooling could not see it because "nothing past the
+  viewport" ignores anything inside a scroller. `@media (max-height: 640px)`
+  trims the ring (its clamp is height-aware - at 320 `52vw` is 166px and used
+  to lose to a 190px floor) and the padding around it. **No label shrinks**:
+  the 0.95rem floor is the reason the ring gives way instead.
 
 **A rest only falls on a packet boundary.** The robot owns the repetitions
 inside one packet, so "rest after 20 balls" is really "rest after the rounds in
@@ -1818,7 +1854,14 @@ Rules that have bitten people before:
   upward-only, so a card near the top of the scrollport opened 186px of menu
   entirely above the visible area, with no hit-test point in it. Opening one
   closes the others, a tap outside closes it, and Escape closes it through the
-  single handler above.
+  single handler above. **Choosing the bigger side is not enough when neither
+  side fits**: at 320px the scrollport is ~261px and the list is 194px, so a
+  toolbar low in the card opens down and the fourth action ("Eliminar") lands
+  outside the only scroller that could bring it back - unreachable, not merely
+  cut. The handler therefore scrolls `#editor-body` by the overflow (clamped by
+  the browser at both ends) after it picks a direction. `scrollIntoView` is not
+  a substitute: `block: 'nearest'` on a rect outside the scrollport is a no-op
+  for the amount that matters, and the amount has to be exact.
 - **A menu action that re-renders restores the focus** to the same step's `⋯`
   summary (or to the card a handler names), and `scrollIntoView`s it when the
   step is new. Without that a keyboard or switch-access user was dropped on
@@ -1997,6 +2040,24 @@ Rules that have bitten people before:
 - **No text below 10px.** The micro-label floor is `0.65rem` (10.4px). The
   suite fails the build on any preset-UI text under 10px, and the app is read
   at a table.
+- **`body` carries `text-rendering: geometricPrecision`, and it is about the
+  micro-copy.** At `auto`, Blink rounds each glyph's raster origin to a whole
+  device pixel while the advances stay fractional, so at 10.4px the space
+  between two letters alternates between nothing and more than half an
+  x-height: measured at DPR 4, "Dónde" rendered with gaps of 4/1/9/3 device px,
+  and the screenshots read "Dón de es tá", "n orm al", "vis to des de".
+  `geometricPrecision` is Blink's unhinted, subpixel-positioned mode - the same
+  string measures exactly the same width (359px in both), and the gaps become
+  5/5/5/5. Raising the size does not fix it on its own (12px `auto` was still
+  3/5/6/8), which is why this is one inherited declaration and not a font-size
+  change. The small type looks very slightly softer for it, which is the trade.
+- **The setup panel's explanations are `0.75rem`, not the 0.65rem floor.** The
+  position hint and every `.setup-hint` (mirror, calibration, stars, sets) are
+  sentences that explain a control, read from where the phone is propped a
+  metre or two away - not captions you already know the meaning of. The
+  micro-label floor is for the labels. The panel grows by 15px at 320 and 30px
+  at 375 and still does not overflow horizontally (`scrollWidth ===
+  clientWidth` at both).
 - **A control with no text is named by `aria-label`, not by `title`.** A
   tooltip does not exist on a phone. The × (`modal-close`) is a real
   `<button>`; the editor title is one too (it is the only way to rename a
@@ -2213,23 +2274,26 @@ load-bearing rather than taste:
   per screen, in `tools/check-app.mjs` - not `scrollWidth`, which is blind to
   fixed overlays, and not a parent-relative comparison, which wrongly flags the
   full-bleed main header, which spans the viewport on purpose via negative
-  margins. Eleven screens at two widths.
+  margins. Twelve screens at two widths.
 - **Settings is a list of `<details>` groups, not one column.** It had reached
   2.8 phone screens of 29 always-visible rows, and the AI section alone was
   sixteen flat siblings with nothing to say which four were the text model and
   which three were behaviour toggles. Each section is a native `<details>`
-  with a 64px summary; **one** starts open (Appearance), the rest cost one row.
+  with a 64px summary; **none** starts open, and each one costs exactly one row.
   Native rather than a div + class because it brings keyboard support, the open
   state in the a11y tree, and no JavaScript to keep working.
-  **Language used to start open too, and stopped when the Training group pushed
-  the opening screen to 1.11 of a 430x932 phone** (`tools/check-app.mjs`,
-  "settings lands in one screen"). It is a single row behind a summary whose
-  note already says which language is active (`settings-group-note`, from
-  `lang.<code>`), so it costs one tap; Appearance alone measures 0.996 - the
-  body is 928px of 932. That number has never included the 69px sticky header,
-  so the screen still scrolls a little, and the threshold is a number on purpose:
-  a translation that grows a row is what pushes it back down, and the tool
-  should say so.
+  **Nothing starting open is the end of a three-step retreat** (two groups, then
+  one, then none), and every step was measured, not judged: Language stopped
+  when Training pushed the opening screen to 1.11 of a 430x932 phone, and
+  Appearance stopped when the Account group made it ten - 1053px of content on
+  a 932px screen (`tools/check-app.mjs`, "settings lands in one screen"), so the
+  last group and the footer were below the fold before the user had touched
+  anything. The reason it costs nothing is the rule below: **a closed row has to
+  be readable on its own**, so the answer you would have opened it for is
+  already in the row - the theme by name, the language by name, "Not set up" /
+  "Configured", the session count, the last backup date. With all ten closed the
+  body measures 798px of 932 (0.86 screens), and the suite asserts both halves:
+  no group open, and every group carrying a note.
   Two rules that are load-bearing:
   - **The open state is read from the live DOM at the START of `renderSettings`,
     not from a `toggle` listener.** `toggle` is queued as a task, so after a
@@ -2372,12 +2436,13 @@ regression, a half-translated dictionary, and a settings group that renders
 empty — none of which breaks a page load, and therefore none of which
 anything else would see. Keep them.
 
-`node --test tests/*.test.mjs` (five suites - the preset engine, the playback
-funnel that turns a stored ball into a packet, the assistant's core, the model
-tier against a fake endpoint, and the account / backup invariants; the live
-counterpart is `tools/live-check.mjs`) and the browser checks in
-`tests/integration.html`. `tools/run-checks.sh` runs both in one command and
-starts the server if it is not already up.
+`node --test tests/*.test.mjs` (eight suites - the preset engine, the playback
+funnel that turns a stored ball into a packet, the sets/rest schedule, training
+history, favourites, the assistant's core, the model tier against a fake
+endpoint, and the account / backup invariants; the live counterpart is
+`tools/live-check.mjs`) and the browser checks in `tests/integration.html`.
+`tools/run-checks.sh` runs both in one command and starts the server if it is
+not already up.
 
 **Share codes are served by this project's own site, with a legacy fallback.**
 `js/cloud.js` now points at `https://tenisdemesa.ar/api/nova/share` — the Next
@@ -2392,13 +2457,13 @@ belong on somebody else's *server* either.
 ## Tests
 
 ```bash
-node --test tests/*.test.mjs            # 186 unit tests, no dependencies
+node --test tests/*.test.mjs            # 195 unit tests, no dependencies
 # or, both gates plus the browser suite, in one command:
 tools/run-checks.sh
 PORT=8361 tools/run-checks.sh           # default 8123; see below
 ```
 
-Browser integration (1133 checks, needs the HTTP server above):
+Browser integration (1175 checks, needs the HTTP server above):
 
 ```bash
 google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
@@ -2446,13 +2511,19 @@ that only a real viewport found:
   both the DOM and the layout, the net is drawn below the grid, 8 carries the
   standard dot, every square/star/mode button is >= 44px, and the summary line
   wraps rather than ellipsising at 375px;
-- **the run overlay in all five states** - countdown, running, paused, finished
-  and lost, driven through a fake `navigator.bluetooth` injected with
+- **the run overlay in all six states** - countdown, running, paused, rest,
+  finished and lost, driven through a fake `navigator.bluetooth` injected with
   `Page.addScriptToEvaluateOnNewDocument`, at 375x667, 320x568 and 932x430
   landscape. Nothing may pass the viewport, every visible label must be
-  >= 15.2px, and STOP must be on screen for the three states that can stop;
+  >= 15.2px, the dialog must not need its own scroller, and STOP must be on
+  screen for the four states that can stop. The rest state is why the last two
+  rules exist: at 320x568 it measured 537px of content in a 509px dialog, so
+  the bottom of PARAR was cut by the dialog's edge - and the "nothing past the
+  viewport" rule could not see it, because the element is inside a scroller;
 - **the editor's ⋯ menu near the top of the scrollport** - the case where
-  opening upward puts the whole 186px list above the visible area;
+  opening upward puts the whole 186px list above the visible area - measured at
+  375 AND at 320, because at 320 the list fits neither side and the fourth
+  action landed 39px outside `#editor-body`;
 - **the Spanish editor at 320px** - the footer controls and the field headers,
   which are the two places Spanish text and the four footer labels overflow
   first.
@@ -2467,7 +2538,7 @@ It seeds a training history and an AI drill so the empty screens have content
 to measure, and freezes transitions so a fading modal is not read at 70%
 opacity.
 
-**Three of its rules now measure what the design actually asks for, because a
+**Four of its rules now measure what the design actually asks for, because a
 rule that fails by design teaches nothing.** The boundary rule (<3:1) FAILs
 only the controls whose outline or fill IS their affordance - inputs, the robot
 grid, the stars, the mode/tab switches, the rotation capsule, the theme cards
@@ -2476,10 +2547,15 @@ forbids `--control-line` on one and applying 1.4.11 to `Guardar` can only be
 satisfied by turning the app into a wireframe. The tap rule skips a visually
 hidden input (`clip-path`, 1x1) whose `<label>` is the target, so the clipped
 `#chk-drill-random` is not a "1x1px" failure while the 44px row it sits in is
-clean. And the closed-modal rule asks `checkVisibility({ checkVisibilityCSS:
-true })`, never a rectangle: a closed overlay is `visibility: hidden`, which
-keeps layout, so every control inside one has a non-zero rect - the rect
-version reported all 76 of them as debt the branch had already paid.
+clean. The tap rule also treats a **text-only link inside `header h1`** as
+text-level: the wordmark is 43x24 on purpose (22px of type, 1px of padding, and
+WCAG 2.5.8's own 24px floor - 2px of header height), it is not a thumb target,
+and it WARNs under 44 instead of FAILing under 32. Widening `TAP_FAIL` to make
+one deliberate choice go away would cost every other check its teeth. And the
+closed-modal rule asks `checkVisibility({ checkVisibilityCSS: true })`, never a
+rectangle: a closed overlay is `visibility: hidden`, which keeps layout, so
+every control inside one has a non-zero rect - the rect version reported all 76
+of them as debt the branch had already paid.
 
 FAIL-level findings exit non-zero; warnings do not. **It is deliberately not in
 CI** - it takes about a minute, and it is a measuring instrument, not an

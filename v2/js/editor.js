@@ -564,6 +564,19 @@ function onBallMenuToggle(details) {
     // The list keeps its height either way, so measuring before the flip is
     // honest.
     details.classList.toggle('opens-down', roomAbove < need && roomBelow > roomAbove);
+
+    // Picking the bigger side is not enough when NEITHER side fits: at 320x568
+    // the scrollport is 261px and the list is 194px, so a toolbar 80px below the
+    // top opens down and its last action ("Eliminar") lands 39px past the fold -
+    // outside the only scroller that could bring it back, which makes it
+    // unreachable rather than merely cut. Scroll the body the difference;
+    // `block: 'nearest'` on an element the user cannot see is a no-op here, and
+    // the amount has to be exact. The browser clamps both ends, and the one case
+    // this cannot fix is a scrollport shorter than the menu - where nothing can.
+    const opensDown = details.classList.contains('opens-down');
+    const after = list.getBoundingClientRect();
+    const overflow = opensDown ? after.bottom - b.bottom : b.top - after.top;
+    if (overflow > 0) body.scrollTop += opensDown ? overflow + 4 : -(overflow + 4);
 }
 
 /** Close every open ⋯ menu. `focusBack` is for Escape, not for outside taps. */
