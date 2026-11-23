@@ -369,22 +369,42 @@
 </div>
 
 <div id="run-overlay" class="modal-overlay">
-    <div class="modal" style="background: var(--surface); width: 90%; max-width:450px; padding: 30px 20px;">
-        <div id="run-ui">
-            <div class="countdown-circle">
-                <svg viewBox="0 0 200 200">
-                    <circle class="track" cx="100" cy="100" r="90"></circle>
-                    <circle class="progress" id="run-progress" cx="100" cy="100" r="90"></circle>
-                </svg>
-                <div class="center-text">
-                    <div class="count-val" id="run-display">4</div>
-                    <div class="status-label" id="run-label" data-i18n="run.getReady">GET READY</div>
+    <div class="modal run-modal">
+        <div id="run-ui" class="run-ui">
+            <!-- Who, how hard, from where. The name is stored data (textContent,
+                 never innerHTML - an AI name is model output). -->
+            <div class="run-head">
+                <div class="run-drill" id="run-drill"></div>
+                <div class="run-meta" id="run-meta"></div>
+            </div>
+            <div class="run-main">
+                <div class="countdown-circle">
+                    <svg viewBox="0 0 200 200">
+                        <circle class="track" cx="100" cy="100" r="90"></circle>
+                        <circle class="progress" id="run-progress" cx="100" cy="100" r="90"></circle>
+                    </svg>
+                    <div class="center-text">
+                        <div class="count-val" id="run-display">4</div>
+                        <div class="run-unit" id="run-unit"></div>
+                    </div>
                 </div>
+                <div class="status-label run-state-label" id="run-label" data-i18n="run.getReady">GET READY</div>
             </div>
             <div class="run-controls">
-                <button id="btn-pause" class="btn-run-ctrl btn-pause" onclick="togglePause()" data-i18n="run.pause">PAUSE</button>
-                <button class="btn-run-ctrl btn-stop-run" onclick="stopRun()" data-i18n="run.stop">STOP</button>
+                <button id="btn-start-now" type="button" class="btn-start-now" data-when="countdown"
+                        onclick="skipCountdown()" data-i18n="run.startNow">Start now</button>
+                <button id="btn-pause" type="button" class="btn-run-ctrl btn-pause" data-when="running paused"
+                        onclick="togglePause()" data-i18n="run.pause">PAUSE</button>
+                <button id="btn-stop-run" type="button" class="btn-run-ctrl btn-stop-run"
+                        data-when="countdown running paused" onclick="stopRun()" data-i18n="run.stop">STOP</button>
+                <button id="btn-repeat" type="button" class="btn-run-ctrl btn-repeat-run" data-when="finished"
+                        onclick="repeatRun()" data-i18n="run.repeat">REPEAT</button>
+                <button id="btn-close-run" type="button" class="btn-run-ctrl btn-close-run" data-when="finished lost"
+                        onclick="stopRun()" data-i18n="run.close">CLOSE</button>
             </div>
+            <!-- Spoken by a screen reader at each change; the beeps say the same
+                 thing to somebody standing at the table. -->
+            <div class="sr-only" id="run-live" role="status" aria-live="polite"></div>
         </div>
     </div>
 </div>

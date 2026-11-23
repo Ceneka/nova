@@ -144,7 +144,30 @@ export const en = {
         remaining: 'REMAINING',
         pause: 'PAUSE',
         resume: 'RESUME',
-        stop: 'STOP'
+        stop: 'STOP',
+        // The run screen, read from two metres away. See AGENTS.md.
+        startNow: 'START NOW',
+        paused: 'PAUSED',
+        done: 'DONE',
+        repeat: 'REPEAT',
+        close: 'CLOSE',
+        time: 'TIME',
+        // A "rep" is one pass through the whole sequence, not one ball: the
+        // number on the ring counts these, so the unit has to say so.
+        unitSeries: { one: 'round', other: 'rounds' },
+        unitBalls: { one: 'ball', other: 'balls' },
+        unitTime: 'remaining',
+        linkLost: 'Lost the connection to the robot'
+    },
+
+    // --- js/cue.js: what the beeps mean, said in words for a screen reader ---
+    cue: {
+        getReady: 'Get ready',
+        started: 'Drill started',
+        paused: 'Drill paused',
+        resumed: 'Drill resumed',
+        done: 'Drill finished',
+        linkLost: 'Lost the connection to the robot'
     },
 
     // --- index.html: the session summary pills ---
@@ -299,6 +322,16 @@ export const en = {
         appearance: 'Appearance',
         language: 'Language',
         languageDesc: 'Which language the app speaks.',
+        // The Training group: the cues that play during a drill. The key is
+        // `nova_training_prefs` and it stays on this device - it describes the
+        // phone, not the training, so it is not in the cloud backup.
+        training: 'Training',
+        trainingSound: 'Sound cues',
+        trainingSoundDesc: 'A tick through the countdown, a higher go, and two tones at the end.',
+        trainingVibrate: 'Vibration',
+        trainingVibrateDesc: 'The same cues as a short buzz, for a muted phone.',
+        trainingOn: 'Cues on',
+        trainingOff: 'Silent',
         presets: 'Presets',
         drills: 'Drills',
         statistics: 'Statistics',

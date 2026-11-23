@@ -65,7 +65,9 @@ v2/                 THE APP. Nothing outside this directory is part of it.
     settingsUi.js     full-screen settings view (themes, presets, data)
     pwa.js            service worker registration, install prompt, theme colour
     editor.js         drill editor: renders ball cards, handles edits
-    runner.js         plays a drill over Bluetooth
+    runner.js         plays a drill: countdown, overlay states, repeat
+    cue.js            the drill's ears: synthesised countdown/end cues
+    screenLock.js     the wake lock, held while any owner (ai, run) wants it
     robotPosition.js  the nine-square robot grid and its ball compensation
     ui.js             drill lists, tabs, drag-and-drop, session summary
     bluetooth.js      Web Bluetooth + the wire packet format
@@ -80,7 +82,7 @@ v2/                 THE APP. Nothing outside this directory is part of it.
     aiConfig.js       BYOK storage, endpoint building, key redaction
     aiClient.js       OpenAI-compatible transport + the bounded agent loop
     aiAgent.js        the tools the model may call
-    aiVoice.js        speech in/out, the wake word, the screen lock
+    aiVoice.js        speech in/out and the wake word (the lock is screenLock.js)
     aiUi.js           the assistant panel
     locales/
       en.js           English dictionary, and the source of truth for the keys
@@ -747,10 +749,20 @@ touching it - which is exactly how long a phone takes to dim at a table. So:
 - **The lock is taken while the panel is open and given back the moment it
   closes.** An app that leaves a phone awake by itself is a flat battery.
 - **The lock is released BY the browser** whenever the page is hidden, so
-  holding it is not a one-shot: `aiVoice.js` re-acquires on
+  holding it is not a one-shot: `js/screenLock.js` re-acquires on
   `visibilitychange`. Without that it works exactly once.
 - **Turning the lock off turns the wake word off with it**, and the settings
   copy says so rather than letting somebody wonder.
+
+**A running drill holds the same lock, under its own owner.** The machinery
+lives in `js/screenLock.js` and `holdScreenLock(owner, wants)` holds the lock
+while ANY owner wants it (`ai`, `run`), releasing only when the last one lets
+go. One shared boolean was the trap: the panel closing used to release the lock
+held by a drill that was still playing. A drill is a bounded hold - it ends with
+the last ball or with PARAR - which is what makes this the same promise rather
+than the flat-battery case. It is not a nicety: a phone propped on a chair dims
+in 15-30 s, and a hidden page also throttles the one-second clock Time mode runs
+on, so the drill overruns its own timer while nobody is looking.
 
 Rules that have bitten people before:
 
@@ -1000,6 +1012,75 @@ the layout below is built on, not decoration.
   The three insert modes stay on every card (single, variants, sequence) and are
   checked by the suite; only Sequence is filled, because it is the default.
 
+## The run screen
+
+`#run-overlay` is the only screen a player uses from two metres away, with a
+paddle in one hand, so it is built for that: a header with the drill name, the
+star level and `Pos N`; a `clamp()`-sized number with a unit word under it; and a
+state line big enough to read without walking over. Every label there is
+`>= 0.95rem` for that reason, and in landscape (`max-height: 500px`) the layout
+becomes two columns - number left, buttons right - because the old card measured
+434px tall in a 430px viewport.
+
+**The units are honest, not decoration.** In reps mode the number counts
+repetitions of the whole sequence, not balls: one step of a five-ball drill is
+five balls and one "round". Time mode is `mm:ss`, and the end card shows the
+number of balls actually sent.
+
+**The states are classes on `#run-ui`** (`run-countdown`, `run-running`,
+`run-paused`, `run-finished`, `run-lost`), and the CSS decides which controls
+exist. Paused is a state, not a caption: the ring dims, the label says EN PAUSA,
+and SEGUIR becomes the filled primary while PARAR drops to secondary - a paused
+drill used to look exactly like a running one two metres away. `PARAR` is
+present whenever there is anything to stop, and `stopRun()` always closes the
+overlay.
+
+**A finished run stays on screen.** It used to vanish on the last ball, leaving
+no LISTO, no count and no way to go again. `startSequence()` snapshots
+`{steps, label, key, random, stars, mode, reps, time, pause}`; REPEAT replays
+that snapshot through `startSequence()` (not `startDrillSequence()`, because an
+AI draft has no key), and `stopRun()` deliberately does **not** clear it. The
+snapshot is the run's identity: stars, square and setup are read once at the
+start, so an edit cannot change a rehearsal already in flight. `activeDrillParams`
+is cleared when the last ball is played so `isDrillRunning()` is honest while the
+card is up - `aiUi.js` disables its Play button on it.
+
+**A dropped link is terminal, not frozen.** `bluetooth.js` dispatches
+`robot-link-lost` from `onDisconnect()` when the teardown was not expected, and
+`runner.js` listens: timers stop, the overlay says "Se cortó la conexión con el
+robot", and only CERRAR is offered. It is an event and not an import because
+`bluetooth.js` already imports `runner.js`. `stopRun()` sends the stop packet
+only when there is a write channel and catches the rejection, because
+`sendPacket()` rejects with no link - that used to surface as an uncaught
+promise on every stop. The send queue is self-healing for the same reason: a
+rejected chain used to poison every later packet.
+
+**The countdown skip is a visible control.** "EMPEZAR YA / START NOW" sits in the
+overlay. It used to be an invisible tap on the number that started the robot,
+which is exactly the sort of tap somebody discovers by accident. It only works
+during the countdown (`runState === 'countdown'`), so it cannot restart a
+finished card.
+
+### Cues, and the screen staying awake
+
+`js/cue.js` is Web Audio oscillators and nothing else: ticks on 3-2-1, a higher
+go, a two-tone at the end, and `restStart()`/`restEnd()` waiting for sets and
+rest. No audio files, so there is nothing to precache; one shared
+`AudioContext`, created and resumed on the play tap (`primeCues()` in
+`startSequence()`), because the beats happen seconds later when the gesture is
+gone. `navigator.vibrate` is optional (Android; Web Bluetooth already excludes
+iOS). **Every path fails silently** - headless Chrome is one of the devices this
+has to survive - and both channels skip while `speechSynthesis.speaking`, so a
+cue never lands under the assistant's voice.
+
+Preferences are `nova_training_prefs` `{sound, vibrate}`, toggled in Settings →
+Training. Local only: it describes this phone, not the training, so it is
+deliberately not in `SYNC_KEYS` - a backup restored onto another device should
+not turn somebody's sound on.
+
+The screen lock this screen takes is covered in the wake-word section above:
+owner `run`, held from the countdown until the overlay closes.
+
 ## The main screen: three surfaces, three weights
 
 The screen a user lands on has one job - get to a drill - and the layout now
@@ -1235,12 +1316,14 @@ load-bearing rather than taste:
   `user_defaults`, `nova_stats`, `nova_theme_pref`, `nova_last_played`,
   `nova_ball_presets`, `nova_sessions`, `nova_active_session`, `nova_lang`,
   `nova_ai_drills`, `nova_ai_config`, `nova_robot_square`, `nova_run_setup`,
-  plus the account trio `nova_account`, `nova_last_sync`, `nova_api_base`.
+  `nova_training_prefs`, plus the account trio `nova_account`,
+  `nova_last_sync`, `nova_api_base`.
   `nova_robot_position` is the pre-renumbering square: read once, converted to
   `nova_robot_square`, then removed — see "Robot position".
   `factoryReset()` wipes all of them (it calls `localStorage.clear()`; the key
   list here is documentation, not a second implementation).
   `nova_api_base` is developer-only — there is no UI that writes it.
+  `nova_training_prefs` is local-only on purpose — see "The run screen".
 - **Styling**: CSS custom properties (`--primary`, `--surface`, `--danger`,
   …) so all four themes work for free. Never hardcode a colour in JS — see
   Design for the tokens and the rules behind them.
@@ -1449,7 +1532,7 @@ node --test tests/*.test.mjs            # 127 unit tests, no dependencies
 tools/run-checks.sh
 ```
 
-Browser integration (618 checks, needs the HTTP server above):
+Browser integration (678 checks, needs the HTTP server above):
 
 ```bash
 google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \

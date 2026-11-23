@@ -17,6 +17,7 @@ import {
 // now press both.
 import { chat } from './aiClient.js';
 import { isScreenLockSupported, apiSttReady } from './aiVoice.js';
+import { getTrainingPrefs, setTrainingPrefs, isVibrationSupported } from './cue.js';
 import { getInstallState, promptInstall, isOfflineReady } from './pwa.js';
 import { isSignedIn, getUser, startSignIn, signOut } from './account.js';
 import { pushBundle, restoreFromCloud, getLastSyncAt } from './sync.js';
@@ -440,6 +441,41 @@ function aiGroupNote(config) {
     return config.text.model || t('settingsAi.configured');
 }
 
+/**
+ * The Training group: the drill's audio and vibration cues.
+ *
+ * Two toggles and a live status note, because every collapsed group has to say
+ * what is inside it. The vibration row is only rendered when the device has a
+ * motor - a disabled toggle on a desktop is a feature that looks broken rather
+ * than absent - while the stored preference is kept either way, so moving to a
+ * phone later does not silently turn it off.
+ */
+function trainingGroupNote() {
+    const prefs = getTrainingPrefs();
+    const anyCue = prefs.sound || (prefs.vibrate && isVibrationSupported());
+    return anyCue ? t('settings.trainingOn') : t('settings.trainingOff');
+}
+
+function trainingRowsHtml() {
+    const prefs = getTrainingPrefs();
+    const toggle = (field, titleKey, descKey) => `
+        <div class="settings-row" data-row="training-${field}">
+            <div class="settings-row-main">
+                <div class="settings-row-title">${t(titleKey)}</div>
+                <div class="settings-row-desc">${t(descKey)}</div>
+            </div>
+            <button class="settings-btn" onclick="window.handleTrainingToggle('${field}')">
+                ${prefs[field] ? t('action.on') : t('action.off')}
+            </button>
+        </div>`;
+
+    return `
+                        ${toggle('sound', 'settings.trainingSound', 'settings.trainingSoundDesc')}
+                        ${isVibrationSupported()
+                            ? toggle('vibrate', 'settings.trainingVibrate', 'settings.trainingVibrateDesc')
+                            : ''}`;
+}
+
 /** The same idea for the App group: installable, offline-ready, or neither. */
 function appGroupNote() {
     const state = getInstallState();
@@ -568,6 +604,7 @@ export function renderSettings() {
         ${group('language', 'settings.language', `
                         ${languageRowHtml()}
         `, t(`lang.${getLang()}`))}
+        ${group('training', 'settings.training', trainingRowsHtml(), trainingGroupNote())}
         ${group('ai', 'settingsAi.section', `${aiSettingsHtml()}`, aiGroupNote(getAiConfig()))}
         ${group('presets', 'settings.presets', `
                         <div class="settings-row" data-row="manage-presets">
@@ -870,6 +907,18 @@ export function handleSettingsLang(code) {
     // would be harmless but pointless, so this is deliberately the last line.
 }
 
+/**
+ * Flip one of the Training cues. The tap is a user gesture, so it is also the
+ * one place outside a drill where an AudioContext can be unlocked - that is
+ * what makes the first beep of the next countdown reliable.
+ */
+export function handleTrainingToggle(field) {
+    if (field !== 'sound' && field !== 'vibrate') return;
+    const prefs = getTrainingPrefs();
+    setTrainingPrefs({ [field]: !prefs[field] });
+    renderSettings();
+}
+
 export function handlePresetImportPick() {
     document.getElementById('preset-file-input')?.click();
 }
@@ -995,6 +1044,7 @@ window.openSettings = openSettings;
 window.closeSettings = closeSettings;
 window.handleSettingsTheme = handleSettingsTheme;
 window.handleSettingsLang = handleSettingsLang;
+window.handleTrainingToggle = handleTrainingToggle;
 window.handlePresetImportPick = handlePresetImportPick;
 window.handleInstallApp = handleInstallApp;
 window.handleSignIn = handleSignIn;

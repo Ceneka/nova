@@ -1823,6 +1823,17 @@ button.mode-option {
 
 /* ==========================================================================
    RUN OVERLAY
+
+   This screen is read from two metres away, on a phone propped on a chair, by
+   somebody holding a paddle. So: a header that says WHICH drill, how many
+   stars and which robot square; a number sized with clamp(); a unit word that
+   is true (reps mode counts repetitions of the sequence, not balls); and a
+   state line big enough to tell "running" from "paused" from "finished"
+   without walking over. Every label here is >= 0.95rem for that reason.
+
+   The states are classes on #run-ui, written by runner.js. The CSS is what
+   decides which controls exist: a finished drill has REPEAT and CLOSE, a lost
+   link has only CLOSE, and PARAR is present whenever there is anything to stop.
    ========================================================================== */
 
 #run-ui {
@@ -1833,9 +1844,47 @@ button.mode-option {
     justify-content: center;
     text-align: center;
 }
-.modal-overlay.open #run-ui { display: flex; }
+#run-overlay.open #run-ui { display: flex; }
 
-.countdown-circle { position: relative; width: 190px; height: 190px; margin-bottom: 28px; }
+.run-modal {
+    /* border-box: the old inline `width: 90%` plus 20px of padding rendered
+       40px wider than it asked for, which is 328px inside a 320px phone. */
+    box-sizing: border-box;
+    background: var(--surface);
+    width: min(92vw, 480px);
+    max-width: 480px;
+    padding: 22px 16px 18px;
+    overflow-y: auto;
+}
+
+/* --- who is playing --- */
+.run-head { width: 100%; margin-bottom: 12px; }
+.run-drill {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.run-meta {
+    margin-top: 4px;
+    font-family: var(--font-mono);
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-light);
+    letter-spacing: 0.04em;
+}
+
+.run-main { display: flex; flex-direction: column; align-items: center; width: 100%; }
+
+.countdown-circle {
+    position: relative;
+    width: clamp(190px, 52vw, 230px);
+    height: clamp(190px, 52vw, 230px);
+    margin-bottom: 12px;
+}
 .countdown-circle svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .track { fill: none; stroke: var(--ring-track); stroke-width: 6; }
 .progress {
@@ -1860,22 +1909,76 @@ button.mode-option {
 
 .count-val {
     font-family: var(--font-mono);
-    font-size: 4.2rem;
+    font-size: clamp(3.2rem, 17vw, 5rem);
     font-weight: 700;
     color: var(--primary);
     line-height: 1;
     font-variant-numeric: tabular-nums;
 }
-.status-label {
-    font-size: 0.65rem;
+/* mm:ss is five glyphs where a count is one or two, so it gets its own size
+   rather than spilling out of the ring. */
+.count-val.is-time { font-size: clamp(2.2rem, 11vw, 3.2rem); }
+
+.run-unit {
+    margin-top: 6px;
+    min-height: 1.2em;
+    font-size: 1rem;
     font-weight: 700;
-    color: var(--text-light);
+    letter-spacing: 0.1em;
     text-transform: uppercase;
-    letter-spacing: 0.14em;
-    margin-top: 8px;
+    color: var(--text-light);
 }
 
+.status-label {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--text-light);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    margin: 0 0 16px;
+    min-height: 1.3em;
+    line-height: 1.3;
+}
+
+/* --- the states --- */
+.run-paused .countdown-circle { opacity: 0.5; }
+.run-paused .count-val { color: var(--text-light); }
+.run-paused .status-label { color: var(--primary); }
+.run-finished .status-label { color: var(--primary); }
+.run-lost .countdown-circle { opacity: 0.4; }
+.run-lost .count-val { color: var(--text-light); }
+.run-lost .status-label {
+    /* A sentence, not a caption: no uppercase, no wide tracking. */
+    color: var(--danger-ink);
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 1.1rem;
+}
+
+/* --- what you can press --- */
 .run-controls { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 10px; }
+.run-controls > button { display: none; }
+#run-ui.run-countdown [data-when~="countdown"],
+#run-ui.run-running [data-when~="running"],
+#run-ui.run-paused [data-when~="paused"],
+#run-ui.run-finished [data-when~="finished"],
+#run-ui.run-lost [data-when~="lost"] { display: block; }
+
+.btn-start-now {
+    min-height: 44px;
+    background: none;
+    border: 0;
+    color: var(--text-light);
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    cursor: pointer;
+}
+
 .btn-run-ctrl {
     width: 100%;
     padding: 14px;
@@ -1883,7 +1986,7 @@ button.mode-option {
     border: 1px solid var(--border);
     font-family: inherit;
     font-weight: 700;
-    font-size: 0.8rem;
+    font-size: 0.95rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     cursor: pointer;
@@ -1899,8 +2002,86 @@ button.mode-option {
     font-size: 1.3rem;
     margin-top: 6px;
 }
+
+/* Paused is its own state, not a caption change: SEGUIR becomes the filled
+   primary because resuming is what you want, and PARAR stays available but
+   stops competing with it for the eye. */
+.run-paused .btn-pause {
+    background: var(--primary);
+    color: var(--on-accent);
+    border-color: transparent;
+    padding: 24px;
+    font-size: 1.3rem;
+}
+.run-paused .btn-stop-run {
+    background: var(--input-bg);
+    color: var(--danger-ink);
+    border-color: var(--border);
+    padding: 14px;
+    font-size: 0.95rem;
+}
+
+/* Finished: one tap to go again, one to leave. Both are real controls, not a
+   toast that disappears while you are still catching your breath. */
+.btn-repeat-run {
+    background: var(--primary);
+    color: var(--on-accent);
+    border-color: transparent;
+    padding: 24px;
+    font-size: 1.3rem;
+}
+.btn-close-run {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 16px;
+    font-size: 1rem;
+}
+
 .pulse-anim { animation: pulse 1s infinite; }
 @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+    /* A paused drill does not need to flash to be understood: the state line
+       says EN PAUSA in words, and a pulse is a distraction at the table. */
+    .pulse-anim { animation: none; }
+}
+
+/* Landscape: a phone propped sideways is a remote, not a modal. The number
+   takes the left half and the buttons the right, so nothing is clipped at
+   932x430 (the old card measured 434px tall in a 430px viewport). */
+@media (max-height: 500px) {
+    #run-overlay .run-modal {
+        width: 100%;
+        max-width: none;
+        height: 100%;
+        max-height: 100%;
+        border-radius: 0;
+        border: 0;
+        padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+    }
+    #run-overlay.open #run-ui {
+        display: grid;
+        flex: 1 1 auto;
+        grid-template-columns: 1fr minmax(200px, 300px);
+        grid-template-rows: auto 1fr;
+        column-gap: 18px;
+        align-items: center;
+        text-align: left;
+    }
+    .run-head { grid-column: 1 / -1; margin-bottom: 0; }
+    .run-main { grid-column: 1; }
+    .run-controls { grid-column: 2; align-self: center; margin-top: 0; }
+    .countdown-circle {
+        width: min(52vh, 210px);
+        height: min(52vh, 210px);
+        margin-bottom: 6px;
+    }
+    .count-val { font-size: clamp(2.6rem, 12vh, 4.4rem); }
+    .status-label { margin-bottom: 0; }
+    .run-modal { overflow-y: auto; }
+}
+
 
 /* --- last played --- */
 .btn-drill.last-played { border-color: var(--accent-line); }

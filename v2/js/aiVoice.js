@@ -45,6 +45,17 @@ import {
 } from './aiConfig.js';
 import { t } from './i18n.js';
 import { getPresets } from './presets.js';
+// The machine lives in screenLock.js; the assistant holds it as owner 'ai'.
+// Re-exported so the panel and the suite keep talking to the assistant rather
+// than to the lock module - see AGENTS.md, "The run screen".
+import {
+    holdScreenLock, isScreenLockHeld, isScreenLockSupported,
+    acquireScreenLock, releaseScreenLock
+} from './screenLock.js';
+export {
+    holdScreenLock, isScreenLockHeld, isScreenLockSupported,
+    acquireScreenLock, releaseScreenLock
+};
 
 /** Which paths this browser can actually offer, for the panel to say out loud. */
 export const VOICE_PATHS = {
@@ -185,8 +196,6 @@ export function voiceErrorText(code) {
 
 // --- the screen lock -------------------------------------------------------
 //
-// Two features depend on this and it is worth being blunt about why.
-//
 // **A web page cannot hold a microphone once the browser suspends it**, and
 // Chrome suspends `SpeechRecognition` when the page is hidden OR when the
 // screen locks. That is what makes a wake word viable at all in a page: keep
@@ -194,15 +203,10 @@ export function voiceErrorText(code) {
 // Without the lock an "always listening" wake word dies the moment the phone
 // dims - which is about fifteen seconds at a table.
 //
-// **The browser releases the lock itself** whenever the page is hidden, so
-// holding it is not a one-shot: it has to be re-acquired on every
-// `visibilitychange` back to visible, or it works exactly once.
-//
-// The lock is released for good when the panel closes, so the app never leaves
-// a phone awake by itself.
-
-let screenLock = null;
-let screenLockWanted = false;
+// The machinery lives in `js/screenLock.js` because a running drill needs the
+// same lock; the holds are owner-keyed so the panel closing cannot release a
+// drill's hold. This module keeps the assistant's side: owner 'ai', taken when
+// the panel opens and given back when it closes.
 
 // --- the API microphone -----------------------------------------------------
 //
@@ -351,83 +355,7 @@ export function releaseRecording() {
     for (const track of state.stream.getTracks?.() || []) track.stop();
 }
 
-/** Whether this browser offers the API at all. */
-export function isScreenLockSupported() {
-    return typeof navigator !== 'undefined' && 'wakeLock' in navigator;
-}
-
-export function isScreenLockHeld() {
-    return !!screenLock;
-}
-
-/**
- * Ask for the lock. Safe to call when one is already held.
- * @returns {Promise<boolean>} whether the lock is now held
- */
-export async function acquireScreenLock({ request = null } = {}) {
-    if (screenLock) return true;
-    const ask = request
-        || (typeof navigator !== 'undefined' && navigator.wakeLock
-            ? navigator.wakeLock.request.bind(navigator.wakeLock)
-            : null);
-    if (!ask) return false;
-
-    try {
-        screenLock = await ask('screen');
-    } catch {
-        // Denied, or the document is not visible. Not worth showing anything:
-        // the screen will simply sleep, which is what would have happened
-        // anyway.
-        screenLock = null;
-        return false;
-    }
-
-    // The browser takes it away on its own schedule, and `release` is the only
-    // notification we get - it is how we learn to re-acquire.
-    try {
-        screenLock?.addEventListener?.('release', () => { screenLock = null; });
-    } catch { /* a handle without addEventListener is still usable */ }
-    return true;
-}
-
-/** Let the screen sleep again, and stop trying to take the lock back. */
-export function releaseScreenLock() {
-    screenLockWanted = false;
-    const held = screenLock;
-    screenLock = null;
-    if (held) { try { held.release?.(); } catch { /* already gone */ } }
-}
-
-/**
- * Keep the screen awake for as long as `wants` is true, re-acquiring whenever
- * the browser takes it back. This is the one the panel calls, kept separate
- * from acquire/release so the lifecycle lives here rather than at six call
- * sites.
- */
-export function holdScreenLock(wants) {
-    screenLockWanted = !!wants;
-    if (!screenLockWanted) { releaseScreenLock(); return false; }
-    if (!isScreenLockSupported()) return false;
-    acquireScreenLock();
-    return true;
-}
-
-if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('visibilitychange', () => {
-        if (!screenLockWanted) return;
-        if (document.visibilityState !== 'visible') {
-            // The browser is about to take it; let it, and remember we still
-            // want it, so the handler below re-acquires on the way back.
-            const held = screenLock;
-            screenLock = null;
-            if (held) { try { held.release?.(); } catch { /* already gone */ } }
-            return;
-        }
-        if (!screenLock) acquireScreenLock();
-    });
-}
-
-// --- the wake phrase --------------------------------------------------------
+// --- the API microphone -----------------------------------------------------
 //
 // "Hey Nova" and friends. A pure function, because it is the one piece of this
 // feature that can be tested exhaustively without a microphone.
@@ -912,8 +840,9 @@ export function arm({ phrases = null, onWake = null, onState = null, onError = n
     };
 
     // The whole point of the feature: keep the screen on so the browser does
-    // not suspend the microphone we are about to ask for.
-    holdScreenLock(true);
+    // not suspend the microphone we are about to ask for. Owner 'ai' so a
+    // running drill's hold survives this one letting go.
+    holdScreenLock('ai', true);
     listenOnce();
     return true;
 }
@@ -957,7 +886,7 @@ export function disarm() {
     clearTimeout(restartTimer);
     restartTimer = null;
     stopListening();
-    holdScreenLock(false);
+    holdScreenLock('ai', false);
     return true;
 }
 
@@ -977,5 +906,5 @@ export function releaseVoice() {
     disarm();
     stopListening();
     stopSpeaking();
-    holdScreenLock(false);
+    holdScreenLock('ai', false);
 }
