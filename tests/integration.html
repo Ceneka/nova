@@ -323,7 +323,7 @@ import { getRobotPosition, setRobotPosition, forgetRobotPosition, normalizePosit
 import { asciiSlug, drillKeyName, showToast } from '../../v2/js/utils.js';
 import { DEFAULT_DRILLS, CATEGORIES, MSG_DONE } from '../../v2/js/constants.js';
 import { bleState, connectDevice, disconnectDevice, setConnectTimeouts, setAdvertiseWait, packBall } from '../../v2/js/bluetooth.js';
-import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary, switchTab, toggleMenu, handleDrillClick, getPendingDrill, setPendingStartTimeout, cancelPendingDrill, setFavouritesView, isFavouritesView, renderFavouritesList } from '../../v2/js/ui.js';
+import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary, switchTab, toggleMenu, handleDrillClick, getPendingDrill, setPendingStartTimeout, cancelPendingDrill, setFavouritesView, isFavouritesView, renderFavouritesList, updateLastPlayedHighlight } from '../../v2/js/ui.js';
 import * as FAV from '../../v2/js/favourites.js';
 import { isDrillRunning, stopRun as stopRunner } from '../../v2/js/runner.js';
 // The harness is not index.html, so the window.* bindings main.js would make
@@ -2411,6 +2411,102 @@ ok('with no Spanish left in the trace', !/Leído en este dispositivo/.test(aiBac
 window.closeAiView();
 AIS.clearAiDrills();
 
+/* ---- 19c2. "Open in editor" belongs to the draft that opened it ---- */
+//
+// Reported: `materialisedKey` was set once and never reset, so every sentence
+// after the first opened the FIRST draft's record. "push b" then "drive f" and
+// "Open in editor" both times put "drive f"'s balls into the "push b" drill,
+// keeping the old name - and Save made a second copy of the same drill.
+{
+    AIS.clearDraft();
+    AIS.clearAiDrills();
+    localStorage.removeItem('nova_ai_drills');
+    window.openAiView();
+
+    const ia = () => AIS.getAiDrills();
+    say('push b');
+    const keyA = window.aiOpenInEditor();
+    ok('the first draft becomes one IA drill', !!keyA && ia().length === 1, `${keyA} / ${ia().length}`);
+    // Optional chaining: a stale key from an earlier block is exactly the bug,
+    // and it must be REPORTED here rather than thrown - a throw stops the whole
+    // suite and hides every check after this one.
+    const stepsA = JSON.stringify(AIS.getAiDrill(keyA)?.steps || null);
+    closeEditor();
+
+    say('drive f');
+    const keyB = window.aiOpenInEditor();
+    ok('a second sentence opens its OWN record, not the first draft\'s',
+       !!keyB && keyB !== keyA && ia().length === 2,
+       `keyA=${keyA} keyB=${keyB} drills=${ia().length}`);
+    eq('and the editor titles it with the new draft',
+       document.getElementById('editor-drill-name')?.textContent, 'drive f');
+    eq('leaving the first drill exactly as it was',
+       JSON.stringify(AIS.getAiDrill(keyA)?.steps || null), stepsA);
+    closeEditor();
+
+    // The same draft, opened twice, is still one record - the reason the reuse
+    // exists in the first place.
+    ok('reopening the same draft reuses its record', window.aiOpenInEditor() === keyB);
+    closeEditor();
+
+    // ...and Save from the panel updates that record instead of saving a second
+    // copy of the very drill the editor just showed.
+    const realPrompt = window.prompt;
+    window.prompt = () => 'Panel renamed';
+    try { window.aiRenameDraft(); } finally { window.prompt = realPrompt; }
+    const countBeforeSave = ia().length;
+    const savedB = window.aiSaveDraft();
+    ok('Save after "Open in editor" updates the record, it does not duplicate it',
+       ia().length === countBeforeSave && savedB?.key === keyB,
+       `${countBeforeSave} -> ${ia().length}, saved=${savedB?.key}`);
+    eq('and the rename reached that same record', AIS.getAiDrill(keyB)?.name, 'Panel renamed');
+    ok('saving ends the draft', !AIS.getDraft());
+    AIS.clearAiDrills();
+    localStorage.removeItem('nova_ai_drills');
+}
+
+/* ---- 19c3. Play comes back when the run it started ends ---- */
+//
+// The panel sits under the run overlay, so a run it started is invisible to it:
+// `isDrillRunning()` was read at render time and nothing re-rendered the panel
+// when the run ended. A render DURING the run - the spoken reply finishing, a
+// language change, the wake word's onState - painted Play disabled and left it
+// disabled after CLOSE, with the robot still connected and the draft intact.
+// The realistic trigger is not exotic: tap Play while the assistant is still
+// talking and `onend` lands during the countdown.
+{
+    AIS.clearDraft();
+    AIS.clearAiDrills();
+    window.openAiView();
+    say('push b');
+
+    const playNow = () => [...document.querySelectorAll('#ai-body .ai-btn')]
+        .find(b => /Play/.test(b.textContent));
+    const wasConnected = bleState.isConnected;
+    bleState.isConnected = true;
+    AI.refreshAiPanel();
+    ok('with a robot and a draft, Play is available', playNow()?.disabled === false);
+
+    let runStateHeard = null;
+    const hearRun = (e) => { runStateHeard = e.detail && e.detail.state; };
+    document.addEventListener('run-state-changed', hearRun);
+
+    ok('the draft starts a run', window.aiPlayDraft() === true, RUN.getRunState());
+    eq('and the runner announces the transition', runStateHeard, 'countdown');
+
+    AI.refreshAiPanel();                  // a render while the drill is running
+    ok('while it plays, Play is disabled', playNow()?.disabled === true);
+    RUN.stopRun();
+    eq('the panel hears the run end', runStateHeard, 'closed');
+    ok('and Play is usable again without reopening the panel', playNow()?.disabled === false);
+
+    document.removeEventListener('run-state-changed', hearRun);
+    bleState.isConnected = wasConnected;
+    AI.refreshAiPanel();
+    AIS.clearDraft();
+    window.closeAiView();
+}
+
 /* ---- 19d. the model tier: BYOK settings, and the network harness ---- */
 // The plan calls out that "no existing check stubs fetch": js/cloud.js is never
 // imported by this suite and the only interception so far is a parameter
@@ -2749,6 +2845,31 @@ ok('a declined clear changes nothing', clearIaCategory() === false && AIS.getAiD
 window.confirm = realConfirm2;
 renderDrillButtons();
 
+// A deleted AI drill takes its favourite with it. `deleteAiDrillRow()` and
+// `clearIaCategory()` are the only explicit deletes in the app that dispatched
+// `drills-updated` without `{removed}`, so `favourites.js` never retired the
+// key and the Favourites view kept a ghost star. A custom drill's delete always
+// did the right thing - this is the same promise for the other store.
+{
+    localStorage.removeItem('nova_favourites');
+    const doomed = AIS.getAiDrills()[0];
+    FAV.toggleFavourite(doomed.key);
+    ok('an AI drill can be a favourite', FAV.isFavourite(doomed.key));
+    ok('deleting the row reports what it deleted', deleteAiDrillRow(doomed.key) === true);
+    ok('and retires the favourite with it', !FAV.isFavourite(doomed.key));
+
+    AIS.persistDrill({ name: 'Bulk one', steps: currentDrills[movedKey][1] });
+    AIS.persistDrill({ name: 'Bulk two', steps: currentDrills[movedKey][1] });
+    for (const drill of AIS.getAiDrills()) FAV.toggleFavourite(drill.key);
+    eq('both are favourites to start with', FAV.getFavourites().length, 2);
+    const realConfirm3 = window.confirm;
+    window.confirm = () => true;
+    clearIaCategory();
+    window.confirm = realConfirm3;
+    eq('clearing the category retires every AI favourite', FAV.getFavourites(), []);
+    localStorage.removeItem('nova_favourites');
+}
+
 // Tidy up the custom set the checks above filled, so the export canary that
 // runs later still sees the state it expects.
 userCustomDrills['custom-b'].length = 0;
@@ -3048,9 +3169,6 @@ ok('and the final phrase separately, with no repeat', finalSeen === 'derecha', f
     };
 
     // --- a real hold: press, wait past the minimum, release ---
-    // Counted from here, because "some turn was a model turn" is satisfied by
-    // any earlier test in this file and proves nothing.
-    const turnsBefore = AI.novaAiTrace().length;
     const started = await AI.holdMicStart();
     ok('holding the button starts a recording', started === true && V.isRecording(),
        `started ${started} recording ${V.isRecording()}`);
@@ -3062,9 +3180,11 @@ ok('and the final phrase separately, with no repeat', finalSeen === 'derecha', f
     ok('and nothing is left recording', V.isRecording() === false, `recording ${V.isRecording()}`);
 
     // Spoken input is NOT guessed at: the transcript is the text model's job.
-    // Asserted over the turns THIS gesture produced, so an earlier model turn in
-    // this file cannot make it pass.
-    const fromSpeech = AI.novaAiTrace().slice(turnsBefore);
+    // Counted by the transcript the fake transcriber returned, not by position
+    // in the trace: `novaAiTrace()` is a 20-entry ring buffer, so "the entries
+    // after index N" silently becomes an empty slice as soon as the panel has
+    // had 20 turns in the file - which is a cap, not a bug in the app.
+    const fromSpeech = AI.novaAiTrace().filter(e => e.said === 'push b, drive f');
     ok('and the transcript went to the model, never through the local tier',
        fromSpeech.length > 0 && fromSpeech.every(e => e.source === 'model'),
        JSON.stringify(fromSpeech.map(e => ({ source: e.source, net: e.network }))));
@@ -4317,6 +4437,25 @@ eq('REPEAT works without a drill key', RUN.getRunState(), 'countdown', RUN.getRu
 RUN.stopRun();
 document.getElementById('input-reps').value = '10';
 
+/* --- REPEAT is a NEXT run: the table settings are re-read, not replayed --- */
+// AGENTS.md says a tap on a square changes the next run, and REPEAT is a next
+// run - so the square, the mirror and the trim are re-read while the stars and
+// the series come from the snapshot. The header has to follow, or `Pos N` would
+// describe a ball that is not the one about to be sent.
+setRobotPosition(5);
+RUN.startSequence(runSteps, { label: 'Cuadro', key: null });
+ok('the run header names the square it started at',
+   document.getElementById('run-meta').textContent.includes(t('label.positionShort', { n: 5 })),
+   document.getElementById('run-meta').textContent);
+RUN.stopRun();
+setRobotPosition(3);
+RUN.repeatRun();
+ok('and REPEAT re-reads the square instead of replaying the old one',
+   document.getElementById('run-meta').textContent.includes(t('label.positionShort', { n: 3 })),
+   document.getElementById('run-meta').textContent);
+RUN.stopRun();
+setRobotPosition(5);
+
 /* --- time mode paints 0:00 before it finishes --- */
 RUN.startSequence(runSteps, { mode: 'time', time: 1, label: 'Reloj', key: null });
 RUN.skipCountdown();
@@ -4352,6 +4491,52 @@ eq('the drop produced no unhandled rejection', results.filter(r => !r.pass).leng
 document.getElementById('btn-close-run').click();
 ok('closing the lost card works with no link at all', RUN.getRunState() === 'closed', RUN.getRunState());
 eq('and still produced no unhandled rejection', results.filter(r => !r.pass).length, failuresBeforeDrop);
+
+/* --- ...but a FINISHED card keeps its numbers when the link drops --- */
+// Closing is not the only way out of the finished card: a link drop converted
+// it to `lost`, and `lost` blanked the number and the series line - the app
+// forgetting a drill that had just happened. REPEAT stays hidden (a REPEAT
+// would count down and send nothing into a dead link), so the card is still
+// terminal; it is terminal WITH the result on it.
+{
+    resetBle();
+    const finishedRobot = installFakeRobot({ replyToDrill: true });
+    connectDevice();
+    await sleep(40);
+    ok('a fresh robot is ready for the finished-card drop', bleState.phase === 'ready', bleState.phase);
+
+    document.getElementById('input-reps').value = '2';
+    document.getElementById('input-sets').value = '2';
+    document.getElementById('input-rest').value = '5';
+    startRun();
+    RUN.skipCountdown();
+    await sleep(200);
+    eq('two rounds finish the first of two sets', RUN.getRunState(), 'rest', RUN.getRunState());
+    RUN.skipRest();
+    await sleep(200);
+    eq('and the second set finishes the run', RUN.getRunState(), 'finished', RUN.getRunState());
+
+    const keptTotal = document.getElementById('run-display').textContent;
+    const keptUnit = document.getElementById('run-unit').textContent;
+    const keptNote = document.getElementById('run-note').textContent;
+    eq('the finished card counts every ball of every set', keptTotal, '4');
+    eq('and the series line says how many', keptNote, t('run.setsDone', { n: 2 }));
+
+    finishedRobot.gatt.disconnect();                      // the real gattserverdisconnected path
+    await sleep(80);
+    eq('a drop after the last ball still turns the card terminal', RUN.getRunState(), 'lost', RUN.getRunState());
+    eq('but the ball total survives', document.getElementById('run-display').textContent, keptTotal);
+    eq('with its unit', document.getElementById('run-unit').textContent, keptUnit);
+    eq('and the series line survives too', document.getElementById('run-note').textContent, keptNote);
+    ok('while REPEAT stays hidden: there is no link to play into',
+       !visible('#btn-repeat') && visible('#btn-close-run'), document.getElementById('run-ui').className);
+
+    document.getElementById('btn-close-run').click();
+    await sleep(0);
+    resetBle();
+    document.getElementById('input-sets').value = '1';
+    document.getElementById('input-rest').value = '300';
+}
 
 setRobotPosition(2);
 resetBle();
@@ -4690,6 +4875,43 @@ ok('every row is born in the offline state',
     eq('the filter button says it is on', document.getElementById('btn-favourites').getAttribute('aria-pressed'), 'true');
     ok('and no tab claims to be selected underneath it',
        [...document.querySelectorAll('.tab-btn')].every(b => b.getAttribute('aria-selected') === 'false'));
+
+    // The favourites view does NOT empty the tab views, so every favourite
+    // drill has two rows with the same `data-key` and the hidden one comes
+    // first in document order. Both the "last played" chip and the play disc's
+    // "this one is starting" state used to be applied to that first match, so
+    // the visible row was the only row in the app that never showed it ran.
+    {
+        const duplicateRows = [...document.querySelectorAll('.btn-drill[data-key="push(b)"]')];
+        eq('a favourite drill has a row in the hidden tab too', duplicateRows.length, 2);
+        setLastPlayed('push(b)');
+        updateLastPlayedHighlight();
+        const favRow = document.querySelector('#view-favourites .btn-drill[data-key="push(b)"]');
+        ok('the visible favourites row says it was played last',
+           !!favRow?.classList.contains('last-played') && !!favRow?.querySelector('.drill-chip-last'),
+           favRow?.className);
+        eq('and every row for that key says it (only one can be visible)',
+           duplicateRows.filter(r => r.classList.contains('last-played')).length, 2);
+
+        // ...and the same for the tap feedback on the way to a connected run.
+        resetBle(); cancelPendingDrill();
+        installFakeRobot();
+        setPendingStartTimeout(4000);
+        handleDrillClick('push(b)', favRow);
+        ok('the play tap marks the visible favourites row as starting',
+           favRow.classList.contains('running'), favRow.className);
+        await sleep(80);
+        ok('and the drill really starts', isDrillRunning(), bleState.phase);
+        ok('with the favourites row still marked as the running one',
+           favRow.classList.contains('running'), favRow.className);
+        stopRunner();
+        await sleep(0);
+        resetBle(); cancelPendingDrill();
+        setPendingStartTimeout(120000);
+        ok('and the mark comes off when it stops', !document.querySelector('.btn-drill.running'));
+        setLastPlayed('push(b)');
+        renderDrillButtons();
+    }
 
     // Unknown keys are skipped, silently - and never deleted on read, because a
     // restore can bring the drill back.

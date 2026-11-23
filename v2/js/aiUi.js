@@ -53,7 +53,8 @@ import { parseUtterance } from './aiTerms.js';
 import { buildPlan } from './aiCompile.js';
 import { rankPresets, hasSideSpinName } from './aiMatch.js';
 import {
-    getDraft, setDraft, clearDraft, persistDrill, getAiDrill, draftNameFrom
+    getDraft, setDraft, clearDraft, persistDrill, getAiDrill, draftNameFrom,
+    updateAiDrillSteps, renameAiDrill
 } from './aiStore.js';
 import { currentDrills, setLastPlayed, selectedLevel } from './state.js';
 import { openEditor } from './editor.js';
@@ -90,8 +91,25 @@ let interim = '';
 /** What Tier 1 is doing, for the panel's status line. */
 let busy = false;
 
-/** The IA record this draft was materialised as, if it has been. */
+/**
+ * The IA record this DRAFT was materialised as, if it has been.
+ *
+ * Keyed on the draft OBJECT and not on the module lifetime. `materialisedKey`
+ * alone outlived the draft, so every sentence after the first opened the FIRST
+ * draft's record, wrote its own steps into it and left the user's earlier drill
+ * holding another drill's balls under its old name - and Save then made a second
+ * copy of whatever was actually on screen. Both `setDraft()` call sites build a
+ * fresh plan object and `update_draft` edits that one in place, so object
+ * identity is exactly "the same draft, possibly edited".
+ */
 let materialisedKey = null;
+let materialisedFor = null;
+
+/** Saving or discarding ends the draft, so its record is no longer "this draft". */
+function forgetMaterialised() {
+    materialisedKey = null;
+    materialisedFor = null;
+}
 
 /** The in-flight model turn, so closing the panel cancels it rather than leaking it. */
 let inFlight = null;
@@ -621,9 +639,22 @@ function renderDraft(draft) {
     // literal 'Draft' that aiStore used to write into storage.
     card.appendChild(el('div', 'ai-draft-name', draft.name || t('drill.newDrill')));
 
-    draft.meta.forEach((meta, i) => {
+    // `meta` is per INTENT and `steps` is per VARIANT - one intent with three
+    // depths is three steps and one meta - so the card is built from `meta`, the
+    // descriptive half, with its index as the step number.
+    //
+    // It used to be `draft.meta.forEach(...)` unguarded. `setDraft()` accepts any
+    // `{steps}` and `update_draft`'s `add` op deliberately leaves a `null` hole
+    // in it (there is no label to invent), so a draft the model had added a step
+    // to threw here and `openAiView()` never unhid the panel. A hole is skipped,
+    // never guessed at.
+    const metas = Array.isArray(draft.meta) ? draft.meta : [];
+    for (let i = 0; i < metas.length; i++) {
+        const meta = metas[i];
+        if (!meta) continue;
         const step = el('div', 'ai-step');
-        step.appendChild(el('div', 'ai-step-label', `${t('ai.step', { n: i + 1 })} — ${describeIntent(meta.intent)}`));
+        step.appendChild(el('div', 'ai-step-label',
+            `${t('ai.step', { n: i + 1 })} — ${describeIntent(meta.intent)}`));
         // The numbers are labelled, not four bare ones: "5 · 3 · TOP · 60 bpm"
         // is a data row a reader has to decode, and this card is the front door
         // of the feature.
@@ -660,7 +691,7 @@ function renderDraft(draft) {
             chip.after(hand);
         }
         card.appendChild(step);
-    });
+    }
 
     return card;
 }
@@ -968,15 +999,33 @@ export function playAiDraft() {
 export function saveAiDraft() {
     const draft = getDraft();
     if (!draft) return null;
-    const saved = persistDrill({
-        name: draft.name,
-        steps: draft.steps,
-        source: 'text',
-        plan: draft.meta
-    });
+
+    // A draft that already went through "Open in editor" HAS a record: the
+    // editor needs a real drill, so `openAiInEditor()` persisted it. Saving it
+    // from here has to update that record, not mint a second copy of the same
+    // drill - the panel's Save and the editor's Save are one drill.
+    const materialised = materialisedFor === draft && materialisedKey
+        ? getAiDrill(materialisedKey)
+        : null;
+    let saved = null;
+    if (materialised) {
+        const updated = updateAiDrillSteps(materialisedKey, draft.steps);
+        // ...and the name, because the panel can rename a draft and the editor
+        // titles an `ai_` record with its stored name.
+        saved = updated ? renameAiDrill(materialisedKey, draft.name) : null;
+    } else {
+        saved = persistDrill({
+            name: draft.name,
+            steps: draft.steps,
+            source: 'text',
+            plan: draft.meta
+        });
+    }
+
     if (saved) {
         showToast(t('toast.aiSaved'));
         clearDraft();
+        forgetMaterialised();
         trace = [];
         document.dispatchEvent(new CustomEvent('ai-drills-updated'));
         renderAi();
@@ -998,6 +1047,7 @@ export function discardAiDraft() {
     if (!getDraft()) return false;
     if (!confirm(t('ai.confirmDiscard'))) return false;
     clearDraft();
+    forgetMaterialised();
     trace = [];
     renderAi();
     return true;
@@ -1037,6 +1087,13 @@ export function openAiInEditor() {
     const draft = getDraft();
     if (!draft) return null;
 
+    // Reuse the record only while it is THIS draft's, and only while the record
+    // still exists: deleting it from the IA tab and opening the editor again
+    // would otherwise put the editor on a drill whose Save writes nowhere.
+    if (materialisedKey && (materialisedFor !== draft || !getAiDrill(materialisedKey))) {
+        forgetMaterialised();
+    }
+
     // Reuse the record if this draft was already materialised, so opening the
     // editor twice does not leave two copies in the IA tab.
     if (!materialisedKey) {
@@ -1047,6 +1104,7 @@ export function openAiInEditor() {
             plan: draft.meta
         });
         materialisedKey = record?.key || null;
+        materialisedFor = materialisedKey ? draft : null;
         if (record) document.dispatchEvent(new CustomEvent('ai-drills-updated'));
     }
     if (!materialisedKey) return null;
@@ -1518,6 +1576,15 @@ document.addEventListener('ai-voice-settings', () => { if (open) renderAi(); });
 // The draft is worth keeping usable if the panel is closed and reopened, so
 // nothing is cleared here on purpose.
 document.addEventListener('ai-drills-updated', () => { if (open) renderAi(); });
+
+// A run started from here (or from the list while the panel was open) changes
+// what Play may do: it is disabled while a drill is playing and has to come
+// back the moment it ends. Nothing re-rendered the panel on a run ending, so a
+// render that happened DURING the run - the spoken reply finishing, a language
+// switch, the wake word's onState - left Play disabled until the panel was
+// closed and reopened. `runner.js` cannot import this module (the dependency
+// runs the other way), so it announces every transition instead.
+document.addEventListener('run-state-changed', () => { if (open) renderAi(); });
 
 if (typeof window !== 'undefined') {
     window.openAiView = openAiView;

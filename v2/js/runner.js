@@ -58,6 +58,12 @@ let currentSet = 1;
 let totalSets = 1;
 let restRemaining = 0;
 
+/**
+ * True when the `lost` card is a FINISHED run whose link just dropped, so it
+ * keeps the ball total and the "N sets" line it was showing. See `loseRun()`.
+ */
+let lostKeptTotal = false;
+
 let activeDrillParams = null;
 let activeDrillRandom = false;
 
@@ -154,6 +160,12 @@ export function getRunState() {
 
 function setRunState(next) {
     runState = next;
+    // Every transition funnels through here, which makes this the one place the
+    // rest of the app can learn that a run started, paused or ended without
+    // importing the runner - `aiUi.js` disables its Play button on "is a drill
+    // running", and had no way to hear that it stopped. Fired before the DOM
+    // guard: a page without the overlay still has state to report.
+    document.dispatchEvent(new CustomEvent('run-state-changed', { detail: { state: next } }));
     if (!ui.root) return;
     for (const state of RUN_STATES) ui.root.classList.toggle(`run-${state}`, state === next);
     if (ui.overlay) ui.overlay.classList.toggle('open', next !== 'closed');
@@ -217,9 +229,12 @@ function applyStateLabels() {
 function paintRunNote() {
     if (!ui.note) return;
     let text = '';
+    // The "N sets" line belongs to a finished run, including one whose card
+    // turned into `lost` after the last ball: the series really were played.
+    const seriesDone = runState === 'finished' || (runState === 'lost' && lostKeptTotal);
     if (runState === 'rest' && totalSets > 1) {
         text = t('run.nextSet', { n: currentSet + 1, total: totalSets });
-    } else if (runState === 'finished' && totalSets > 1) {
+    } else if (seriesDone && totalSets > 1) {
         text = t('run.setsDone', { n: totalSets });
     }
     ui.note.textContent = text;
@@ -363,6 +378,7 @@ export function startSequence(steps, {
     targetCount = 0;
     remainingTime = 0;
     restRemaining = 0;
+    lostKeptTotal = false;
     runPlan = buildSchedule({ sets: activeConfig.sets, rest: activeConfig.rest });
     planIndex = -1;
     currentSet = 1;
@@ -472,12 +488,20 @@ export function startDrillSequence(drillName) {
 }
 
 /**
- * Replay the last run, exactly as it was: same steps, stars, square and setup.
+ * Replay the last run: same steps, stars and setup.
  *
  * This is the only "one tap to go again" the app has. It goes through
  * `startSequence()`, not `startDrillSequence()`, because an AI draft has no
  * key and would otherwise be unrepeatable. The snapshot survives `stopRun()`
  * on purpose - closing the overlay and repeating is the common case.
+ *
+ * `stars` and the series ARE the snapshot: they are properties of the
+ * rehearsal. The robot square, the mirror and the table trim are not, and
+ * deliberately so - they describe the table the phone is standing at now, and
+ * a tap on a square changes the next run rather than the ball in flight (see
+ * AGENTS.md, "Robot position"). REPEAT is a next run, so it re-reads them, and
+ * the header's `Pos N` re-reads them too: the badge and the balls cannot
+ * disagree.
  */
 export function repeatRun() {
     if (!runSnapshot) return false;
@@ -855,6 +879,7 @@ export function stopRun() {
     clearRunTimers();
     isRunning = false;
     isPaused = false;
+    lostKeptTotal = false;
 
     activeDrillParams = null;
     activeDrillRandom = false;
@@ -886,11 +911,22 @@ export function stopRun() {
 /**
  * The robot link dropped while the overlay was open. Terminal, honest, and it
  * sends nothing: there is nothing to send to.
+ *
+ * A FINISHED card keeps its numbers. The run did send those balls, and the
+ * total (and the "N sets" line) is the one thing that card is for; replacing it
+ * with a dash was the app forgetting a drill that had just happened.
+ *
+ * REPEAT stays hidden, and that is the other half of the same promise: a
+ * REPEAT here would count down, send nothing into a dead link and sit in
+ * `running` forever. The card is terminal - CLOSE is the only control - but it
+ * is terminal WITH the result on it.
  */
 function loseRun() {
     if (!isRunOverlayOpen()) return;
     if (runState !== 'countdown' && runState !== 'running' && runState !== 'rest'
         && runState !== 'paused' && runState !== 'finished') return;
+
+    const wasFinished = runState === 'finished';
 
     clearRunTimers();
     isRunning = false;
@@ -904,8 +940,14 @@ function loseRun() {
 
     document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
 
-    setDisplay('\u2014', 'reps');
-    setUnit('');
+    lostKeptTotal = wasFinished;
+    if (wasFinished) {
+        setDisplay(String(ballsPlayed), 'reps');
+        setUnit('run.unitBalls', ballsPlayed);
+    } else {
+        setDisplay('\u2014', 'reps');
+        setUnit('');
+    }
     setRunState('lost');
     applyStateLabels();
     announce('cue.linkLost');
