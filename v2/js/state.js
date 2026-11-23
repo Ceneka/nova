@@ -4,6 +4,7 @@ import { loadPresets } from './presets.js';
 import { clearSessions } from './stats.js';
 import { showToast, asciiSlug, drillKeyName, clamp } from './utils.js';
 import { t } from './i18n.js';
+import { DEFAULT_REST, DEFAULT_SETS, normalizeRest, normalizeSets } from './sets.js';
 
 export let currentDrills = {};
 export let userCustomDrills = { "custom-a": [], "custom-b": [], "custom-c": [] };
@@ -21,7 +22,11 @@ export const DEFAULT_RUN_SETUP = Object.freeze({
     mode: 'reps',
     reps: 10,
     time: 60,
-    pause: 0
+    pause: 0,
+    // Series with rest. Defaults are "off": one set, and a rest that nothing
+    // reaches. An install from before this field existed loads as these.
+    sets: DEFAULT_SETS,
+    rest: DEFAULT_REST
 });
 
 /** `Number(null)` is 0 and `Number(true)` is 1, so only a number or a numeric string counts. */
@@ -46,7 +51,12 @@ export function normalizeRunSetup(value) {
         // `isNaN(v) ? 1.0 : v`, so these are the numbers it will really use.
         reps: clamp(Math.round(finiteOr(raw.reps, 10)), 1, 200),
         time: clamp(Math.round(finiteOr(raw.time, 60)), 1, 600),
-        pause: clamp(Math.round(finiteOr(raw.pause, 0) * 10) / 10, 0, 5)
+        pause: clamp(Math.round(finiteOr(raw.pause, 0) * 10) / 10, 0, 5),
+        // A stored setup from before sets existed has neither field, and the
+        // clamps are shared with the runner and the input handler (js/sets.js)
+        // so a hand-edited 99 cannot mean something different in each place.
+        sets: normalizeSets(raw.sets),
+        rest: normalizeRest(raw.rest)
     };
 }
 

@@ -208,6 +208,25 @@
                         <input type="number" id="input-pause" value="0.0" min="0" max="5" step="0.1">
                     </div>
                 </div>
+
+                <!-- Series with rest. The rest field only exists while there is
+                     more than one set: a rest after the only set is not a rest,
+                     and a field that is always on screen invites a value
+                     nothing will use. Each set plays the Count (or Time) above,
+                     and the rest falls between sets, at a packet boundary -
+                     the robot owns the repetitions inside one packet, so the
+                     app can only wait before sending the next one. -->
+                <div class="controls-row">
+                    <div class="control-pill">
+                        <label for="input-sets" data-i18n="label.sets">Sets</label>
+                        <input type="number" id="input-sets" value="1" min="1" max="10" step="1">
+                    </div>
+                    <div class="control-pill hidden" id="ui-rest">
+                        <label for="input-rest" data-i18n="label.restSeconds">Rest (s)</label>
+                        <input type="number" id="input-rest" value="30" min="5" max="300" step="5">
+                    </div>
+                </div>
+                <span class="setup-hint hidden" id="sets-hint" data-i18n="label.setsHint">Each set plays the count above; the rest comes between sets.</span>
             </div>
         </details>
     </section>
@@ -445,14 +464,21 @@
                     </div>
                 </div>
                 <div class="status-label run-state-label" id="run-label" data-i18n="run.getReady">GET READY</div>
+                <!-- The sentence under the state: "Set 2 of 3 next" during a
+                     rest, "3 sets" on the finished card. Written with
+                     textContent from the runner, empty in states it does not
+                     describe. -->
+                <div class="run-note" id="run-note"></div>
             </div>
             <div class="run-controls">
                 <button id="btn-start-now" type="button" class="btn-start-now" data-when="countdown"
                         onclick="skipCountdown()" data-i18n="run.startNow">Start now</button>
+                <button id="btn-skip-rest" type="button" class="btn-run-ctrl btn-skip-rest" data-when="rest"
+                        onclick="skipRest()" data-i18n="run.skipRest">SKIP REST</button>
                 <button id="btn-pause" type="button" class="btn-run-ctrl btn-pause" data-when="running paused"
                         onclick="togglePause()" data-i18n="run.pause">PAUSE</button>
                 <button id="btn-stop-run" type="button" class="btn-run-ctrl btn-stop-run"
-                        data-when="countdown running paused" onclick="stopRun()" data-i18n="run.stop">STOP</button>
+                        data-when="countdown running paused rest" onclick="stopRun()" data-i18n="run.stop">STOP</button>
                 <button id="btn-repeat" type="button" class="btn-run-ctrl btn-repeat-run" data-when="finished"
                         onclick="repeatRun()" data-i18n="run.repeat">REPEAT</button>
                 <button id="btn-close-run" type="button" class="btn-run-ctrl btn-close-run" data-when="finished lost"

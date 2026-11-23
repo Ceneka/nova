@@ -173,6 +173,18 @@
                     <input type="number" id="input-pause" value="0.0" min="0" max="5" step="0.1">
                 </div>
             </div>
+
+            <div class="controls-row">
+                <div class="control-pill">
+                    <label for="input-sets" data-i18n="label.sets">Sets</label>
+                    <input type="number" id="input-sets" value="1" min="1" max="10" step="1">
+                </div>
+                <div class="control-pill hidden" id="ui-rest">
+                    <label for="input-rest" data-i18n="label.restSeconds">Rest (s)</label>
+                    <input type="number" id="input-rest" value="30" min="5" max="300" step="5">
+                </div>
+            </div>
+            <span class="setup-hint hidden" id="sets-hint" data-i18n="label.setsHint">Each set plays the count above; the rest comes between sets.</span>
         </div>
     </details>
 </section>
@@ -225,14 +237,17 @@
                     </div>
                 </div>
                 <div class="status-label run-state-label" id="run-label" data-i18n="run.getReady">GET READY</div>
+                <div class="run-note" id="run-note"></div>
             </div>
             <div class="run-controls">
                 <button id="btn-start-now" type="button" class="btn-start-now" data-when="countdown"
                         onclick="skipCountdown()" data-i18n="run.startNow">Start now</button>
+                <button id="btn-skip-rest" type="button" class="btn-run-ctrl btn-skip-rest" data-when="rest"
+                        onclick="skipRest()" data-i18n="run.skipRest">SKIP REST</button>
                 <button id="btn-pause" type="button" class="btn-run-ctrl btn-pause" data-when="running paused"
                         onclick="togglePause()" data-i18n="run.pause">PAUSE</button>
                 <button id="btn-stop-run" type="button" class="btn-run-ctrl btn-stop-run"
-                        data-when="countdown running paused" onclick="stopRun()" data-i18n="run.stop">STOP</button>
+                        data-when="countdown running paused rest" onclick="stopRun()" data-i18n="run.stop">STOP</button>
                 <button id="btn-repeat" type="button" class="btn-run-ctrl btn-repeat-run" data-when="finished"
                         onclick="repeatRun()" data-i18n="run.repeat">REPEAT</button>
                 <button id="btn-close-run" type="button" class="btn-run-ctrl btn-close-run" data-when="finished lost"
@@ -297,6 +312,7 @@ import * as MAIN from '../../v2/js/main.js';
 // them the same window bindings the app does.
 window.togglePause = RUN.togglePause;
 window.stopRun = RUN.stopRun;
+window.skipRest = RUN.skipRest;
 
 const results = [];
 const report = () => {
@@ -3883,6 +3899,151 @@ eq('and still produced no unhandled rejection', results.filter(r => !r.pass).len
 setRobotPosition(2);
 resetBle();
 
+/* ---- 20c. series with rest: the app waits, and sends nothing ---- */
+//
+// The robot owns the repetitions inside one packet, so a rest can only fall on
+// a packet boundary: the app stops sending the next one and waits. These drive
+// the real runner against the fake robot that answers every drill packet with
+// MSG_DONE, so a set can end without the hardware.
+
+resetBle();
+const setsRobot = installFakeRobot({ replyToDrill: true });
+connectDevice();
+await sleep(40);
+ok('the fake robot is ready for the sets checks', bleState.phase === 'ready', `phase=${bleState.phase}`);
+
+const drillPackets = () => setsRobot.writes.filter(w => w[0] === 0x81);
+// The stop command is [0x80,1,0,1]; the handshake writes [0x80,1,0,0], so the
+// last byte is what tells them apart.
+const stopPackets = () => setsRobot.writes.filter(w => w[0] === 0x80 && w[3] === 1);
+const runDisplay = () => document.getElementById('run-display').textContent;
+const runNoteText = () => document.getElementById('run-note').textContent;
+
+const startSetsRun = (opts = {}) => {
+    document.getElementById('input-reps').value = '2';
+    document.getElementById('input-pause').value = '0';
+    document.getElementById('input-sets').value = '2';
+    document.getElementById('input-rest').value = '300';
+    return RUN.startSequence(runSteps, {
+        label: 'push(b)', key: 'push(b)', stars: 1, mode: 'reps', ...opts
+    });
+};
+
+const statsBeforeSets = JSON.parse(localStorage.getItem('nova_stats') || '{"balls":0,"drills":0}');
+startSetsRun();
+RUN.skipCountdown();
+await sleep(150);
+eq('two rounds finish the first set and the run enters its rest',
+   RUN.getRunState(), 'rest', RUN.getRunState());
+eq('the rest state says so in words', document.getElementById('run-label').textContent, t('run.rest'));
+ok('with a state class the stylesheet can key off',
+   document.getElementById('run-ui').classList.contains('run-rest'),
+   document.getElementById('run-ui').className);
+eq('the ring counts the rest down from the configured seconds', runDisplay(), '5:00');
+eq('the line under it says which set comes next', runNoteText(), t('run.nextSet', { n: 2, total: 2 }));
+ok('the header says which set is playing',
+   document.getElementById('run-meta').textContent.includes(t('run.setsLabel', { n: 1, total: 2 })),
+   document.getElementById('run-meta').textContent);
+ok('SKIP REST is offered, and PAUSE is not: there is nothing to pause',
+   visible('#btn-skip-rest') && !visible('#btn-pause') && visible('#btn-stop-run'),
+   document.getElementById('run-ui').className);
+ok('the drill is still running while it rests', RUN.isDrillRunning() === true);
+
+const packetsAtRest = drillPackets().length;
+const writesAtRest = setsRobot.writes.length;
+eq('the first set sent exactly its two rounds', packetsAtRest, 2);
+await sleep(1200);
+eq('a rest sends nothing to the robot at all', setsRobot.writes.length, writesAtRest,
+   `${setsRobot.writes.length - writesAtRest} writes during the rest`);
+eq('and certainly no drill packet', drillPackets().length, packetsAtRest);
+ok('and the rest clock moved while it waited', runDisplay() !== '5:00', runDisplay());
+
+document.getElementById('btn-skip-rest').click();
+eq('skipping the rest starts the next set at once', RUN.getRunState(), 'running', RUN.getRunState());
+await sleep(200);
+eq('the second set plays its own rounds', drillPackets().length, 4);
+eq('and the run finishes after both sets', RUN.getRunState(), 'finished', RUN.getRunState());
+eq('the finished card counts the balls from every set', runDisplay(), '4');
+eq('and says how many sets it was', runNoteText(), t('run.setsDone', { n: 2 }));
+
+const statsAfterSets = JSON.parse(localStorage.getItem('nova_stats') || '{"balls":0,"drills":0}');
+eq('a run of sets is still ONE drill in the history',
+   statsAfterSets.drills - statsBeforeSets.drills, 1,
+   `${statsAfterSets.drills - statsBeforeSets.drills} drills`);
+eq('with the balls from every set counted',
+   statsAfterSets.balls - statsBeforeSets.balls, 4,
+   `${statsAfterSets.balls - statsBeforeSets.balls} balls`);
+
+document.getElementById('btn-repeat').click();
+eq('REPEAT puts all the sets back in their countdown', RUN.getRunState(), 'countdown', RUN.getRunState());
+RUN.skipCountdown();
+await sleep(150);
+eq('which means it rests again after the first set', RUN.getRunState(), 'rest', RUN.getRunState());
+RUN.stopRun();
+await sleep(10);
+
+/* STOP during a rest ends the whole run, and sends the stop packet once */
+startSetsRun();
+RUN.skipCountdown();
+await sleep(150);
+eq('a second run is resting', RUN.getRunState(), 'rest', RUN.getRunState());
+const stopsBeforeStop = stopPackets().length;
+document.getElementById('btn-stop-run').click();
+eq('STOP during the rest closes the run, not only the rest',
+   RUN.getRunState(), 'closed', RUN.getRunState());
+await sleep(20);
+eq('and sends the stop packet exactly once', stopPackets().length, stopsBeforeStop + 1,
+   `${stopPackets().length - stopsBeforeStop} packets`);
+ok('nothing is playing after it', RUN.isDrillRunning() === false);
+
+/* a dropped link during a rest is the same terminal state as anywhere else */
+startSetsRun();
+RUN.skipCountdown();
+await sleep(150);
+eq('the drop test starts from a rest', RUN.getRunState(), 'rest', RUN.getRunState());
+const failuresBeforeSetDrop = results.filter(r => !r.pass).length;
+setsRobot.gatt.disconnect();
+await sleep(80);
+eq('a dropped link during the rest is terminal', RUN.getRunState(), 'lost', RUN.getRunState());
+ok('with only CLOSE to press',
+   visible('#btn-close-run') && !visible('#btn-skip-rest') && !visible('#btn-stop-run'),
+   document.getElementById('run-ui').className);
+eq('and produced no unhandled rejection', results.filter(r => !r.pass).length, failuresBeforeSetDrop,
+   results.filter(r => !r.pass).slice(failuresBeforeSetDrop).map(r => r.name).join(', '));
+document.getElementById('btn-close-run').click();
+await sleep(20);
+
+/* time mode: a set is a duration, and the next set's clock starts full again */
+resetBle();
+installFakeRobot({ replyToDrill: true });
+connectDevice();
+await sleep(40);
+document.getElementById('input-time').value = '1';
+document.getElementById('input-sets').value = '2';
+document.getElementById('input-rest').value = '300';
+RUN.startSequence(runSteps, { mode: 'time', time: 1, label: 'Reloj', key: null });
+RUN.skipCountdown();
+eq('time mode starts the set at its full duration', runDisplay(), '0:01');
+await sleep(1500);
+eq('when the set runs out the rest starts instead of the whole run ending',
+   RUN.getRunState(), 'rest', RUN.getRunState());
+RUN.skipRest();
+await sleep(10);
+eq('the second set starts its clock at the full duration again', runDisplay(), '0:01');
+eq('and the run is running again', RUN.getRunState(), 'running', RUN.getRunState());
+await sleep(2000);
+eq('then the second set ends the run', RUN.getRunState(), 'finished', RUN.getRunState());
+eq('counting both sets', runNoteText(), t('run.setsDone', { n: 2 }));
+RUN.stopRun();
+
+// The setup fields are shared state for every later check: put the series back
+// to one set, which is also the shape the summary block further down expects.
+document.getElementById('input-sets').value = '1';
+document.getElementById('input-rest').value = '30';
+
+setRobotPosition(2);
+resetBle();
+
 /* --- the wake lock is owner-keyed, not one shared flag --- */
 let lockRequests = 0;
 let released = 0;
@@ -5131,22 +5292,85 @@ document.getElementById('input-reps').value = '0';
 document.getElementById('input-reps').dispatchEvent(new Event('change', { bubbles: true }));
 eq('a zero count is repaired to 1', document.getElementById('input-reps').value, '1');
 
+/* series with rest: the fields, the clamp, the hinted meaning, the line */
+const setsInput = document.getElementById('input-sets');
+const restInput = document.getElementById('input-rest');
+eq('the series and the rest are two more labelled numbers',
+   [setsInput.value, restInput.value], ['1', '30']);
+ok('the rest field is not offered while there is only one set',
+   document.getElementById('ui-rest').classList.contains('hidden'));
+ok('and neither is the hint about what a set is',
+   document.getElementById('sets-hint').classList.contains('hidden'));
+
+MAIN.initRunSetupInputs();
+setsInput.value = '3';
+setsInput.dispatchEvent(new Event('input', { bubbles: true }));
+ok('choosing more than one set reveals the rest field',
+   !document.getElementById('ui-rest').classList.contains('hidden'));
+ok('and the hint that says a set is the count above',
+   !document.getElementById('sets-hint').classList.contains('hidden'));
+restInput.value = '45';
+document.getElementById('input-reps').value = '10';
+document.getElementById('input-pause').value = '0.0';
+MAIN.updateSetupSummary();
+eq('the summary multiplies the sets and states the rest, where the pause would be',
+   summaryText(), 'Pos 8 · ★★ · 3×10 reps · Rest 45s');
+ok('the sets and the rest are each glued to their own words, like every value',
+   document.getElementById('setup-values').textContent.split(' · ').every(part => !/ /.test(part)),
+   document.getElementById('setup-values').textContent);
+
+window.setMode('time', modeButtons[1]);
+document.getElementById('input-time').value = '60';
+MAIN.updateSetupSummary();
+eq('time mode says how long each set is', summaryText(), 'Pos 8 · ★★ · 3×60s · Rest 45s');
+window.setMode('reps', modeButtons[0]);
+
+setsInput.value = '99';
+setsInput.dispatchEvent(new Event('change', { bubbles: true }));
+eq('a hand-typed 99 sets is clamped to ten', setsInput.value, '10');
+restInput.value = '1';
+restInput.dispatchEvent(new Event('change', { bubbles: true }));
+eq('a one-second rest is clamped to the shortest real rest', restInput.value, '5');
+setsInput.value = '1';
+setsInput.dispatchEvent(new Event('change', { bubbles: true }));
+ok('and going back to one set puts the rest field away again',
+   document.getElementById('ui-rest').classList.contains('hidden'));
+
+/* a hand-edited setup cannot paint a state the panel cannot offer */
+localStorage.setItem('nova_run_setup', JSON.stringify({ sets: 'many', rest: 'soon' }));
+MAIN.applyRunSetupToForm();
+eq('a broken stored setup lands on one set and the default rest',
+   [setsInput.value, restInput.value], ['1', '30']);
+ok('with the rest field hidden, because one set has no rest',
+   document.getElementById('ui-rest').classList.contains('hidden'));
+
 /* the setup is remembered across a reload */
 window.setLevel(3);
 window.setMode('time');
 document.getElementById('input-time').value = '90';
 document.getElementById('input-time').dispatchEvent(new Event('change', { bubbles: true }));
+setsInput.value = '4';
+setsInput.dispatchEvent(new Event('change', { bubbles: true }));
+restInput.value = '20';
+restInput.dispatchEvent(new Event('change', { bubbles: true }));
 const remembered = JSON.parse(localStorage.getItem('nova_run_setup'));
-eq('stars, mode and numbers are all stored',
-   [remembered.stars, remembered.mode, remembered.time], [3, 'time', 90]);
+eq('stars, mode, numbers and series are all stored',
+   [remembered.stars, remembered.mode, remembered.time, remembered.sets, remembered.rest],
+   [3, 'time', 90, 4, 20]);
 MAIN.applyRunSetupToForm();
 eq('and reapplied to the form',
    [document.querySelector('.lvl-dot[data-stars="3"]').getAttribute('aria-checked'),
     modeButtons[1].getAttribute('aria-checked'),
-    document.getElementById('input-time').value],
-   ['true', 'true', '90']);
+    document.getElementById('input-time').value,
+    setsInput.value,
+    restInput.value],
+   ['true', 'true', '90', '4', '20']);
+ok('including the rest field the series now needs',
+   !document.getElementById('ui-rest').classList.contains('hidden'));
 window.setLevel(1);
 window.setMode('reps');
+setsInput.value = '1';
+setsInput.dispatchEvent(new Event('change', { bubbles: true }));
 localStorage.removeItem('nova_run_setup');
 
 /* the manufactured numbering, as a pure function, is the migration's contract */
@@ -5197,7 +5421,11 @@ ok('the real standard square carries the marker, and it is 8',
 ok('the real stars are buttons with radio semantics',
    /role="radiogroup"[\s\S]*?role="radio" aria-checked="true"/.test(realSetup));
 ok('the three number fields are labelled with for/id pairs',
-   ['input-reps', 'input-time', 'input-pause'].every(id => new RegExp(`for="${id}"`).test(realSetup)));
+   ['input-reps', 'input-time', 'input-pause', 'input-sets', 'input-rest']
+       .every(id => new RegExp(`for="${id}"`).test(realSetup)));
+ok('the real series fields carry the same limits the runner clamps to',
+   /id="input-sets"[^>]*min="1"[^>]*max="10"/.test(realSetup)
+   && /id="input-rest"[^>]*min="5"[^>]*max="300"/.test(realSetup));
 
 // Leave the app in English, which is what the rest of this page assumes.
 localStorage.removeItem('nova_lang');

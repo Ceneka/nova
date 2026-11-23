@@ -68,6 +68,7 @@ v2/                 THE APP. Nothing outside this directory is part of it.
     runner.js         plays a drill: countdown, overlay states, repeat
     cue.js            the drill's ears: synthesised countdown/end cues
     screenLock.js     the wake lock, held while any owner (ai, run) wants it
+    sets.js           series with rest: the schedule, the clamps, the clock
     robotPosition.js  the nine-square robot grid and its ball compensation
     ui.js             drill lists, tabs, drag-and-drop, session summary
     bluetooth.js      Web Bluetooth + the wire packet format
@@ -1275,22 +1276,48 @@ five balls and one "round". Time mode is `mm:ss`, and the end card shows the
 number of balls actually sent.
 
 **The states are classes on `#run-ui`** (`run-countdown`, `run-running`,
-`run-paused`, `run-finished`, `run-lost`), and the CSS decides which controls
-exist. Paused is a state, not a caption: the ring dims, the label says EN PAUSA,
-and SEGUIR becomes the filled primary while PARAR drops to secondary - a paused
-drill used to look exactly like a running one two metres away. `PARAR` is
-present whenever there is anything to stop, and `stopRun()` always closes the
+`run-paused`, `run-rest`, `run-finished`, `run-lost`), and the CSS decides which
+controls exist. Paused is a state, not a caption: the ring dims, the label says
+EN PAUSA, and SEGUIR becomes the filled primary while PARAR drops to secondary -
+a paused drill used to look exactly like a running one two metres away. `PARAR`
+is present whenever there is anything to stop, and `stopRun()` always closes the
 overlay.
 
 **A finished run stays on screen.** It used to vanish on the last ball, leaving
 no LISTO, no count and no way to go again. `startSequence()` snapshots
-`{steps, label, key, random, stars, mode, reps, time, pause}`; REPEAT replays
-that snapshot through `startSequence()` (not `startDrillSequence()`, because an
-AI draft has no key), and `stopRun()` deliberately does **not** clear it. The
-snapshot is the run's identity: stars, square and setup are read once at the
-start, so an edit cannot change a rehearsal already in flight. `activeDrillParams`
-is cleared when the last ball is played so `isDrillRunning()` is honest while the
-card is up - `aiUi.js` disables its Play button on it.
+`{steps, label, key, random, stars, mode, reps, time, pause, sets, rest}`; REPEAT
+replays that snapshot through `startSequence()` (not `startDrillSequence()`,
+because an AI draft has no key), and `stopRun()` deliberately does **not** clear
+it. The snapshot is the run's identity: stars, square, setup and the series are
+read once at the start, so an edit cannot change a rehearsal already in flight.
+`activeDrillParams` is cleared when the last ball is played so
+`isDrillRunning()` is honest while the card is up - `aiUi.js` disables its Play
+button on it.
+
+**Series with rest are their own state.** `js/sets.js` turns `{sets, rest}` into
+the segments a run plays - work, rest, work, ... - and the last set has no rest
+after it, because a rest after the final ball is a drill that will not end. The
+rest is `run-rest`, not a flavour of running: the robot is not fed, PAUSE is
+hidden (there is nothing to pause), and the only controls are SEGUIR YA and
+PARAR. PARAR ends the whole run, never just the rest - a mis-tap that only
+skipped the rest resumes feeding after the player has walked away. The rest
+number is the same `clamp()`-sized count as a round, with "DESCANSO"/"REST"
+above it and "Serie 2 de 3 a continuación" under it; the header says which set
+is playing, and the finished card says the ball total and "3 series".
+
+**A rest only falls on a packet boundary.** The robot owns the repetitions
+inside one packet, so "rest after 20 balls" is really "rest after the rounds in
+`Count`": the app stops sending and waits, and `Count` is the granularity. In
+reps mode the robot's own "done" is the boundary and nothing is sent. In time
+mode the clock can land inside a packet, so one stop packet is sent at the
+work→rest boundary - never during the rest itself. The rest countdown does not
+drive the progress ring: a ring draining over a rest is exactly what a finished
+drill looks like. The screen lock stays held through the rest; only `stopRun()`
+gives it back.
+
+A run of sets is **one** drill in the training history (`noteSessionDrill()`
+fires once, in `beginDrillExecution()`, not per set) with every set's balls
+counted. REPEAT replays all the sets with the same rest.
 
 **A dropped link is terminal, not frozen.** `bluetooth.js` dispatches
 `robot-link-lost` from `onDisconnect()` when the teardown was not expected, and
@@ -1311,8 +1338,8 @@ finished card.
 ### Cues, and the screen staying awake
 
 `js/cue.js` is Web Audio oscillators and nothing else: ticks on 3-2-1, a higher
-go, a two-tone at the end, and `restStart()`/`restEnd()` waiting for sets and
-rest. No audio files, so there is nothing to precache; one shared
+go, a two-tone at the end, and a rest start with the same ticks over its last
+three seconds. No audio files, so there is nothing to precache; one shared
 `AudioContext`, created and resumed on the play tap (`primeCues()` in
 `startSequence()`), because the beats happen seconds later when the gesture is
 gone. `navigator.vibrate` is optional (Android; Web Bluetooth already excludes
@@ -1342,21 +1369,32 @@ at ~650px; it now begins at ~300px.
   from `bleState`; the dot is `aria-hidden` because the words say the same
   thing and colour alone is not a state.
 - **Run settings live in a native `<details>`.** The summary is a sentence -
-  `Pos 8 · ★★ · Reps 10 · Pause 0.0s` - rebuilt by `updateSetupSummary()` in
+  `Pos 8 · ★★ · Reps 10 · Pause 0.0s`, or `Pos 8 · ★★ · 3×10 reps · Rest 45s`
+  once there is more than one set - rebuilt by `updateSetupSummary()` in
   `main.js` on `input`, on `change` and on `locale-changed`, so a collapsed row
   never describes the last run. **It reads the fields through the same clamp the
   change handler writes back** (`normalizeRunSetup()`), because the alternative
   is a row that promises the typed `9s` while the blur rewrites the field to
-  `5.0` and the run plays 5. Each label is glued to its number with a
-  non-breaking space, so the narrowest phone wraps a whole value instead of
-  splitting "Pausa" from "0.0s". Native `<details>` again: keyboard support, the
-  open state in the accessibility tree, and no listener to keep working.
+  `5.0` and the run plays 5. The pause gives up its slot to the rest when sets
+  are on: all three do not fit at 375px (~55 characters in the values'
+  monospace), and the rest is the one that changes the shape of the session. At
+  320px the longest form (`10×200 reps · Desc. 300s`) wraps to two lines, which
+  the row allows - it never ellipsises a value. Each label is glued to its
+  number with a non-breaking space, so the narrowest phone wraps a whole value
+  instead of splitting "Pausa" from "0.0s". Native `<details>` again: keyboard
+  support, the open state in the accessibility tree, and no listener to keep
+  working.
   The panel has the nine-square **robot position** grid, the **difficulty
-  stars** (a radiogroup of real buttons, with a one-line hint) and the
-  **reps/time** switch (also real buttons, same radio shape). `#grp-difficulty`
-  is deliberately never hidden for the custom and IA tabs: for those drills it
-  is the modifier applied at playback, not a stored factory level. See "Robot
-  position" and "Difficulty stars" above.
+  stars** (a radiogroup of real buttons, with a one-line hint), the
+  **reps/time** switch (also real buttons, same radio shape) and the two
+  number rows: Count/Time + Pause, then **Series + Rest**. The rest field is
+  not shown at all while there is a single set - a rest after the only set is
+  not a rest - and the hint under it says a set is the Count above, because the
+  robot's own repetitions are per packet and that is the granularity a rest can
+  have. `#grp-difficulty` is deliberately never hidden for the custom and IA
+  tabs: for those drills it is the modifier applied at playback, not a stored
+  factory level. See "Robot position", "Difficulty stars" and "The run screen"
+  above.
 - **The tabs are two rows: three factory drills, then four user categories.**
   Seven pills in a 3x3 grid left two holes and cost ~220px; the two-row strip
   is ~96px and every cell is used. The seven identical dot icons are gone -

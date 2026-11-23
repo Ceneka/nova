@@ -196,13 +196,20 @@ export function finishCue() {
 }
 
 /**
- * Rest start/end. Not wired to anything yet - this is for the sets-and-rest
- * work, which has to be able to end a rest audibly or people overrun it.
+ * Rest start. A rest that begins silently is a rest nobody notices, and one
+ * that ends silently is a rest you overrun. The rest countdown reuses
+ * `countdownTick()` for its last three seconds and `countdownGo()` for the next
+ * set; this is the sound that says the set is over and the clock has started.
  */
 export function restStart() {
     return play({ freq: 620, second: 470, dur: 0.14, gain: 0.18, pattern: [40, 120, 40] });
 }
 
+/**
+ * The rest's own end pair. Kept as the single "rest is over" sound for anything
+ * that is not followed by a set; the runner starts the next set with
+ * `countdownGo()`, which is the same cue a drill starts with.
+ */
 export function restEnd() {
     return play({ freq: 660, second: 990, dur: 0.12, gain: 0.2, pattern: [60, 60, 60] });
 }

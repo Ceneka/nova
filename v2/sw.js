@@ -117,6 +117,7 @@ const PRECACHE = [
     'js/robotPosition.js',
     'js/runner.js',
     'js/screenLock.js',
+    'js/sets.js',
     'js/settingsUi.js',
     'js/state.js',
     'js/stats.js',

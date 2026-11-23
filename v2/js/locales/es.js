@@ -87,6 +87,15 @@ export const es = {
         repsShort: '{n} reps',
         timeShort: 'Tiempo {n}s',
         pauseShort: 'Pausa {n}s',
+        // Series con descanso. La forma larga multiplica: "3×10 reps"/"3×60s",
+        // y el descanso es "Desc. 45s". Reemplazan a la pausa en la línea
+        // colapsada cuando hay series, porque las tres no entran a 375px.
+        sets: 'Series',
+        restSeconds: 'Descanso (s)',
+        repsSets: '{sets}×{n} reps',
+        timeSets: '{sets}×{n}s',
+        restShort: 'Desc. {n}s',
+        setsHint: 'Cada serie juega la cantidad de arriba; el descanso va entre series.',
         starsHint: 'Más estrellas: más velocidad y efecto.',
         // El chip de la fila del ejercicio. Antes era un punto de 6px pintado
         // encima del lápiz, que no decía nada en palabras.
@@ -171,6 +180,13 @@ export const es = {
         unitSeries: { one: 'serie', other: 'series' },
         unitBalls: { one: 'bola', other: 'bolas' },
         unitTime: 'restante',
+        // El descanso se dice dos veces a propósito: la línea de estado dice
+        // DESCANSO y la frase debajo dice qué serie viene.
+        rest: 'DESCANSO',
+        skipRest: 'SEGUIR YA',
+        nextSet: 'Serie {n} de {total} a continuación',
+        setsLabel: 'Serie {n}/{total}',
+        setsDone: { one: '{n} serie', other: '{n} series' },
         linkLost: 'Se cortó la conexión con el robot'
     },
 
@@ -180,6 +196,8 @@ export const es = {
         started: 'Ejercicio empezado',
         paused: 'Ejercicio en pausa',
         resumed: 'Ejercicio reanudado',
+        rested: 'Descanso entre series',
+        nextSet: 'Siguiente serie',
         done: 'Ejercicio terminado',
         linkLost: 'Se cortó la conexión con el robot'
     },

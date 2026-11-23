@@ -7,7 +7,8 @@ import { updateStatsUI, updateLastPlayedHighlight } from './ui.js';
 import { B, applyStarLevel } from './ball.js';
 import { applyRobotPosition, getRobotPosition, DEFAULT_POSITION } from './robotPosition.js';
 import { holdScreenLock } from './screenLock.js';
-import { primeCues, countdownTick, countdownGo, finishCue } from './cue.js';
+import { primeCues, countdownTick, countdownGo, finishCue, restStart } from './cue.js';
+import { buildSchedule, formatRest, normalizeRest, normalizeSets } from './sets.js';
 
 /**
  * The run overlay is a small state machine, and the state is what the CSS
@@ -15,12 +16,16 @@ import { primeCues, countdownTick, countdownGo, finishCue } from './cue.js';
  * class) that could disagree, so a paused drill and a running one were
  * distinguishable only by a 12px button caption.
  *
- *   countdown -> running <-> paused -> finished
- *          \         \          \        \
- *           `---------`----------`--------`-> lost   (the link dropped)
- *   anything -------------------------------> closed  (STOP / CLOSE)
+ *   countdown -> running <-> paused -> [rest -> running ...] -> finished
+ *          \         \          \            \                   \
+ *           `---------`----------`------------`-------------------`-> lost
+ *   anything ---------------------------------------------------> closed
+ *
+ * `rest` is a state of its own and not a flavour of `running`: the robot is
+ * not feeding, PAUSE has nothing to pause, and the only two things that make
+ * sense are "skip it" and STOP.
  */
-const RUN_STATES = ['countdown', 'running', 'paused', 'finished', 'lost'];
+const RUN_STATES = ['countdown', 'running', 'paused', 'rest', 'finished', 'lost'];
 let runState = 'closed';
 
 let isRunning = false;
@@ -36,6 +41,21 @@ let countdownTimer = null;
 let runTimer = null;
 let startTimeout = null; // the 800ms between "GO!" and the first packet
 let finishTimer = null;  // lets "0:00" be painted before the finished state
+let restTimer = null;    // the rest clock, between sets
+
+/**
+ * The run's schedule: work, rest, work, ... built once by `buildSchedule()`.
+ *
+ * `planIndex` points at the segment being played, so "what happens next" is
+ * `plan[planIndex + 1]` rather than a set counter plus a separate
+ * "is this the last set?" test. That is where the two rules live: a rest only
+ * exists between sets, and a single set has no rest segment at all.
+ */
+let runPlan = [];
+let planIndex = -1;
+let currentSet = 1;
+let totalSets = 1;
+let restRemaining = 0;
 
 let activeDrillParams = null;
 let activeDrillRandom = false;
@@ -62,7 +82,7 @@ let runSnapshot = null;
  */
 let activeStars = 1;
 let activePosition = DEFAULT_POSITION;
-let activeConfig = { mode: 'reps', reps: 10, time: 60, pause: 0 };
+let activeConfig = { mode: 'reps', reps: 10, time: 60, pause: 0, sets: 1, rest: 30 };
 
 /**
  * The name the training history files this run under, and the key the "last
@@ -88,6 +108,7 @@ const ui = {
     display: document.getElementById('run-display'),
     label: document.getElementById('run-label'),
     unit: document.getElementById('run-unit'),
+    note: document.getElementById('run-note'),
     drill: document.getElementById('run-drill'),
     meta: document.getElementById('run-meta'),
     live: document.getElementById('run-live'),
@@ -156,12 +177,34 @@ function applyStateLabels() {
         case 'countdown': label = t('run.getReady'); break;
         case 'running': label = activeConfig.mode === 'time' ? t('run.time') : t('run.remaining'); break;
         case 'paused': label = t('run.paused'); break;
+        case 'rest': label = t('run.rest'); break;
         case 'finished': label = t('run.done'); break;
         case 'lost': label = t('run.linkLost'); break;
         default: label = '';
     }
     if (ui.label) ui.label.textContent = label;
     paintUnit();
+    paintRunNote();
+}
+
+/**
+ * The sentence under the state line: what is coming next, or what just
+ * happened.
+ *
+ * Derived from the state and the plan every time rather than written at each
+ * transition, so a language change repaints it and a state it does not
+ * describe is simply blank. `currentSet` is the set being played, so during a
+ * rest it is the one that just ended and the rest is for the next one.
+ */
+function paintRunNote() {
+    if (!ui.note) return;
+    let text = '';
+    if (runState === 'rest' && totalSets > 1) {
+        text = t('run.nextSet', { n: currentSet + 1, total: totalSets });
+    } else if (runState === 'finished' && totalSets > 1) {
+        text = t('run.setsDone', { n: totalSets });
+    }
+    ui.note.textContent = text;
 }
 
 /** The small aria-live line. It speaks the cue the beep just made. */
@@ -187,6 +230,11 @@ function renderRunHead() {
         const bits = [];
         if (activeStars > 0) bits.push('\u2605'.repeat(activeStars));
         bits.push(t('label.positionShort', { n: activePosition }));
+        // "Set 1/3" while a drill made of sets is playing. During a rest this
+        // is the set that just finished, which is what the rest is for.
+        if (totalSets > 1 && runState !== 'finished' && runState !== 'lost' && runState !== 'closed') {
+            bits.push(t('run.setsLabel', { n: currentSet, total: totalSets }));
+        }
         ui.meta.textContent = bits.join(' \u00b7 ');
     }
 }
@@ -219,7 +267,12 @@ function readRunConfig() {
         mode: runMode === 'time' ? 'time' : 'reps',
         reps: Math.max(1, Math.round(number('input-reps', 10))),
         time: Math.max(1, Math.round(number('input-time', 60))),
-        pause: Math.max(0, number('input-pause', 0))
+        pause: Math.max(0, number('input-pause', 0)),
+        // Clamped through the same functions the setup panel and the stored
+        // setup use, so the field, the summary, the stored value and the run
+        // cannot each mean something different by "sets".
+        sets: normalizeSets(number('input-sets', 1)),
+        rest: normalizeRest(number('input-rest', 30))
     };
 }
 
@@ -246,10 +299,13 @@ function cloneSteps(steps) {
  * @param {number}      [options.reps]   defaults to the setup
  * @param {number}      [options.time]   defaults to the setup
  * @param {number}      [options.pause]  seconds between repetitions, defaults to the setup
+ * @param {number}      [options.sets]   1..10 series; defaults to the setup
+ * @param {number}      [options.rest]   seconds between sets; defaults to the setup
  */
 export function startSequence(steps, {
     label = null, key = null, random = false, stars = 1,
-    mode = null, reps = null, time = null, pause = null
+    mode = null, reps = null, time = null, pause = null,
+    sets = null, rest = null
 } = {}) {
     // --- FILTER INACTIVE STEPS ---
     // Index 6 being undefined means "active", not "inactive" - see ball.js and
@@ -272,7 +328,9 @@ export function startSequence(steps, {
         mode: mode === 'time' || mode === 'reps' ? mode : setup.mode,
         reps: Number.isFinite(Number(reps)) && reps !== null ? Math.max(1, Math.round(Number(reps))) : setup.reps,
         time: Number.isFinite(Number(time)) && time !== null ? Math.max(1, Math.round(Number(time))) : setup.time,
-        pause: Number.isFinite(Number(pause)) && pause !== null ? Math.max(0, Number(pause)) : setup.pause
+        pause: Number.isFinite(Number(pause)) && pause !== null ? Math.max(0, Number(pause)) : setup.pause,
+        sets: sets === null || sets === undefined ? setup.sets : normalizeSets(sets),
+        rest: rest === null || rest === undefined ? setup.rest : normalizeRest(rest)
     };
 
     clearRunTimers();
@@ -282,6 +340,11 @@ export function startSequence(steps, {
     currentCount = 0;
     targetCount = 0;
     remainingTime = 0;
+    restRemaining = 0;
+    runPlan = buildSchedule({ sets: activeConfig.sets, rest: activeConfig.rest });
+    planIndex = -1;
+    currentSet = 1;
+    totalSets = activeConfig.sets;
 
     activeDrillParams = executableSteps;
     activeDrillRandom = !!random;
@@ -393,15 +456,16 @@ export function repeatRun() {
         mode: runSnapshot.mode,
         reps: runSnapshot.reps,
         time: runSnapshot.time,
-        pause: runSnapshot.pause
+        pause: runSnapshot.pause,
+        sets: runSnapshot.sets,
+        rest: runSnapshot.rest
     });
 }
 
 export function beginDrillExecution() {
-    isRunning = true;
-    isPaused = false;
-
     // --- FIX: Increment Drill Count ONCE per session, not per rep ---
+    // ...and once per RUN, not per set: three series of the same drill are one
+    // drill in the history, with every ball counted below.
     appStats.drills += 1;
     localStorage.setItem('nova_stats', JSON.stringify(appStats));
     // ...and record it in the training history. `activeDrillName` is the
@@ -411,9 +475,43 @@ export function beginDrillExecution() {
     updateStatsUI();
     // ---------------------------------------------------------------
 
+    enterSegment(0);
+}
+
+/**
+ * Start whatever is at `index` in the run's schedule.
+ *
+ * The schedule alternates work and rest, so this is the only place that turns
+ * a segment into a state. A rest segment is entered from `endWorkSet()`, and
+ * the next work segment from the rest clock or a skip.
+ */
+function enterSegment(index) {
+    const segment = runPlan[index];
+    if (!segment) {
+        finishRun();
+        return;
+    }
+    planIndex = index;
+    if (segment.kind === 'rest') beginRest(segment);
+    else startWorkSet(segment.set);
+}
+
+/**
+ * One set of work: `reps` rounds, or `time` seconds.
+ *
+ * The counters it resets are per set (`currentCount`, `remainingTime`,
+ * `targetCount`); `ballsPlayed` is not, because the finished card says how
+ * many balls the whole run sent.
+ */
+function startWorkSet(setNumber) {
+    currentSet = setNumber;
+    isRunning = true;
+    isPaused = false;
+
     setRunState('running');
     applyStateLabels();
-    announce('cue.started');
+    renderRunHead();
+    announce(setNumber === 1 ? 'cue.started' : 'cue.nextSet');
 
     ui.progress.style.transition = 'none';
     ui.progress.style.strokeDashoffset = '0';
@@ -431,7 +529,7 @@ export function beginDrillExecution() {
         });
 
         runTimer = setInterval(() => {
-            if (isPaused) return;
+            if (isPaused || runState !== 'running') return;
             remainingTime--;
             if (remainingTime < 0) remainingTime = 0;
             setDisplay(formatTime(remainingTime), 'time');
@@ -441,7 +539,7 @@ export function beginDrillExecution() {
                 // tick, which read as the clock jumping from 0:01 to gone.
                 clearInterval(runTimer);
                 runTimer = null;
-                finishTimer = setTimeout(finishRun, 400);
+                finishTimer = setTimeout(endWorkSet, 400);
             }
         }, 1000);
     } else {
@@ -453,6 +551,105 @@ export function beginDrillExecution() {
     }
 
     runIteration();
+}
+
+/**
+ * The set is over. Rest if the schedule says so, otherwise the run is done.
+ *
+ * A reps set ends on the robot's "done", so the robot owns the repetitions
+ * inside one packet and a rest is the app simply *not sending the next one*:
+ * that is why a rest can only fall on a packet boundary - "rest after 20 balls"
+ * is really "rest after the rounds in `Count`". A time set ends on the clock,
+ * which can land inside a packet, and is the one case where a stop packet is
+ * sent - at the boundary, never during the rest itself.
+ */
+function endWorkSet() {
+    if (runState !== 'running' && runState !== 'paused') return;
+
+    clearInterval(runTimer); runTimer = null;
+    clearTimeout(finishTimer); finishTimer = null;
+    clearTimeout(pauseTimer); pauseTimer = null;
+
+    const next = runPlan[planIndex + 1];
+    if (!next) {
+        finishRun();
+        return;
+    }
+
+    // A reps set ends when the robot answers "done", so it is already quiet.
+    // A time set ends on the clock, which can land in the middle of a packet;
+    // stopping the robot here is the one packet a rest is allowed to follow,
+    // and it is sent at the boundary - nothing at all is sent while the rest
+    // itself runs.
+    if (activeConfig.mode === 'time' && bleState.writeChar) {
+        sendPacket([0x80,1,0,1]).catch(e => log('Set stop packet not sent: ' + e));
+    }
+
+    enterSegment(planIndex + 1);
+}
+
+/**
+ * The rest between two sets: a countdown, no packets, and two ways out.
+ *
+ * `isRunning` is false here on purpose. Every path that would send a packet
+ * (the next iteration, a pending `pauseTimer`, a robot's late "done") checks
+ * it, so a rest cannot quietly keep feeding. PAUSE is not offered - there is
+ * nothing to pause - and STOP ends the whole run, not just the rest, which is
+ * the one mis-tap that would otherwise resume feeding after the player walked
+ * away.
+ */
+function beginRest(segment) {
+    isRunning = false;
+    isPaused = false;
+    clearInterval(runTimer); runTimer = null;
+    clearTimeout(pauseTimer); pauseTimer = null;
+
+    restRemaining = Math.max(1, Math.round(Number(segment.seconds) || 1));
+    setRunState('rest');
+    setUnit('');
+    applyStateLabels();
+    paintRest();
+    announce('cue.rested');
+    restStart();
+
+    // The progress ring is the work clock, not the rest clock. A ring draining
+    // over a rest is exactly what a drill finishing looks like, so it stays
+    // where the last set left it.
+    ui.progress.style.transition = 'none';
+    ui.progress.style.strokeDashoffset = '565';
+
+    restTimer = setInterval(() => {
+        if (runState !== 'rest') return;
+        restRemaining--;
+        if (restRemaining > 0) {
+            paintRest();
+            // The last three seconds count down out loud, the same 3-2-1 the
+            // start of a drill uses - a rest that ends silently is a rest you
+            // overrun.
+            if (restRemaining <= 3) countdownTick(restRemaining);
+            return;
+        }
+        clearInterval(restTimer);
+        restTimer = null;
+        beginNextSet();
+    }, 1000);
+}
+
+/** The rest clock: the number in the ring and nothing else changes. */
+function paintRest() {
+    setDisplay(formatRest(restRemaining), restRemaining >= 60 ? 'time' : 'reps');
+    setUnit('');
+}
+
+/** Leave the rest and play the next set: `go`, then its first packet. */
+function beginNextSet() {
+    const next = runPlan[planIndex + 1];
+    if (!next) {
+        finishRun();
+        return;
+    }
+    countdownGo();
+    enterSegment(planIndex + 1);
 }
 
 async function runIteration() {
@@ -532,7 +729,9 @@ export function handleDone() {
     if(!isRunning) return;
     
     if (activeConfig.mode === 'reps' && currentCount >= targetCount) {
-        finishRun();
+        // The set is over, not necessarily the run: `endWorkSet()` consults
+        // the schedule and either rests or finishes.
+        endWorkSet();
         return;
     }
     
@@ -585,7 +784,7 @@ export function togglePause() {
  * screen lock too) until the user repeats or closes it.
  */
 function finishRun() {
-    if (runState !== 'running' && runState !== 'paused') return;
+    if (runState !== 'running' && runState !== 'paused' && runState !== 'rest') return;
 
     clearRunTimers();
     isRunning = false;
@@ -635,6 +834,7 @@ export function stopRun() {
     // --- UNLOCK SCROLL, THE SCREEN, AND CLOSE ---
     holdScreenLock('run', false);
     setRunState('closed');
+    paintRunNote();
     toggleBodyScroll(false);
     document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
     announce('');
@@ -654,7 +854,7 @@ export function stopRun() {
  */
 function loseRun() {
     if (!isRunOverlayOpen()) return;
-    if (runState !== 'countdown' && runState !== 'running'
+    if (runState !== 'countdown' && runState !== 'running' && runState !== 'rest'
         && runState !== 'paused' && runState !== 'finished') return;
 
     clearRunTimers();
@@ -696,9 +896,24 @@ export function skipCountdown() {
     beginDrillExecution();
 }
 
+/**
+ * Skip the rest and play the next set now.
+ *
+ * Only from the rest state, so it cannot restart a finished card or cut a set
+ * short. It sends nothing itself - the next set's first packet is the packet.
+ */
+export function skipRest() {
+    if (runState !== 'rest') return false;
+    clearInterval(restTimer);
+    restTimer = null;
+    beginNextSet();
+    return true;
+}
+
 function clearRunTimers() {
     clearInterval(countdownTimer); countdownTimer = null;
     clearInterval(runTimer); runTimer = null;
+    clearInterval(restTimer); restTimer = null;
     clearTimeout(pauseTimer); pauseTimer = null;
     clearTimeout(startTimeout); startTimeout = null;
     clearTimeout(finishTimer); finishTimer = null;
@@ -748,4 +963,5 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
 if (typeof window !== 'undefined') {
     window.repeatRun = repeatRun;
     window.skipCountdown = skipCountdown;
+    window.skipRest = skipRest;
 }
