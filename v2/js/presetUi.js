@@ -272,6 +272,38 @@ function renderPresetForm() {
             <button class="axis-del-btn" onclick="window.handlePresetAxisRemove(${i}, '${axis}')" title="${t('action.remove')}">${ICON_TRASH}</button>
         </div>`).join('');
 
+    // The number cards, built the same way as the drill editor's: one input with
+    // its label, its range hint and a − / + pair. The steppers are <button>s,
+    // never extra <input>s - the suite and the coaches both read
+    // `.editor-field input` by position, and a number input's own spinner does
+    // not exist on touch. They are also the only way to reach a NEGATIVE height
+    // on a phone, whose decimal keypad has no minus key, which is what a serve
+    // needs. Each press goes through handlePresetField(), so it clamps exactly
+    // as typing does (speed -> spin, drop -> scatter).
+    const field = (o) => {
+        const id = `pf-${o.field}`;
+        return `
+            <div class="editor-field"${o.style ? ` style="${o.style}"` : ''} onclick="window.handlePresetFieldTap(event, '${id}')">
+                <div class="field-header">
+                    <label for="${id}">${o.label}</label>
+                    ${o.hint ? `<span class="range-hint"${o.hintId ? ` id="${o.hintId}"` : ''}>${o.hint}</span>` : ''}
+                </div>
+                <div class="field-line">
+                    <input type="number" inputmode="decimal" id="${id}" value="${o.value}"
+                        step="${o.step}" min="${o.min}" max="${o.max}"
+                        onchange="window.handlePresetField('${o.field}', this.value)">
+                </div>
+                <div class="field-steps">
+                    <button type="button" class="field-step" data-dir="-1"
+                            aria-label="${t('a11y.decrease', { name: o.label })}"
+                            onclick="window.handlePresetFieldStep('${o.field}', -1)">&minus;</button>
+                    <button type="button" class="field-step" data-dir="1"
+                            aria-label="${t('a11y.increase', { name: o.label })}"
+                            onclick="window.handlePresetFieldStep('${o.field}', 1)">+</button>
+                </div>
+            </div>`;
+    };
+
     body.innerHTML = `
         <input class="preset-name-input" type="text" id="pf-name" maxlength="30" placeholder="${t('placeholder.presetName')}" value="${esc(p.name)}"
                oninput="window.handlePresetName(this.value)">
@@ -289,47 +321,26 @@ function renderPresetForm() {
         </div>
 
         <div class="editor-grid">
-            <div class="editor-field">
-                <div class="field-header"><label>${t('field.speed')}</label><span class="range-hint">0-10</span></div>
-                <input type="number" inputmode="decimal" value="${p.speed}" step="0.5" min="0" max="10"
-                    onchange="window.handlePresetField('speed', this.value)">
-            </div>
-            <div class="editor-field">
-                <div class="field-header"><label>${t('field.spin')}</label><span class="range-hint" id="pf-spin-max">${t('unit.max', { n: maxSpin })}</span></div>
-                <input type="number" inputmode="decimal" id="pf-spin" value="${p.spin}" step="0.5" min="0" max="${maxSpin}"
-                    onchange="window.handlePresetField('spin', this.value)">
-            </div>
-            <div class="editor-field">
-                <div class="field-header"><label>${t('field.height')}</label><span class="range-hint">-50/100</span></div>
-                <input type="number" inputmode="decimal" id="pf-height" value="${p.height}" step="1" min="-50" max="100"
-                    onchange="window.handlePresetField('height', this.value)">
-            </div>
+            ${field({ field: 'speed', label: t('field.speed'), hint: '0-10',
+                      value: p.speed, step: 0.5, min: 0, max: 10 })}
+            ${field({ field: 'spin', label: t('field.spin'), hint: t('unit.max', { n: maxSpin }), hintId: 'pf-spin-max',
+                      value: p.spin, step: 0.5, min: 0, max: maxSpin })}
+            ${field({ field: 'height', label: t('field.height'), hint: '-50/100',
+                      value: p.height, step: 1, min: -50, max: 100 })}
         </div>
 
         <div class="editor-grid">
-            <div class="editor-field">
-                <div class="field-header"><label>${t('field.drop')}</label><span class="range-hint">${t('field.dropHint')}</span></div>
-                <input type="number" inputmode="decimal" value="${p.drop}" step="0.5" min="-10" max="10"
-                    onchange="window.handlePresetField('drop', this.value)">
-            </div>
-            <div class="editor-field">
-                <div class="field-header"><label>${t('field.bpm')}</label><span class="range-hint">30-90</span></div>
-                <input type="number" inputmode="decimal" value="${p.bpm}" step="1" min="30" max="90"
-                    onchange="window.handlePresetField('bpm', this.value)">
-            </div>
-            <div class="editor-field">
-                <div class="field-header"><label>${t('field.reps')}</label><span class="range-hint">#</span></div>
-                <input type="number" inputmode="decimal" value="${p.reps}" step="1" min="1" max="200"
-                    onchange="window.handlePresetField('reps', this.value)">
-            </div>
+            ${field({ field: 'drop', label: t('field.drop'), hint: t('field.dropHint'),
+                      value: p.drop, step: 0.5, min: -10, max: 10 })}
+            ${field({ field: 'bpm', label: t('field.bpm'), hint: '30-90',
+                      value: p.bpm, step: 1, min: 30, max: 90 })}
+            ${field({ field: 'reps', label: t('field.reps'), hint: '#',
+                      value: p.reps, step: 1, min: 1, max: 200 })}
         </div>
         ${overrideNote}
 
-        <div class="editor-field" style="margin-bottom:10px;">
-            <div class="field-header"><label>${t('field.scatter')}</label><span class="range-hint" id="pf-scatter-max">${t('unit.max', { n: scatterMax })}</span></div>
-            <input type="number" inputmode="decimal" id="pf-scatter" value="${p.scatter}" step="0.5" min="0" max="${scatterMax}"
-                onchange="window.handlePresetField('scatter', this.value)">
-        </div>
+        ${field({ field: 'scatter', label: t('field.scatter'), hint: t('unit.max', { n: scatterMax }), hintId: 'pf-scatter-max',
+                  value: p.scatter, step: 0.5, min: 0, max: scatterMax, style: 'margin-bottom:10px;' })}
 
         <div class="axis-block">
             <div class="axis-head"><span class="axis-title">${t('preset.placementAxis')}</span></div>
@@ -418,6 +429,43 @@ export function handlePresetName(value) {
     // input would be reset to whatever the model last held.
     if (!working) return;
     working.name = value.slice(0, 30);
+}
+
+/**
+ * One press of a preset field's − or +.
+ *
+ * The step, the floor and the ceiling come from the input's own attributes, so
+ * there is one definition of each; the number then goes through
+ * `handlePresetField()`, which is the same path typing takes and the only place
+ * that knows speed caps spin and drop caps scatter. The input is re-read from
+ * the model afterwards, because that handler may have normalised the value
+ * (`normalizeSpin`, the scatter ceiling) rather than storing what it was given.
+ */
+export function handlePresetFieldStep(field, dir) {
+    if (!working) return;
+    const input = document.getElementById(`pf-${field}`);
+    if (!input || !Number.isFinite(Number(working[field]))) return;
+
+    const step = parseFloat(input.step) || 1;
+    const min = input.min === '' ? -Infinity : parseFloat(input.min);
+    const max = input.max === '' ? Infinity : parseFloat(input.max);
+    // Two decimals: a 0.5 step of a float otherwise shows 4.300000000000001.
+    const next = clamp(Math.round((Number(working[field]) + dir * step) * 100) / 100, min, max);
+
+    handlePresetField(field, next);
+    input.value = working[field];
+}
+
+/**
+ * The card is the tap target, not just the 32px input inside it. Anything
+ * interactive keeps its own behaviour - the − / + buttons, the input, and a
+ * <label for> (which focuses the input natively).
+ */
+export function handlePresetFieldTap(event, id) {
+    const target = event.target;
+    if (target && target.closest && target.closest('input, button, select, textarea, label')) return;
+    const input = document.getElementById(id);
+    if (input) input.focus();
 }
 
 export function handlePresetType(type) {
@@ -582,6 +630,8 @@ window.closePresetEditor = closePresetEditor;
 window.savePresetEditor = savePresetEditor;
 window.deleteEditingPreset = deleteEditingPreset;
 window.handlePresetField = handlePresetField;
+window.handlePresetFieldStep = handlePresetFieldStep;
+window.handlePresetFieldTap = handlePresetFieldTap;
 window.handlePresetName = handlePresetName;
 window.handlePresetType = handlePresetType;
 window.handlePresetAxisAdd = handlePresetAxisAdd;

@@ -184,10 +184,16 @@ const FACTORY_KEYS = new Set(['basic', 'combined', 'complex'].flatMap(cat => CAT
  * Bring old shapes forward. Returns true when it changed something, so the
  * caller can persist the repair.
  *
- * Two migrations, both idempotent:
+ * Three migrations, all idempotent:
  *
  *  - pre-v2 storage kept a step as a flat array of balls; it is now an array of
  *    steps, each of which is an array of balls (variants);
+ *  - a custom drill whose levels 2 and 3 are byte-identical copies of level 1
+ *    is COLLAPSED to level 1. Those copies are the importer's old habit (it
+ *    wrote every imported ball into all three levels), and they disabled the
+ *    star control: resolveDrillLevel() saw three stored levels, so `stars`
+ *    stayed 1 and three stars played exactly the ball one star did. Only an
+ *    exact copy is collapsed - a level the user really tuned is kept;
  *  - a custom drill written by an older build could have its content ONLY at
  *    level 2 or 3 (`performDownload` used to write to the selected factory
  *    level), which made it invisible from the star control's default level 1.
@@ -219,7 +225,24 @@ function normalizeDrills() {
 
         if (!customKeys.has(key)) continue;
         const drill = currentDrills[key];
-        if (!drill || (Array.isArray(drill[1]) && drill[1].length)) continue;
+        if (!drill) continue;
+
+        // A custom drill has ONE stored level. A level that is a byte-identical
+        // copy of level 1 is not a second difficulty, it is the old importer
+        // writing the same ball three times - and it silently turned the star
+        // modifier off for that drill. Compared as JSON so the test is exact:
+        // a level whose numbers were changed is somebody's work and stays.
+        if (Array.isArray(drill[1]) && drill[1].length) {
+            for (const lvl of [2, 3]) {
+                if (Array.isArray(drill[lvl]) && drill[lvl].length
+                    && JSON.stringify(drill[lvl]) === JSON.stringify(drill[1])) {
+                    drill[lvl] = [];
+                    changed = true;
+                }
+            }
+            continue;
+        }
+
         const source = [2, 3].find(lvl => Array.isArray(drill[lvl]) && drill[lvl].length);
         if (!source) continue;
         drill[1] = drill[source];
@@ -401,13 +424,17 @@ export function importCustomDrills(csvText) {
                         newCustomData[category].push({ name: name, key: key });
                     }
                     
-                    customBuilder[key] = { 1: {}, 2: {}, 3: {} }; 
+                    // ONE stored level. A custom drill's star setting is a
+                    // playback modifier, not a stored level (resolveDrillLevel
+                    // in this file), so writing the same balls into 2 and 3
+                    // made the importer the one path that produced a custom
+                    // drill the star control could not touch: every level was
+                    // "stored", so `stars` stayed 1 and three stars played the
+                    // same ball as one.
+                    customBuilder[key] = { 1: {} }; 
                 }
-                for(let lvl=1; lvl<=3; lvl++) {
-                    if (!customBuilder[key][lvl]) customBuilder[key][lvl] = {};
-                    if (!customBuilder[key][lvl][ballNum]) customBuilder[key][lvl][ballNum] = [];
-                    customBuilder[key][lvl][ballNum].push(params);
-                }
+                if (!customBuilder[key][1][ballNum]) customBuilder[key][1][ballNum] = [];
+                customBuilder[key][1][ballNum].push(params);
             } else {
                 const lvlMatch = nameRaw.match(/\(Lvl (\d)\)$/i);
                 let level = 1;
@@ -428,11 +455,15 @@ export function importCustomDrills(csvText) {
         });
 
         for (let key in customBuilder) {
-            currentDrills[key] = {};
-            for(let lvl=1; lvl<=3; lvl++) {
-                const sortedBalls = Object.keys(customBuilder[key][lvl]).sort((a,b) => parseFloat(a)-parseFloat(b));
-                currentDrills[key][lvl] = sortedBalls.map(bKey => customBuilder[key][lvl][bKey]);
-            }
+            const sortedBalls = Object.keys(customBuilder[key][1]).sort((a,b) => parseFloat(a)-parseFloat(b));
+            currentDrills[key] = {
+                1: sortedBalls.map(bKey => customBuilder[key][1][bKey]),
+                // A custom drill has only its base level; the star control is
+                // the modifier applied at playback. See normalizeDrills().
+                2: [],
+                3: [],
+                random: false
+            };
         }
         userCustomDrills = newCustomData;
 

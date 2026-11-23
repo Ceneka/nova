@@ -213,6 +213,19 @@ found". Two more things it says out loud, because a disabled button and a
 stored name stays English because the exports carry it and the name field
 writes it. See Translations for the rule.
 
+**The preset editor's number cards are the drill editor's cards.** Same
+`.editor-field` / `.field-header` / `.field-line` / `.field-steps` markup, same
+`− / +` pairs, and a tap anywhere on the card focuses its input. Two reasons it
+matters more here than it looks: a phone's decimal keypad has no minus key, so
+the steppers are the only way to build a serve from scratch (`-35` base height);
+and each press goes through `handlePresetField()`, the one place that knows speed
+caps spin and drop caps scatter, then re-reads the input from the model - the
+handler normalises, so writing back the number it was given would show a spin the
+preset cannot store. The steppers are `<button>`s and there is still exactly one
+`<input>` per card: the suite indexes `.editor-field input` by position (speed,
+spin, height, drop, bpm, reps, then scatter), and that order is the order coaches
+read.
+
 **Existing installs do not get new defaults for free**: a stored library is a
 full copy and `loadPresets()` does not overwrite it. `migrateLegacyPresets()`
 replaces a built-in only when it is byte-identical to a signature in
@@ -375,6 +388,18 @@ design reserves for custom drills. `normalizeDrills()` handles the other legacy
 shape: a custom drill that an old build stored only at level 2/3 is moved to
 level 1 (its base ball) and the old levels are cleared, so the star control's
 default level can play it.
+
+**A custom drill has ONE stored level, and the importer had to be taught that.**
+`importCustomDrills()` used to write every imported ball into levels 1, 2 AND 3.
+Those are not three difficulties, they are one ball three times, and they made
+`resolveDrillLevel()` report a stored level for every star - so `stars` stayed 1
+and the star control did **nothing** to any imported drill. The importer now
+writes level 1 only, and `normalizeDrills()` collapses a custom drill whose
+levels 2/3 are **byte-identical** copies of level 1 (compared as JSON) for the
+drills already on people's phones. Exact copies only: a level a user really
+tuned is somebody's work and is kept, and factory drills are never touched. This
+is why the CSV export is still read from level 1 alone - nothing about the file
+changed.
 
 Stars, mode, reps, time and pause are persisted together under `nova_run_setup`
 (`normalizeRunSetup()` clamps every field; a broken entry is the defaults and
@@ -673,6 +698,19 @@ Three things about that tab, each of which made the feature look broken:
   "Clear the IA category" has its own `.ia-clear` text-button style - it wore
   `.btn-swap .btn-drill-add`, a 40px CIRCLE, so the sentence spilled across
   three lines over a circular arc.
+
+**The IA row's body goes through `openDrill()`, never `openEditor()`.** The
+editor is driven entirely by `currentDrills` and an AI drill lives in
+`nova_ai_drills`, so opening the key directly gave an editor holding **one
+default ball** - the drill looked empty, and Test and Save then worked on that
+ball. `openDrill()` borrows the same scratch copy the assistant's panel makes and
+`closeEditor()` deletes it again, which is also why favourites (which always went
+through `openDrill()`) never had the bug. The editor titles an `ai_` key with the
+record's own name; the key is a clock stamp and must never be shown. Saving from
+there writes back through `updateAiDrillSteps()` and nowhere else, so an edited
+AI drill stays out of `custom_drills` and out of the shared CSV. The play disc on
+that row is `handleDrillClick()`, the same one every other row has: connected it
+plays, disconnected it connects first instead of answering "not connected".
 
 ### The BYOK surface
 

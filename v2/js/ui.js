@@ -271,11 +271,10 @@ function iaRow(drill) {
     play.setAttribute('aria-label', `${t('a11y.playDrill')}: ${drill.name}`);
     play.onclick = (e) => {
         e.stopPropagation();
-        if (!bleState.isConnected) {
-            showToast(t('toast.notConnected'));
-            return;
-        }
-        window.playAiDrill(drill.key);
+        // The same control every other row has: connected it plays, and with
+        // no robot it spends the tap bringing the link up and remembers the
+        // drill - the IA tab used to answer with "not connected" instead.
+        handleDrillClick(drill.key, row);
     };
 
     const main = document.createElement('button');
@@ -313,7 +312,13 @@ function iaRow(drill) {
     // Tap the body to edit it, exactly like every other drill. Playing lives on
     // its own button; on this row that button is also the only thing that needs
     // a robot.
-    main.onclick = () => openEditor(drill.key);
+    //
+    // `openDrill()`, NOT `openEditor()`: the editor is driven entirely by
+    // currentDrills and an AI drill lives in nova_ai_drills, so opening it
+    // directly showed one default ball - the same "empty drill" the scratch
+    // copy in openDrill() exists to prevent. Favourites already went through
+    // openDrill() and always showed the real steps.
+    main.onclick = () => openDrill(drill.key);
 
     row.appendChild(play);
     row.appendChild(main);
