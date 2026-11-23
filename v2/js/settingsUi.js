@@ -403,14 +403,20 @@ function aiSettingsHtml() {
  * screen would close itself under the user's thumb, which is worse than the
  * long page it replaced.
  *
- * ONE group starts open. It was two - Appearance and Language - until the
- * Training group (wave 1) pushed the opening screen past a phone: measured
- * 1.11 screens at 430x932, so Settings had started scrolling before the user
- * had done anything. Language is a single row behind a summary that already
- * says which language is active (`lang.<code>` in the note), so it costs one
- * tap instead of 70px of a screen that is mostly closed groups anyway.
+ * NO group starts open. It was two - Appearance and Language - then one, and
+ * the note that survived each round said the same thing: the screen is ten
+ * groups now, and the opened one pushed it off a phone even after the Training
+ * and Account groups joined. Measured by tools/check-app.mjs on the real page:
+ * 1053px of content on a 932px screen with Appearance open, i.e. the last group
+ * and the footer were below the fold before the user had done anything.
+ *
+ * Collapsing the last one costs nothing, because every closed row already
+ * answers the question you would have opened it for: the theme by name, the
+ * language by name, "Not set up" or "Configured" for the assistant, the session
+ * count for the history, the last backup date for the account. See `group()` -
+ * a note is required for exactly this reason.
  */
-const openGroups = new Set(['appearance']);
+const openGroups = new Set();
 
 /**
  * A group to expand on the next render, asked for by another screen.
@@ -450,7 +456,8 @@ const group = (id, titleKey, bodyHtml, note = '') => `
  * snapped shut. Reading the live DOM here is synchronous and cannot be.
  *
  * On the very first render the body is empty, so the defaults in `openGroups`
- * stand - which is what "Appearance starts open" means.
+ * stand - which is what "nothing starts open" means. After that, whatever the
+ * user left open is what stays open.
  */
 function captureOpenGroups(root) {
     const found = root.querySelectorAll('details.settings-group');

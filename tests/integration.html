@@ -1545,13 +1545,17 @@ ok('the closed AI row does not show a raw model id',
  * render regardless - which is exactly how the first version of this check
  * passed with the whole mechanism commented out.
  *
- * ONE group starts open now. It was Appearance + Language until the Training
- * group pushed the opening screen over a phone (1.11 screens at 430x932,
- * measured by check-app.mjs); Language is one row behind a summary that already
- * names the current language, so it costs one tap instead of 70px.
+ * NOTHING starts open now, and the last one to go was Appearance. Ten groups
+ * with one expanded measured 1053px on a 932px screen (tools/check-app.mjs on
+ * the real page), so the last group and the footer were below the fold before
+ * the user had done anything. Collapsing it costs one tap and no information:
+ * every closed row already shows the live value it would be opened to read
+ * (theme by name, language by name, "Not set up"/"Configured", the session
+ * count, the last backup date). See `group()` in settingsUi.js.
  */
-ok('only Appearance starts open',
-   settingsGroups.filter(g => g.open).map(g => g.dataset.group).join(',') === 'appearance');
+ok('nothing starts open, so the whole list is one screen',
+   settingsGroups.filter(g => g.open).map(g => g.dataset.group).join(',') === '',
+   settingsGroups.filter(g => g.open).map(g => g.dataset.group).join(',') || 'nothing open');
 
 document.querySelector('[data-group="ai"] .settings-group-head').click();
 ok('a closed group can be opened', document.querySelector('[data-group="ai"]').open === true);
@@ -1571,9 +1575,15 @@ document.querySelector('[data-group="ai"] .settings-group-head').click();
 // captured at the first render and the checks above re-rendered the body
 // several times, so they are detached and their `.open` is stale.
 const liveGroups = [...document.querySelectorAll('#settings-body details.settings-group')];
-ok('only Appearance is expanded on arrival',
-   liveGroups.filter(g => g.open).map(g => g.dataset.group).join(',') === 'appearance',
+ok('nothing is expanded on arrival',
+   liveGroups.filter(g => g.open).map(g => g.dataset.group).join(',') === '',
    liveGroups.filter(g => g.open).map(g => g.dataset.group).join(',') || 'nothing open');
+// A collapsed row is only honest if it can be read: ten rows of `<details>` with
+// no note would be a table of contents with no page numbers.
+ok('every closed group still says something useful',
+   liveGroups.every(g => (g.querySelector('.settings-group-note')?.textContent || '').trim().length > 0),
+   liveGroups.filter(g => !(g.querySelector('.settings-group-note')?.textContent || '').trim())
+       .map(g => g.dataset.group).join(',') || 'all ten');
 // The closed Language row still has to answer "which language am I in?" - a
 // collapsed row you cannot read is just a row.
 ok('the collapsed Language row names the current language',
@@ -4589,6 +4599,18 @@ ok('the header says which set is playing',
 ok('SKIP REST is offered, and PAUSE is not: there is nothing to pause',
    visible('#btn-skip-rest') && !visible('#btn-pause') && visible('#btn-stop-run'),
    document.getElementById('run-ui').className);
+// Weight, not decoration: both controls used to be full-width filled (mint over
+// red), which read as a choice between two alarms. The rest is not a decision.
+ok('SKIP REST is the SECONDARY control while it rests - PARAR keeps the fill',
+   getComputedStyle(document.getElementById('btn-skip-rest')).backgroundColor === 'rgba(0, 0, 0, 0)'
+   && getComputedStyle(document.getElementById('btn-stop-run')).backgroundColor !== 'rgba(0, 0, 0, 0)',
+   getComputedStyle(document.getElementById('btn-skip-rest')).backgroundColor
+   + ' / ' + getComputedStyle(document.getElementById('btn-stop-run')).backgroundColor);
+// The ring is the work clock and is empty here; a zero-length dashed stroke with
+// `stroke-linecap: round` still paints one round dot, which showed as a stray
+// mint pixel above the count.
+eq('the empty ring paints nothing, not its round cap',
+   getComputedStyle(document.getElementById('run-progress')).visibility, 'hidden');
 ok('the drill is still running while it rests', RUN.isDrillRunning() === true);
 
 const packetsAtRest = drillPackets().length;
@@ -5866,6 +5888,15 @@ ok('every factory drill is actually translated',
    factoryKeys.every((k, i) => spanish[i] !== oldDrillLabel(k)),
    factoryKeys.filter((k, i) => spanish[i] === oldDrillLabel(k)).join(', '));
 eq('a backhand push reads as a Spanish label', drillDisplayName('push(b)'), 'Saque (Rev.)');
+// One word per concept: the ring counts PASSES THROUGH THE SEQUENCE, and the
+// header counts the SETS separated by a rest. They are both on screen during a
+// run and they are different numbers, so they cannot be the same word - "40
+// SERIES" over "Serie 1/3" read as one quantity written two ways.
+eq('the run screen counts rounds, not series', t('run.unitSeries', { n: 2 }), 'rondas');
+eq('a set is still a serie', t('run.setsLabel', { n: 1, total: 3 }), 'Serie 1/3');
+ok('and the English unit is unchanged',
+   en.run.unitSeries.other === 'rounds' && en.run.unitSeries.one === 'round',
+   JSON.stringify(en.run.unitSeries));
 eq('a combined drill keeps its order', drillDisplayName('loop(f)-drive(b)'), 'Loop (Der.) · Drive (Rev.)');
 eq('a numbered random drill keeps its number', drillDisplayName('23-random-drive'), '23 Aleatorio · Drive');
 setLang('en');
@@ -6061,9 +6092,22 @@ MAIN.updateSetupSummary();
 eq('time mode says which number is the duration', summaryText(),
    'Pos 8 · ★★ · Time 60s · Pause 0.0s');
 ok('the pause is labelled, not a bare number', /Pause 0\.0s/.test(summaryText()));
+// Split on the separator itself: it is `\u00a0· ` - glued to the value before
+// it and separated after - so a plain ' · ' would not match at all.
 ok('each label is glued to its number, so a wrapped line never orphans a value',
-   document.getElementById('setup-values').textContent.split(' · ').every(part => !/ /.test(part)),
+   document.getElementById('setup-values').textContent.split('\u00a0· ').every(part => !/ /.test(part)),
    document.getElementById('setup-values').textContent);
+// The separator belongs to the value BEFORE it. With a plain " · " the line
+// broke before the dot, so a wrapped summary started with an orphan "· Cal" -
+// the punctuation of the previous line leading the next one.
+const rawSummary = () => document.getElementById('setup-values').textContent;
+ok('the separator hangs off the value before it, so no line starts with a dot',
+   [...rawSummary()].every((ch, i) => ch !== '·' || rawSummary()[i - 1] === '\u00a0')
+   && rawSummary().split('·').length - 1 === 3,
+   JSON.stringify(rawSummary()));
+ok('and there is a real space after it, which is where a wrap may fall',
+   rawSummary().split('·').slice(1).every(part => part.startsWith(' ')),
+   JSON.stringify(rawSummary()));
 
 document.getElementById('input-pause').value = '-3';
 window.setMode('reps', modeButtons[0]);
@@ -6111,7 +6155,7 @@ MAIN.updateSetupSummary();
 eq('the summary multiplies the sets and states the rest, where the pause would be',
    summaryText(), 'Pos 8 · ★★ · 3×10 reps · Rest 45s');
 ok('the sets and the rest are each glued to their own words, like every value',
-   document.getElementById('setup-values').textContent.split(' · ').every(part => !/ /.test(part)),
+   document.getElementById('setup-values').textContent.split('\u00a0· ').every(part => !/ /.test(part)),
    document.getElementById('setup-values').textContent);
 
 window.setMode('time', modeButtons[1]);

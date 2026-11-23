@@ -195,7 +195,9 @@ export const en = {
         close: 'CLOSE',
         time: 'TIME',
         // A "rep" is one pass through the whole sequence, not one ball: the
-        // number on the ring counts these, so the unit has to say so.
+        // number on the ring counts these, so the unit has to say so. "round"
+        // and not "set" - a set is the block separated by a rest (`setsLabel`),
+        // and the two numbers are on screen together during a run with sets.
         unitSeries: { one: 'round', other: 'rounds' },
         unitBalls: { one: 'ball', other: 'balls' },
         unitTime: 'remaining',
