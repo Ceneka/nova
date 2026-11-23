@@ -117,6 +117,27 @@ test('endpoints are built from the base URL and nothing else', () => {
     assert.equal(CFG.chatUrl({ baseUrl: '' }), '');
 });
 
+test('an empty base URL comes from the provider, and custom stays empty', () => {
+    // The setup blocker: a fresh config had `''` while OpenRouter was already
+    // selected, so the field rendered blank and "Fetch models" refused before
+    // the user had touched anything. A provider HAS a base URL - it is the
+    // reason selecting the provider is a choice at all.
+    const fresh = CFG.defaultConfig();
+    assert.equal(fresh.text.provider, 'openrouter');
+    assert.equal(fresh.text.baseUrl, CFG.PROVIDERS.openrouter.baseUrl);
+
+    // ...and a STORED config from that first version is repaired on read,
+    // without being overwritten once it holds a URL of its own.
+    assert.equal(CFG.normalizeConfig({ text: { provider: 'openai', baseUrl: '' } }).text.baseUrl,
+        CFG.PROVIDERS.openai.baseUrl, 'an emptied field is repaired');
+    assert.equal(CFG.normalizeConfig({ text: { provider: 'openai' } }).text.baseUrl,
+        CFG.PROVIDERS.openai.baseUrl, 'and so is a missing one');
+    assert.equal(CFG.normalizeConfig({ text: { provider: 'custom', baseUrl: '' } }).text.baseUrl,
+        '', 'a self-hosted endpoint has no default and must be typed in full');
+    assert.equal(CFG.normalizeConfig({ text: { provider: 'openai', baseUrl: 'https://mine.test/v1' } }).text.baseUrl,
+        'https://mine.test/v1', 'a URL the user typed is never replaced');
+});
+
 test('the key goes in the Authorization header and nowhere else', () => {
     const headers = CFG.buildHeaders(SLOT);
     assert.equal(headers.Authorization, `Bearer ${KEY}`);

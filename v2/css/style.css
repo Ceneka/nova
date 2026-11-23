@@ -2737,6 +2737,33 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
     color: var(--text-light);
     margin-top: 3px;
 }
+
+/* Three example sentences under the empty state: one tap builds a drill.
+   Wrapped, not a scroller, so all of them are visible at 320px. */
+.ai-examples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0 4px;
+}
+.ai-example {
+    flex: 1 1 auto;
+    /* 44px, the floor the suite enforces on every control in this panel. This
+       is the first control a new user taps. */
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--input-bg);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+}
+.ai-example:hover { border-color: var(--accent-line); color: var(--primary); }
+.ai-example:active { background: var(--accent-fill); }
 /* "from the preset X" or "generated" - the honest label either way. */
 .ai-chip {
     display: inline-block;
@@ -2935,6 +2962,15 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
     font-size: 0.72rem;
     color: var(--text-light);
 }
+/* The mask is one token. Left to wrap it broke across lines mid-key
+   ("sk-or-" / "…1234") on a 320px phone, which looks like a layout error on the
+   screen whose whole job is to be trustworthy about a secret. */
+.ai-key-state [data-ai-key-mask] {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-family: 'JetBrains Mono', monospace;
+}
+.ai-key-state > span:last-child { flex: 1 1 auto; min-width: 0; }
 .ai-btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .ai-note {
     font-size: 0.72rem;
@@ -2947,6 +2983,15 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
     border-left: 2px solid var(--danger);
     padding-left: 9px;
 }
+/* The one plain sentence at the top of the AI group: brighter than fine print,
+   with a rule that marks it as guidance rather than as another field's note. */
+.ai-note.intro {
+    font-size: 0.76rem;
+    line-height: 1.5;
+    color: var(--text);
+    border-left: 2px solid var(--accent-line);
+    padding-left: 9px;
+}
 /* A test result line: green when it worked, danger-ink when it did not. Both
    are text colours, not fills. */
 .ai-test-result { font-size: 0.75rem; margin-top: 8px; line-height: 1.4; }
@@ -2954,12 +2999,19 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
 .ai-test-result.bad { color: var(--danger-ink); }
 .ai-toggle-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     padding: 12px 0;
     border-top: 1px solid var(--border);
 }
+/* A long control label must not crush the sentence beside it. "Usar otro
+   modelo de voz" / "Use a different voice model" is a full phrase on purpose -
+   "Separar" did not say what was being separated - and at 320px it left the
+   row's text 15px wide. With a 60% basis a short ON/OFF button still sits
+   inline, and a long one wraps to its own line where it can be read. */
+.ai-toggle-row .settings-row-main { flex: 1 1 60%; }
 
 /* A question the model needs answered before it can go on. It is part of the
    conversation, not a modal: interrupting a tool call with a dialog is worse
@@ -3006,7 +3058,16 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
 .ia-row-actions {
     display: flex;
     gap: 6px;
+    align-items: center;
     padding: 0 2px 2px 2px;
+}
+/* The noun the three letters need. It does not shrink: "Mover a:" truncated to
+   "Mover" is the same problem in a different place. */
+.ia-move-label {
+    flex: 0 0 auto;
+    font-size: 0.7rem;
+    color: var(--text-light);
+    white-space: nowrap;
 }
 .ia-move {
     flex: 1 1 0;
@@ -3026,7 +3087,26 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
 .ia-move.danger { color: var(--danger-ink); border-color: var(--border); }
 .ia-move.danger:hover { border-color: var(--danger); }
 
-.ia-clear { margin: 15px auto 10px; }
+/* "Clear the IA category" is a sentence, so it gets a text button. It used to
+   borrow `.btn-swap .btn-drill-add`, which is a 40px CIRCLE: the label spilled
+   over three lines across a circular arc. */
+.ia-clear {
+    display: block;
+    width: 100%;
+    min-height: 40px;
+    margin: 14px 0 4px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--input-bg);
+    color: var(--danger-ink);
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.ia-clear:hover { border-color: var(--danger); }
+
 .ia-empty {
     padding: 18px 14px;
     border: 1px dashed var(--border);
@@ -3036,6 +3116,26 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
     line-height: 1.5;
     text-align: center;
 }
+/* The empty tab's way forward. The panel is otherwise reachable only through
+   the unlabeled microphone in the header, which is a thing you have to already
+   know about. */
+.ia-empty-open {
+    display: block;
+    width: 100%;
+    min-height: 40px;
+    margin-top: 12px;
+    padding: 0 12px;
+    border: 1px solid var(--primary);
+    border-radius: 10px;
+    background: transparent;
+    /* --primary is a FILL colour, never text - see Design in AGENTS.md. */
+    color: var(--primary);
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.ia-empty-open:active { background: var(--card-bg); }
 
 /* --- armed microphone ----------------------------------------------------
    Arming the mic is a visible, deliberate state, not a blinking icon. The
@@ -3154,6 +3254,11 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
     border-radius: 12px;
     background: var(--card-bg);
     overflow: hidden;
+    /* A group another screen asks for is scrolled to with
+       scrollIntoView({block:'start'}). The header above it is sticky and 64px
+       tall, so without this margin the group lands UNDERNEATH it and the
+       first field is hidden - which looks the same as not scrolling at all. */
+    scroll-margin-top: 74px;
 }
 .settings-group:first-of-type { margin-top: 0; }
 

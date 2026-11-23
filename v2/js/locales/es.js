@@ -383,8 +383,13 @@ export const es = {
     // --- ui.js: la pestaña IA ---
     ia: {
         emptyList: 'Todavía no hay nada. Armá un ejercicio en el asistente IA y guardalo, y aparece acá.',
+        openAssistant: 'Abrir el asistente',
         meta: 'Creado por el asistente',
-        moveTo: 'Mover a {bank}',
+        // Los tres botones de la fila dicen A / B / C, así que el sustantivo
+        // tiene que estar en pantalla: "Mover a: A" es un destino, "Mover a A"
+        // no es nada. Y la pestaña se llama "Personal A", no "A".
+        moveLabel: 'Mover a:',
+        moveTo: 'Mover a Personal {bank}',
         source: {
             voice: 'Hablado',
             text: 'Escrito',
@@ -395,19 +400,26 @@ export const es = {
     // --- aiConfig.js + settingsUi.js: la sección del asistente IA ---
     settingsAi: {
         section: 'Asistente IA',
+        // Una frase clara antes del primer campo: qué es una clave, quién la
+        // da y qué funciona igual sin configurar nada. El formulario arrancaba
+        // en "PROVEEDOR / URL BASE / CLAVE DE API" sin decir para qué.
+        intro: 'La clave te la da un servicio de IA en el que tengas cuenta: creá la cuenta ahí, copiá la clave y pegala abajo. También podés empezar sin configurar nada: el asistente lee comandos cortos en este dispositivo, sin señal.',
         groupModel: 'Modelo',
         groupVoice: 'Voz',
-        groupBehaviour: 'Cuándo escucha',
+        // El grupo tiene el bloqueo de pantalla, las respuestas habladas y la
+        // memoria: "Cuándo escucha" describía una de las cuatro filas.
+        groupBehaviour: 'Comportamiento',
         notConfigured: 'Sin configurar',
         configured: 'Configurado',
         textModel: 'Modelo de texto',
-        textModelDesc: 'Opcional. Sin él, el asistente igual lee los comandos cortos en este dispositivo, sin clave y sin señal.',
+        textModelDesc: 'Opcional. Sin configurar nada, el asistente igual lee los comandos cortos en este dispositivo, sin señal.',
         voiceModel: 'Modelo de voz',
         voiceModelDesc: 'Transcribe lo que decís. Las respuestas habladas siguen usando la voz del navegador, que es gratis y funciona sin señal.',
         followText: 'Usar el modelo de texto también para la voz',
         followTextDesc: 'Sigue lo que tenga el modelo de texto ahora mismo.',
-        detach: 'Separar',
+        detach: 'Usar otro modelo de voz',
         following: 'Siguiendo: {model}',
+        followingNone: 'Sigue al modelo de texto, que todavía no está configurado.',
         provider: 'Proveedor',
         baseUrl: 'URL base',
         apiKey: 'Clave de API',
@@ -426,14 +438,15 @@ export const es = {
         sessionOnly: 'Guardar la clave solo en memoria',
         language: 'Idioma de la respuesta',
         languageInherit: 'Igual que la app',
-        never: 'sin probar',
         testing: 'Probando\u2026',
         ok: 'Conectado. El modelo respondió.',
-        // Alcanzó el endpoint, pero el modelo gastó todo el presupuesto
+        // Alcanzó el servicio, pero el modelo gastó todo el presupuesto
         // pensando y no envió palabras. Eso no es una conexión fallida.
-        okSpentBudget: 'Conectado. El modelo usó todo su presupuesto de tokens pensando y no envió palabras: subí el límite o elegí un modelo que responda antes.',
-        failed: 'No se pudo llegar a ese endpoint',
-        noModels: 'El endpoint no devolvió modelos.',
+        // No hay ningún control para subir un límite de tokens en esta app:
+        // nombrarlo mandaba a buscar una opción que no existe.
+        okSpentBudget: 'Conectado. El modelo se quedó sin espacio para responder (gastó todo el presupuesto pensando). Probá de nuevo o elegí un modelo que conteste más rápido.',
+        failed: 'No se pudo conectar con ese servicio',
+        noModels: 'Ese servicio no devolvió ningún modelo.',
         modelsLoaded: '{n} modelos cargados',
         cleared: 'Clave de API borrada',
         savedMsg: 'Ajustes de IA guardados'
@@ -474,35 +487,57 @@ export const es = {
     ai: {
         title: 'Asistente IA',
         back: 'Ejercicios',
-        empty: 'Decí o escribí un ejercicio. Esto lee tu frase en este dispositivo: sin clave de API y sin señal.',
-        placeholder: 'ej. push b, y luego saque largo cortado a la derecha',
+        // Honesto sobre el Tier 0: lee COMANDOS CORTOS en este dispositivo.
+        // Prometer "un ejercicio" devolvía medio ejercicio y el cartel seguía
+        // diciendo que se había leído entero.
+        empty: 'Decí o escribí un ejercicio. Sin configurar nada, esto lee comandos cortos en este dispositivo, sin señal.',
+        // Corto para entrar en el compositor de 375px Y en el de 320, donde
+        // quedan 134px: el anterior medía 341 y se cortaba a mitad de palabra,
+        // y usaba la abreviatura inglesa "push b". Las frases completas están
+        // en los chips de abajo.
+        placeholder: 'ej. saque corto',
         ask: 'Preguntarle a la IA',
         listening: 'Escuchando…',
         thinking: 'Pensando…',
         tierLocal: 'Leído en este dispositivo',
         tierModel: 'Respondido por el modelo',
         step: 'Paso {n}',
-        generated: 'generado',
-        notUnderstood: 'No pude leer «{text}». Probá «push b, y luego drive f fuerte», o preguntale al modelo.',
+        // Tres frases de ejemplo, a un toque de un ejercicio. tests/ai.test.mjs
+        // las parsea en los dos idiomas al 100%, así que un chip no puede
+        // quedar como una frase que el vocabulario no lee.
+        example1: 'saque cortado corto al revés',
+        example2: 'drive a la derecha, loop al revés',
+        example3: 'push revés, drive derecha',
+        // El chip significa "no encontré un preset, la app armó la bola".
+        // "generado" se lee como "lo inventó el modelo", que es falso sin
+        // modelo configurado y no es lo que pasó igual.
+        generated: 'sin preset',
+        // Las cuatro columnas de números se leían como una fila de datos.
+        metaSpeed: 'Vel. {n}',
+        metaSpin: 'Efecto {n}',
+        notUnderstood: 'No pude leer «{text}». Probá un comando corto como «saque cortado corto al revés», o preguntale al modelo.',
         // Sin modelo al que apuntar, la frase anterior ofrece algo que no
         // funciona. Esta dice la verdad y deja el camino de siempre.
-        notUnderstoodNoModel: 'No pude leer «{text}». Probá «push b, y luego drive f fuerte», o configurá el modelo para preguntarle con tus propias palabras.',
+        notUnderstoodNoModel: 'No pude leer «{text}». Probá un comando corto como «saque cortado corto al revés», o configurá el modelo para preguntarle con tus propias palabras.',
         // La fila bajo el compositor, presente solo mientras no haya clave.
         modelUnset: 'El modelo no está configurado. Los ejercicios que este dispositivo puede leer siguen funcionando.',
         modelSetUp: 'Configurar el modelo',
         chipFrom: 'usando «{name}»',
-        traceTool: 'called {name}',
+        traceTool: 'usó {name}',
         presetsFound: {
-            one: '{n} preset looked at',
-            other: '{n} presets looked at'
+            one: '{n} preset comparado',
+            other: '{n} presets comparados'
         },
         // Micrófono de presionar-y-mantener, para la ruta por API.
         holdToTalk: 'Mantené presionado para hablar',
         // La voz nunca se adivina, así que sin modelo de texto lo dice.
-        voiceNeedsModel: 'Hablar necesita un modelo de texto y no hay ninguno configurado. No se adivina nada: configurá uno en Ajustes y hablá tranquilo.',
+        voiceNeedsModel: 'Hablar necesita un modelo de texto y no hay ninguno configurado. No se adivina nada: configurá uno en Ajustes y hablá con tranquilidad.',
+        // La línea bajo el compositor que explica el micrófono DESACTIVADO. Un
+        // `title` es un tooltip de escritorio y nada en un teléfono.
+        micNeedsModel: 'El micrófono necesita el modelo configurado: lo que decís nunca se adivina.',
         voiceTranscribing: 'Escuchando…',
         voiceNoRecord: 'Este navegador no puede grabar audio, así que el micrófono está apagado. Escribí el ejercicio en su lugar — todo lo demás funciona igual.',
-        wakeNeedsBrowser: 'La palabra de activación necesita el micrófono del navegador. Con un modelo de voz configurado, el micrófono graba y envía el clip, así que no queda nada escuchando una frase. Desasociá el modelo de voz en Ajustes para recuperar la palabra de activación.',
+        wakeNeedsBrowser: 'La palabra de activación necesita el micrófono del navegador. Con un modelo de voz configurado, el micrófono graba y envía el clip, así que no queda nada escuchando una frase. Usá otro modelo de voz en Ajustes para recuperar la palabra de activación.',
         chipGenerated: {
             one: '{n} bola generada',
             other: '{n} bolas generadas'
@@ -559,11 +594,11 @@ export const es = {
         },
         // El sidespin es un NOMBRE, no una máquina: el robot solo gira top o
         // back, y el sidespin sale girando la cabeza a mano.
-        sideSpinManual: 'sidespin - girá la cabeza a mano',
-        sideSpinManualTo: 'sidespin {where} - girá la cabeza a mano',
+        sideSpinManual: 'efecto lateral: girá la cabeza a mano',
+        sideSpinManualTo: 'efecto lateral {where}: girá la cabeza a mano',
         sideSpinChip: 'cabeza a mano',
         sideSpinChipTo: 'cabeza a mano, {where}',
-        sideSpinWhy: 'El robot no puede girar sideways solo. Girale la cabeza a mano antes de este paso.',
+        sideSpinWhy: 'El robot no puede dar efecto lateral por su cuenta. Girale la cabeza a mano antes de este paso.',
         side: {
             bh: 'al revés',
             center: 'al medio',
@@ -619,7 +654,7 @@ export const es = {
         importFailed: 'La importación falló',
         aiSaved: 'Guardado en la pestaña IA',
         aiCleared: 'Ejercicios de IA eliminados',
-        aiMoved: 'Movido a {bank}',
+        aiMoved: 'Movido a Personal {bank}',
         presetsReset: 'Presets restablecidos a los originales',
         maxPerAxis: 'Máx. 6 por eje',
         sessionDeleted: 'Sesión eliminada',

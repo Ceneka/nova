@@ -377,7 +377,11 @@ export const en = {
     // --- ui.js: the IA tab ---
     ia: {
         emptyList: 'Nothing here yet. Build a drill in the AI assistant and save it, and it shows up here.',
+        openAssistant: 'Open the assistant',
         meta: 'Built by the assistant',
+        // The row's three buttons say A / B / C, so the NOUN has to be on screen
+        // somewhere: "Move to: A" is a destination, "Move to A" is nothing.
+        moveLabel: 'Move to:',
         moveTo: 'Move to Custom {bank}',
         source: {
             voice: 'Spoken',
@@ -389,21 +393,28 @@ export const en = {
     // --- aiConfig.js + settingsUi.js: the AI assistant settings section ---
     settingsAi: {
         section: 'AI assistant',
+        // One plain sentence before the first field: what a key IS, who sells
+        // one, and what still works without it. The form started at "PROVIDER /
+        // BASE URL / API KEY" and never said what any of it was for.
+        intro: 'A key comes from an AI service you have an account with: create one there, copy its key, and paste it below. You can also start with nothing set up - the assistant reads short commands on this device, with no signal.',
         // The three things inside it. Sixteen flat rows could not be
         // scanned; three named groups can.
         groupModel: 'Model',
         groupVoice: 'Voice',
-        groupBehaviour: 'When it listens',
+        groupBehaviour: 'Behaviour',
         notConfigured: 'Not set up',
         configured: 'Configured',
         textModel: 'Text model',
-        textModelDesc: 'Optional. Without it the assistant still reads short commands on this device, with no key and no signal.',
+        textModelDesc: 'Optional. With nothing set up, the assistant still reads short commands on this device, with no signal.',
         voiceModel: 'Voice model',
         voiceModelDesc: 'Transcribes what you say. Spoken replies stay on the browser\u2019s own voice, which is free and works offline.',
         followText: 'Use the text model for voice too',
         followTextDesc: 'Follows whatever the text model is set to, right now.',
-        detach: 'Detach',
+        detach: 'Use a different voice model',
         following: 'Following: {model}',
+        // Only when the text model it follows has no id yet: "Following: not set
+        // up" is a sentence about two things at once.
+        followingNone: 'Follows the text model, which is not set up yet.',
         provider: 'Provider',
         baseUrl: 'Base URL',
         apiKey: 'API key',
@@ -422,15 +433,16 @@ export const en = {
         sessionOnly: 'Keep the key in memory only',
         language: 'Reply language',
         languageInherit: 'Same as the app',
-        never: 'never tested',
         testing: 'Testing\u2026',
         ok: 'Connected. The model replied.',
         // Reached, but the model thought for the whole budget and sent no
         // words. That is a working endpoint, and saying otherwise sends the
         // user hunting for a key problem they do not have.
-        okSpentBudget: 'Connected. The model used its whole token budget thinking and sent no words - raise the limit or pick a model that answers sooner.',
-        failed: 'Could not reach that endpoint',
-        noModels: 'The endpoint returned no models.',
+        // No control raises a token budget in this app, so naming one sent
+        // people looking for a setting that does not exist.
+        okSpentBudget: 'Connected. The model ran out of room to answer (it spent the whole budget thinking). Try again, or pick a model that answers sooner.',
+        failed: 'Could not reach that service',
+        noModels: 'The service returned no models.',
         modelsLoaded: '{n} models loaded',
         cleared: 'API key cleared',
         savedMsg: 'AI settings saved'
@@ -479,19 +491,35 @@ export const en = {
         back: 'Drills',
         // The first thing a new user reads, so it says the two things that
         // matter: you can type as well as talk, and it works with no key.
-        empty: 'Say or type a drill. This reads your sentence on this device — no API key, no signal needed.',
-        placeholder: 'e.g. push b, then a long backspin serve to the forehand',
+        // Honest about Tier 0: it reads SHORT COMMANDS on this device. A
+        // sentence promised a drill and could come back as half of one.
+        empty: 'Say or type a drill. With nothing set up, this reads short commands on this device, with no signal.',
+        // Short enough for the 320px composer (134px of room). The old one was
+        // cut mid-word at 375, and the full sentences are the chips below.
+        placeholder: 'e.g. short cut serve',
         ask: 'Ask the AI',
         listening: 'Listening…',
         thinking: 'Thinking…',
         tierLocal: 'Read on this device',
         tierModel: 'Answered by the model',
         step: 'Step {n}',
-        generated: 'generated',
-        notUnderstood: 'I could not read “{text}”. Try “push b, then drive f fuerte”, or ask the model.',
+        // Three example sentences, one tap from a drill. tests/ai.test.mjs
+        // parses all of them in both languages at 100% coverage, so a chip
+        // cannot rot into a sentence the vocabulary does not read.
+        example1: 'short cut serve',
+        example2: 'drive forehand, loop backhand',
+        example3: 'push backhand, drive forehand',
+        // The chip means "no preset matched, the app built the ball". It used
+        // to say "generated", which reads as "the model made it up" - false
+        // with no model configured, and not what happened anyway.
+        generated: 'no preset',
+        // The four number columns of a step read as a data row; label them.
+        metaSpeed: 'Speed {n}',
+        metaSpin: 'Spin {n}',
+        notUnderstood: 'I could not read “{text}”. Try a short command like “short cut serve”, or ask the model.',
         // The same sentence with no model tier to point at. "or ask the model"
         // names a button that cannot work, so it is not said at all.
-        notUnderstoodNoModel: 'I could not read “{text}”. Try “push b, then drive f fuerte”, or set up the model to ask in your own words.',
+        notUnderstoodNoModel: 'I could not read “{text}”. Try a short command like “short cut serve”, or set up the model to ask in your own words.',
         // The row under the composer, present only while no key is set. It says
         // both halves on purpose: what still works without a key, and what does
         // not. A row that only announced the absence would read as a warning
@@ -508,9 +536,12 @@ export const en = {
         holdToTalk: 'Hold to talk',
         // Spoken input is never guessed at, so without a text model it says so.
         voiceNeedsModel: 'Speaking needs a text model, and none is set up. Nothing is guessed at — set one up in Settings and speak freely.',
+        // The one line under the composer that explains the DISABLED mic. A
+        // `title` is a hover tooltip on a desktop and nothing at all on a phone.
+        micNeedsModel: 'The microphone needs the model set up: what you say is never guessed at.',
         voiceTranscribing: 'Listening\u2026',
         voiceNoRecord: 'This browser cannot record audio, so the microphone is off. Type the drill instead \u2014 everything else works the same.',
-        wakeNeedsBrowser: 'The wake word needs the browser\u2019s microphone. With a voice model set, the mic records and sends the clip instead, so there is nothing listening for a phrase. Detach the voice model in Settings to get the wake word back.',
+        wakeNeedsBrowser: 'The wake word needs the browser\u2019s microphone. With a voice model set, the mic records and sends the clip instead, so there is nothing listening for a phrase. Use a different voice model in Settings to get the wake word back.',
         chipGenerated: {
             one: '{n} ball generated',
             other: '{n} balls generated'

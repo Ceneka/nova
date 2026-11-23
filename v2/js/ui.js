@@ -193,7 +193,19 @@ function renderIaList() {
     if (!drills.length) {
         const empty = document.createElement('div');
         empty.className = 'ia-empty';
-        empty.textContent = t('ia.emptyList');
+        // The text alone was a dead end: the only route to the assistant panel
+        // is an unlabeled microphone in the header, which is a thing you have
+        // to already know about.
+        const text = document.createElement('div');
+        text.className = 'ia-empty-text';
+        text.textContent = t('ia.emptyList');
+        empty.appendChild(text);
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'ia-empty-open';
+        open.textContent = t('ia.openAssistant');
+        open.onclick = () => window.openAiView();
+        empty.appendChild(open);
         container.appendChild(empty);
         return;
     }
@@ -201,7 +213,10 @@ function renderIaList() {
     for (const drill of drills) container.appendChild(iaRow(drill));
 
     const clear = document.createElement('button');
-    clear.className = 'btn-swap btn-drill-add ia-clear';
+    // Its own class, not `.btn-swap .btn-drill-add`: those are a 30/40px
+    // CIRCLE, so a sentence inside one spilled across three lines over a
+    // circular arc. This is a text button and looks like one.
+    clear.className = 'ia-clear';
     clear.textContent = t('ai.clearCategory');
     clear.onclick = () => window.clearIaCategory();
     container.appendChild(clear);
@@ -278,6 +293,13 @@ function iaRow(drill) {
 
     const actions = document.createElement('div');
     actions.className = 'ia-row-actions';
+    // A visible noun for the three letters. "Mover a" plus a bare A/B/C left a
+    // user unable to tell these were the destination banks; the tabs call them
+    // "Personal A/B/C" and so do the titles below.
+    const moveLabel = document.createElement('span');
+    moveLabel.className = 'ia-move-label';
+    moveLabel.textContent = t('ia.moveLabel');
+    actions.appendChild(moveLabel);
     for (const bank of ['A', 'B', 'C']) {
         const move = document.createElement('button');
         move.className = 'ia-move';
@@ -616,6 +638,13 @@ export function showSessionSummary() {
 window.moveAiDrill = moveAiDrillTo;
 window.deleteAiDrillRow = deleteAiDrillRow;
 window.clearIaCategory = clearIaCategory;
+
+// **Saving a drill from the assistant has to be visible without a reload.**
+// `saveAiDraft()` in aiUi.js dispatches this event, and nothing listened: the
+// record was in `nova_ai_drills`, the IA tab still said "nothing here yet", and
+// it only appeared after a page load. That made the feature look broken at the
+// exact moment the user had just been told it worked.
+document.addEventListener('ai-drills-updated', renderDrillButtons);
 
 window.closeSummaryModal = () => {
     const modal = document.getElementById('summary-modal');

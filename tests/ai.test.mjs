@@ -27,6 +27,9 @@ globalThis.localStorage = {
 
 const { B, makeBall, normalizeBall, maxScatterFor, freqToBpm } = await import('../v2/js/ball.js');
 const { DEFAULT_DRILLS } = await import('../v2/js/constants.js');
+const { en } = await import('../v2/js/locales/en.js');
+const { es } = await import('../v2/js/locales/es.js');
+const { t } = await import('../v2/js/i18n.js');
 const P = await import('../v2/js/presets.js');
 const T = await import('../v2/js/aiTerms.js');
 const M = await import('../v2/js/aiMatch.js');
@@ -435,6 +438,44 @@ test('a rally stroke keeps its positive height', () => {
     assert.ok(drive.steps[0][0][B.HEIGHT] > 0, `${drive.steps[0][0][B.HEIGHT]}`);
 });
 
+test('a preset whose NAME promises sidespin is flagged, so the step can say so', () => {
+    // Reported against the shipped library: "saque cortado largo a la derecha"
+    // matched "Long sidespin serve" and the step carried no manual-head chip,
+    // because the chip was driven by the INTENT while the preset's stored type
+    // is `back`. The two arrays are identical - sidespin is the head turned by
+    // hand, not a gear the robot has - so the name is the only field that can
+    // tell a manual-head preset from a plain cut.
+    //
+    // The rule chosen is to SURFACE it, not to refuse the preset. Refusing it
+    // was tried first and the shipped library then matched "Heavy backspin
+    // push" - a rally preset at speed 1.5 - inside a serve, because the under
+    // serves spin 1-1.5 where a cut wants 3.5. The preset was the right ball;
+    // the missing chip was the bug.
+    const plain = T.parseUtterance('saque cortado largo a la derecha').intents[0];
+    assert.equal(plain.rotation, 'back', 'a plain cut is not a sidespin ask');
+    const plan = C.buildPlan({ intents: [plain], presets: library });
+    assert.ok(plan.meta[0].presetName, 'it still matches a preset');
+    assert.equal(M.hasSideSpinName(plan.meta[0].presetName), true,
+        `aiUi.js must put the manual-head chip on ${plan.meta[0].presetName}`);
+    // ...and mechanically the ball is still the backspin serve the sentence meant.
+    assert.equal(plan.steps[0][0][B.TYPE], 'back');
+
+    // The detector reads a name, not a preset object, so it works for the model
+    // tier too - which is the other way a sidespin preset can arrive.
+    assert.equal(M.hasSideSpinName('Long sidespin serve'), true);
+    assert.equal(M.hasSideSpinName('Short side-spin serve'), true);
+    assert.equal(M.hasSideSpinName('Long under serve'), false);
+    assert.equal(M.hasSideSpinName(undefined), false);
+    assert.equal(M.isSideSpinPreset({ name: 'Saque lateral' }), false, 'a stored name is not parsed for intent');
+
+    // A sidespin SENTENCE still matches a sidespin preset and is flagged.
+    const side = T.parseUtterance('saque lateral corto a la derecha').intents[0];
+    assert.equal(side.rotation, 'side');
+    const sm = M.matchPreset(side, library);
+    assert.ok(sm, 'a sidespin serve still matches');
+    assert.ok(M.hasSideSpinName(sm.preset.name), sm.preset.name);
+});
+
 test('"Topspin loop" is stored as topspin', () => {
     // The name has always said Topspin and a loop IS a topspin ball. Stored as
     // backspin it both played the wrong rotation AND made the matcher read it
@@ -483,6 +524,56 @@ test('variants and sequence are the same three modes the editor offers', () => {
 });
 
 // --- the store --------------------------------------------------------------
+
+test('a draft is named from the sentence that built it', () => {
+    // The card titled itself "Step 1" directly above a first step labelled
+    // "Step 1 — ...", because a Tier 0 draft had no name at all and the
+    // fallback was `t('ai.step', { n: 1 })`.
+    assert.equal(A.draftNameFrom('saque cortado corto al revés'), 'saque cortado corto al revés');
+    assert.equal(A.draftNameFrom('  push b,   drive f  '), 'push b, drive f', 'whitespace is flattened');
+    assert.equal(A.draftNameFrom(''), '');
+    assert.equal(A.draftNameFrom(null), '');
+
+    // Long sentences are cut on a WORD: a name that stops mid-word
+    // ("saque cortado larg") reads as a fault rather than as a limit.
+    const long = 'saque cortado corto al revés y después dos tops fuertes largos al medio';
+    const name = A.draftNameFrom(long);
+    assert.ok(name.length <= 40, `${name.length}: ${name}`);
+    assert.ok(long.startsWith(name), `not a prefix: ${name}`);
+    assert.ok(/[\p{L}\p{N},]$/u.test(name), `not cut on a boundary: ${name}`);
+});
+
+test('a drill with no name gets the app\'s own default, never "Draft"', () => {
+    store.clear();
+    A.loadAiDrills();
+    const steps = C.buildPlan({ intents: T.parseUtterance('push b').intents }).steps;
+    const saved = A.persistDrill({ name: '   ', steps });
+    assert.ok(saved, 'it is saved');
+    // Stored data is never translated, so the point is that the English
+    // literal 'Draft' is not what an app in Spanish writes into a user's list.
+    assert.notEqual(saved.name, 'Draft');
+    assert.ok(saved.name && saved.name.trim().length > 0, saved.name);
+    assert.equal(saved.name, t('drill.newDrill'));
+});
+
+test('every example chip is a sentence Tier 0 reads completely', () => {
+    // Three tappable examples are the first thing a new user sees, and the only
+    // thing teaching the grammar. They are dictionary values, so they can rot
+    // into something the vocabulary does not read - this parses all six in both
+    // languages and says so per string.
+    for (const [lang, dict] of [['en', en], ['es', es]]) {
+        for (const n of [1, 2, 3]) {
+            const said = dict.ai[`example${n}`];
+            assert.ok(typeof said === 'string' && said.trim().length > 3, `${lang} ai.example${n}`);
+            const r = T.parseUtterance(said);
+            assert.ok(r, `${lang}: "${said}" parsed to nothing`);
+            assert.equal(r.coverage, 100,
+                `${lang}: "${said}" reads ${r.coverage}% (dropped ${JSON.stringify(r.dropped)})`);
+            const plan = C.buildPlan({ intents: r.intents, presets: library });
+            assert.ok(plan.steps.length >= 1, `${lang}: "${said}" built no steps`);
+        }
+    }
+});
 
 test('an AI drill round-trips through localStorage', () => {
     store.clear();
