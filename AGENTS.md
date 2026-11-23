@@ -93,8 +93,12 @@ v2/                 THE APP. Nothing outside this directory is part of it.
 images/             README screenshots. The app never loads any of these.
 tools/
   make-icons.sh      regenerates v2/icons/*.png. Not part of the build
-  run-checks.sh      both test gates in one command
+  run-checks.sh      both test gates in one command, on $PORT (default 8123)
+  #   serving THIS checkout; a server already on the port is reused only when
+  #   it serves this tree, and $CHROME picks the browser - see "Tests"
   check-app.mjs      boots the real v2/index.html over CDP
+  a11y-audit.mjs     by-hand accessibility audit (contrast, target size, names,
+  #   closed-modal focusables) per screen and per theme. NOT a deploy gate
   screenshots.mjs    regenerates images/*.png for the README
   live-check.mjs     one live call against a real endpoint, BYOK
   sw-probe.mjs       drives a real browser and the real service worker over
@@ -102,8 +106,9 @@ tools/
   #   worker against a fake CacheStorage, which cannot tell you that a page
   #   came back as the wrong document - see "The worker must not swallow
   #   the callback"
-  #   check-app.mjs also audits all 11 screens, at two widths, for boxes
-  #   that reach past the edge of the screen
+  #   check-app.mjs audits 12 screens at two widths for boxes past the edge,
+  #   and separately the session setup, the run overlay in all five states at
+  #   three viewports, the editor's ⋯ menu and the Spanish editor at 320px
 tests/              node unit tests + a browser integration page
 nova_drills_v2_example.csv   a sample of the shared drill CSV, for reference
 ```
@@ -2088,6 +2093,7 @@ belong on somebody else's *server* either.
 node --test tests/*.test.mjs            # 127 unit tests, no dependencies
 # or, both gates plus the browser suite, in one command:
 tools/run-checks.sh
+PORT=8361 tools/run-checks.sh           # default 8123; see below
 ```
 
 Browser integration (678 checks, needs the HTTP server above):
@@ -2103,8 +2109,63 @@ google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
 real editor, both of which write to `localStorage`, so a second run against a
 warm profile starts from the previous run's drills and fails checks that have
 nothing to do with the change. `tools/run-checks.sh` gets this right for you:
-it runs both gates, starts the server if it is not already up, and always uses
-a fresh profile.
+it runs both gates, serves the checkout it lives in (so several worktrees can
+run at once), and always uses a fresh profile.
+
+Three environment knobs, and one refusal:
+
+- `PORT` picks the HTTP port (default 8123). A server already answering there
+  is **reused only when it serves this same tree** - the script compares
+  `v2/index.html` byte for byte. Anything else on the port is refused with a
+  non-zero exit, because the old version of the script silently tested
+  whatever happened to be there (often somebody else's checkout).
+- `CHROME` picks the browser binary (default `google-chrome` on `PATH`).
+- `LD_LIBRARY_PATH` is yours to set in a container: a downloaded Chromium
+  usually needs its own shared libraries, and the path is machine-specific, so
+  nothing in the repository hard-codes it. `ldd "$CHROME"` names what is
+  missing.
+
+### check-app.mjs is the real page, not the harness
+
+`tools/check-app.mjs` boots the real `v2/index.html` over CDP. The integration
+suite stubs the page chrome (the drill list, the menu); this does not, so a
+missing element id or a module that throws on load is caught. Run it with a
+Chrome already listening on `CDP_PORT` (default 9222).
+
+Beyond the console and the 12 screens x 2 widths overflow sweep, it measures
+the surfaces wave 1 added, because each of them has already shipped a layout bug
+that only a real viewport found:
+
+- **the open session setup** - the robot grid reads `9 8 7 / 6 5 4 / 3 2 1` in
+  both the DOM and the layout, the net is drawn below the grid, 8 carries the
+  standard dot, every square/star/mode button is >= 44px, and the summary line
+  wraps rather than ellipsising at 375px;
+- **the run overlay in all five states** - countdown, running, paused, finished
+  and lost, driven through a fake `navigator.bluetooth` injected with
+  `Page.addScriptToEvaluateOnNewDocument`, at 375x667, 320x568 and 932x430
+  landscape. Nothing may pass the viewport, every visible label must be
+  >= 15.2px, and STOP must be on screen for the three states that can stop;
+- **the editor's ⋯ menu near the top of the scrollport** - the case where
+  opening upward puts the whole 186px list above the visible area;
+- **the Spanish editor at 320px** - the footer controls and the field headers,
+  which are the two places Spanish text and the four footer labels overflow
+  first.
+
+### The accessibility audit is by hand, not a gate
+
+`tools/a11y-audit.mjs [url] [--verbose]` opens the real app in all four themes
+and measures text contrast (4.5:1, or 3:1 for large text), control-boundary
+contrast (3:1), tap targets (<44px warns, <32px fails), font size (<10.4px
+fails), unnamed controls, and focusables left inside closed `.modal-overlay`s.
+It seeds a training history and an AI drill so the empty screens have content
+to measure, and freezes transitions so a fading modal is not read at 70%
+opacity.
+
+FAIL-level findings exit non-zero; warnings do not. **It is deliberately not in
+CI** - it takes about a minute, and it is a measuring instrument, not an
+invariant a deploy should fail on. `--verbose` prints every theme and screen
+behind each rule; the compact summary groups by rule and says which themes and
+screens it bites.
 
 Open it in a normal browser to see each check. It drives the real editor, the
 real importer, the real exporter, the real settings screen and the real
