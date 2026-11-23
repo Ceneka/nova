@@ -670,20 +670,20 @@ test('every robot square produces a legal ball', () => {
 
 test('the run setup survives a reload, and hostile input is repaired', () => {
     store.delete('nova_run_setup');
-    assert.deepEqual(S.loadRunSetup(), { stars: 1, mode: 'reps', reps: 10, time: 60, pause: 0 });
+    assert.deepEqual(S.loadRunSetup(), { stars: 1, mode: 'reps', reps: 10, time: 60, pause: 0, mirror: false });
 
     S.setLevel(3);
     S.setMode('time');
     S.saveRunSetup({ reps: 25, time: 120, pause: 1.5 });
     assert.deepEqual(JSON.parse(store.get('nova_run_setup')),
-        { stars: 3, mode: 'time', reps: 25, time: 120, pause: 1.5 },
+        { stars: 3, mode: 'time', reps: 25, time: 120, pause: 1.5, mirror: false },
         'stars, mode and the three numbers all travel together');
 
     // A hand-edited entry is clamped to what the run accepts, never trusted.
     store.set('nova_run_setup', JSON.stringify({ stars: 99, mode: 'nope', reps: -4, time: 'x', pause: 9 }));
-    assert.deepEqual(S.loadRunSetup(), { stars: 3, mode: 'reps', reps: 1, time: 60, pause: 5 });
+    assert.deepEqual(S.loadRunSetup(), { stars: 3, mode: 'reps', reps: 1, time: 60, pause: 5, mirror: false });
     store.set('nova_run_setup', 'not json at all');
-    assert.deepEqual(S.loadRunSetup(), { stars: 1, mode: 'reps', reps: 10, time: 60, pause: 0 });
+    assert.deepEqual(S.loadRunSetup(), { stars: 1, mode: 'reps', reps: 10, time: 60, pause: 0, mirror: false });
 
     // The setters normalise too: the star control can only say 1, 2 or 3.
     assert.equal(S.setLevel('junk'), 1);

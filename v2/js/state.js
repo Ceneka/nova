@@ -21,7 +21,10 @@ export const DEFAULT_RUN_SETUP = Object.freeze({
     mode: 'reps',
     reps: 10,
     time: 60,
-    pause: 0
+    pause: 0,
+    // The left-handed mirror is a playback modifier, not a property of a drill,
+    // so it travels with the rest of the session setup. See js/playback.js.
+    mirror: false
 });
 
 /** `Number(null)` is 0 and `Number(true)` is 1, so only a number or a numeric string counts. */
@@ -46,7 +49,12 @@ export function normalizeRunSetup(value) {
         // `isNaN(v) ? 1.0 : v`, so these are the numbers it will really use.
         reps: clamp(Math.round(finiteOr(raw.reps, 10)), 1, 200),
         time: clamp(Math.round(finiteOr(raw.time, 60)), 1, 600),
-        pause: clamp(Math.round(finiteOr(raw.pause, 0) * 10) / 10, 0, 5)
+        pause: clamp(Math.round(finiteOr(raw.pause, 0) * 10) / 10, 0, 5),
+        // Only a real `true` turns the mirror on. `Boolean(raw.mirror)` would
+        // read the string "false" - which a hand-edited entry can hold - as on,
+        // and a drill that suddenly plays mirrored is a drilled pattern that
+        // trains the wrong side.
+        mirror: raw.mirror === true
     };
 }
 

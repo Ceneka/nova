@@ -4,8 +4,9 @@ import { sendPacket, packBall, bleState } from './bluetooth.js';
 import { log, showToast, clamp, toggleBodyScroll } from './utils.js';
 import { t, drillDisplayName } from './i18n.js';
 import { updateStatsUI, updateLastPlayedHighlight } from './ui.js';
-import { B, applyStarLevel } from './ball.js';
-import { applyRobotPosition, getRobotPosition, DEFAULT_POSITION } from './robotPosition.js';
+import { B } from './ball.js';
+import { getRobotPosition, DEFAULT_POSITION } from './robotPosition.js';
+import { playbackBall, getPlaybackContext } from './playback.js';
 import { holdScreenLock } from './screenLock.js';
 import { primeCues, countdownTick, countdownGo, finishCue } from './cue.js';
 
@@ -62,6 +63,12 @@ let runSnapshot = null;
  */
 let activeStars = 1;
 let activePosition = DEFAULT_POSITION;
+/**
+ * The stars, mirror, square and table trim, resolved together ONCE per run by
+ * `js/playback.js`. Read here and not per ball for the same reason as the
+ * stars: a ball already in flight must not change because a switch moved.
+ */
+let activePlayback = null;
 let activeConfig = { mode: 'reps', reps: 10, time: 60, pause: 0 };
 
 /**
@@ -289,6 +296,9 @@ export function startSequence(steps, {
     activeDrillKey = key;
     activeStars = clamp(Math.round(Number(stars) || 1), 1, 3);
     activePosition = getRobotPosition();
+    // The whole playback context, so the run and the editor's Test cannot
+    // disagree about stars, mirror, square or trim - see js/playback.js.
+    activePlayback = getPlaybackContext({ stars: activeStars, position: activePosition });
 
     // The snapshot REPEAT replays. Taken here, not in beginDrillExecution(),
     // so a run stopped during the countdown can still be repeated.
@@ -481,11 +491,10 @@ async function runIteration() {
     const balls = [];
     sequence.forEach((stepOptions, i) => {
         const chosenOption = stepOptions[Math.floor(Math.random() * stepOptions.length)];
-        // Difficulty first, then position: a star is the same ball played a
-        // little harder, and the square is where that ball has to land from.
-        // Both return a copy, so the stored drill is never rewritten.
-        let tempBall = applyStarLevel(chosenOption, activeStars);
-        tempBall = applyRobotPosition(tempBall, activePosition);
+        // Difficulty, mirror, square, trim - in that order, through the one
+        // funnel the editor's Test also uses. Every step returns a copy, so the
+        // stored drill is never rewritten.
+        let tempBall = playbackBall(chosenOption, activePlayback);
 
         const scatter = tempBall[10] || 0;
         if (scatter > 0) {

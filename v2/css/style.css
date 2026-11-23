@@ -871,6 +871,170 @@ button.mode-option {
     outline-offset: 2px;
 }
 
+/* --- PLAYBACK MODIFIERS: the mirror and the table trim ---
+   Both are applied at playback and never rewrite a stored drill, so they sit
+   with the physical setup rather than in the editor. Only tokens here, so all
+   four themes follow; the steppers are 44px because this panel is opened at
+   the table, with the phone in one hand. */
+.setup-field-mirror,
+.setup-field-calibration {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.setup-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 6px 10px 6px 6px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--input-bg);
+    color: var(--text-light);
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: all var(--trans-speed);
+}
+
+.setup-toggle-track {
+    position: relative;
+    flex-shrink: 0;
+    width: 34px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--border);
+    transition: background var(--trans-speed);
+}
+
+.setup-toggle-knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--text-light);
+    transition: transform var(--trans-speed), background var(--trans-speed);
+}
+
+.setup-toggle[aria-checked="true"] {
+    border-color: var(--accent-line);
+    color: var(--primary);
+}
+
+.setup-toggle[aria-checked="true"] .setup-toggle-track { background: var(--accent-fill); }
+
+.setup-toggle[aria-checked="true"] .setup-toggle-knob {
+    transform: translateX(14px);
+    background: var(--primary);
+}
+
+.setup-toggle:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+/* The trim is two steppers. auto-fit rather than a fixed pair because 44+44px
+   of button plus the number does not fit twice inside a 320px phone's panel -
+   there it becomes one column instead of overflowing. */
+.calib-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+    gap: 8px;
+}
+
+.calib-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--input-bg);
+}
+
+.calib-axis {
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    line-height: 1.3;
+    color: var(--text-light);
+}
+
+.calib-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.calib-step {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    box-sizing: border-box;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text);
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: all var(--trans-speed);
+}
+
+.calib-step:active { background: var(--accent-fill); color: var(--primary); }
+
+.calib-step:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.calib-value {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--primary);
+}
+
+/* Destructive-ish in ink, never a filled red: resetting a trim loses a number
+   somebody measured at the table. 44px like every other control here - it is
+   pressed at the table, not at a desk. */
+.calib-reset {
+    box-sizing: border-box;
+    min-height: 44px;
+    margin-left: auto;
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--danger-ink);
+    font-family: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.calib-reset[hidden] { display: none; }
+
+.calib-reset:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
 /* The one line in the editor that explains why Test may not match the form. */
 .editor-context {
     margin: -4px 0 10px;

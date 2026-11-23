@@ -61,6 +61,9 @@ test('the stored credentials and the dev API override never travel either', () =
     local.setItem('nova_account', JSON.stringify({ refresh: 'a-refresh-token' }));
     local.setItem('nova_api_base', 'http://localhost:3000');
     local.setItem('nova_sessions', '[]');
+    // The table trim corrects THIS table with THIS robot head; a backup that
+    // carried it would re-aim every drill on somebody else's table.
+    local.setItem('nova_calibration', JSON.stringify({ lateral: 2, depth: -1 }));
 
     const bundle = collectBundle();
 
@@ -68,6 +71,7 @@ test('the stored credentials and the dev API override never travel either', () =
         assert.equal(bundle[key], undefined, `${key} must not be in the bundle`);
     }
     assert.ok(!JSON.stringify(bundle).includes('a-refresh-token'));
+    assert.ok(LOCAL_ONLY_KEYS.includes('nova_calibration'));
 });
 
 test('favourites travel, the remembered robot does not', () => {

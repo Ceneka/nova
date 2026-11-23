@@ -46,6 +46,7 @@ import {
 
 import { showToast, drillKeyName } from './utils.js';
 import { getRobotPosition, setRobotPosition as persistRobotPosition } from './robotPosition.js';
+import { getCalibration, setCalibration, resetCalibration, isCalibrated, CALIBRATION_STEP } from './playback.js';
 
 // Registers the service worker and the install prompt
 import { registerServiceWorker } from './pwa.js';
@@ -106,6 +107,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // collapsed row never shows the defaults and then jumps to the real values.
     applyRunSetupToForm();
     renderRobotPosition();
+    renderPlaybackSetup();
     updateSetupSummary();
     setupEventListeners();
     // Last, and deliberately so: the precache competes for the same connection
@@ -185,6 +187,7 @@ function setupEventListeners() {
         updateDrillButtonStates();
         updateStatsUI();
         renderRobotPosition();
+        renderPlaybackSetup();
         updateSetupSummary();
     });
 
@@ -316,12 +319,20 @@ export function updateSetupSummary() {
         : t('label.repsShort', { n: setup.reps });
     const glued = (text) => String(text).replace(/ /g, '\u00a0');
 
-    el.textContent = [
+    const parts = [
         glued(t('label.positionShort', { n: getRobotPosition() })),
         glued('★'.repeat(selectedLevel)),
         glued(amount),
         glued(t('label.pauseShort', { n: setup.pause.toFixed(1) }))
-    ].join(' · ');
+    ];
+
+    // The two playback modifiers appear only while they are doing something. A
+    // marker that is always there is a marker nobody reads - and a trim the
+    // player forgot about is the whole reason the marker exists.
+    if (loadRunSetup().mirror) parts.push(glued(t('label.mirrorShort')));
+    if (isCalibrated()) parts.push(glued(t('label.calibrationShort')));
+
+    el.textContent = parts.join(' · ');
 }
 
 /**
@@ -348,6 +359,43 @@ export function renderRobotPosition() {
     if (name) name.textContent = t(`position.${position}`);
 }
 
+/**
+ * The two playback modifiers: the left-handed mirror and the table trim.
+ *
+ * Painted from the model like the grid - `loadRunSetup()` for the mirror,
+ * `getCalibration()` for the numbers - so a programmatic change and a tapped
+ * one cannot disagree, and the switch is a `role="switch"` with `aria-checked`
+ * rather than a colour.
+ */
+export function renderPlaybackSetup() {
+    const setup = loadRunSetup();
+    const mirror = document.getElementById('btn-mirror');
+    if (mirror) mirror.setAttribute('aria-checked', setup.mirror ? 'true' : 'false');
+    const mirrorState = document.getElementById('mirror-state');
+    // No data-i18n on this node: it is state, and applyI18n() would put "Off"
+    // back over an armed switch on every language change.
+    if (mirrorState) mirrorState.textContent = setup.mirror ? t('action.on') : t('action.off');
+
+    const calibration = getCalibration();
+    const depth = document.getElementById('calib-depth');
+    if (depth) depth.textContent = formatCalibration(calibration.depth, 0);
+    const lateral = document.getElementById('calib-lateral');
+    if (lateral) lateral.textContent = formatCalibration(calibration.lateral, 1);
+    // Reset only exists when there is something to reset; a permanent button
+    // that mostly does nothing is a button that teaches nothing.
+    const reset = document.getElementById('calib-reset');
+    if (reset) reset.hidden = !isCalibrated(calibration);
+}
+
+/** "+1", "−0.5", "0": the sign is the whole reading. */
+function formatCalibration(value, decimals) {
+    if (!value) return '0';
+    const magnitude = decimals > 0
+        ? String(Math.abs(Number(value.toFixed(decimals))))
+        : String(Math.abs(value));
+    return `${value > 0 ? '+' : '\u2212'}${magnitude}`;
+}
+
 window.setLevel = (lvl) => {
     const stars = setLevel(lvl);
     paintLevel(stars);
@@ -367,6 +415,36 @@ window.setRobotPosition = (value) => {
     renderRobotPosition();
     updateSetupSummary();
     return position;
+};
+
+// --- the playback modifiers ------------------------------------------------
+//
+// Both are applied at playback and never rewrite a drill, so both handlers
+// persist the setting, repaint the row and redraw the collapsed summary - the
+// one place a forgotten modifier is visible from.
+
+window.toggleMirror = () => {
+    const next = saveRunSetup({ mirror: !loadRunSetup().mirror });
+    renderPlaybackSetup();
+    updateSetupSummary();
+    return next.mirror;
+};
+
+window.stepCalibration = (axis, dir) => {
+    if (axis !== 'lateral' && axis !== 'depth') return getCalibration();
+    const calibration = getCalibration();
+    const step = axis === 'lateral' ? CALIBRATION_STEP.lateral : CALIBRATION_STEP.depth;
+    const next = setCalibration({ [axis]: calibration[axis] + (Number(dir) < 0 ? -step : step) });
+    renderPlaybackSetup();
+    updateSetupSummary();
+    return next;
+};
+
+window.resetCalibration = () => {
+    const next = resetCalibration();
+    renderPlaybackSetup();
+    updateSetupSummary();
+    return next;
 };
 
 window.resetStats = resetStats;
