@@ -290,25 +290,26 @@ function renderPresetForm() {
     const field = (o) => {
         const id = `pf-${o.field}`;
         return `
-            <div class="editor-field"${o.style ? ` style="${o.style}"` : ''} onclick="window.handlePresetFieldTap(event, '${id}')">
-                <div class="field-header">
-                    <label for="${id}">${o.label}</label>
+            <label class="editor-field" for="${id}"${o.style ? ` style="${o.style}"` : ''}>
+                <span class="field-header">
+                    <span class="field-label">${o.label}</span>
                     ${o.hint ? `<span class="range-hint"${o.hintId ? ` id="${o.hintId}"` : ''}>${o.hint}</span>` : ''}
-                </div>
-                <div class="field-line">
+                </span>
+                <span class="field-line">
                     <input type="number" inputmode="decimal" id="${id}" value="${o.value}"
+                        aria-label="${o.label}"
                         step="${o.step}" min="${o.min}" max="${o.max}"
                         onchange="window.handlePresetField('${o.field}', this.value)">
-                </div>
-                <div class="field-steps">
+                </span>
+                <span class="field-steps">
                     <button type="button" class="field-step" data-dir="-1"
                             aria-label="${t('a11y.decrease', { name: o.label })}"
                             onclick="window.handlePresetFieldStep('${o.field}', -1)">&minus;</button>
                     <button type="button" class="field-step" data-dir="1"
                             aria-label="${t('a11y.increase', { name: o.label })}"
                             onclick="window.handlePresetFieldStep('${o.field}', 1)">+</button>
-                </div>
-            </div>`;
+                </span>
+            </label>`;
     };
 
     body.innerHTML = `
@@ -463,18 +464,6 @@ export function handlePresetFieldStep(field, dir) {
 
     handlePresetField(field, next);
     input.value = working[field];
-}
-
-/**
- * The card is the tap target, not just the 32px input inside it. Anything
- * interactive keeps its own behaviour - the − / + buttons, the input, and a
- * <label for> (which focuses the input natively).
- */
-export function handlePresetFieldTap(event, id) {
-    const target = event.target;
-    if (target && target.closest && target.closest('input, button, select, textarea, label')) return;
-    const input = document.getElementById(id);
-    if (input) input.focus();
 }
 
 export function handlePresetType(type) {
@@ -640,7 +629,6 @@ window.savePresetEditor = savePresetEditor;
 window.deleteEditingPreset = deleteEditingPreset;
 window.handlePresetField = handlePresetField;
 window.handlePresetFieldStep = handlePresetFieldStep;
-window.handlePresetFieldTap = handlePresetFieldTap;
 window.handlePresetName = handlePresetName;
 window.handlePresetType = handlePresetType;
 window.handlePresetAxisAdd = handlePresetAxisAdd;
