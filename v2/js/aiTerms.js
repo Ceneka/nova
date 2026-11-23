@@ -87,14 +87,19 @@ export const NEUTRAL_INTENSITY = 5;
 // preset and then compile something else.
 //
 // The serve short/long split is the point of it. A serve and a rally push are
-// opposite ends of the table - speed 4.5 against 1.5, height 30 against 45 -
+// opposite ends of the table - speed 4.5 against 1.5, height -35 against 45 -
 // and "saque"/"push" are the same word in this app, so this table is what
 // keeps the two readings apart.
+//
+// The serve numbers are the compiled FALLBACK, not the shipped preset values:
+// the presets moved onto the validated two-bounce recipe (speed 2-3) and this
+// table was not retuned with them. A matched preset owns the speed, so the
+// difference only shows on a sentence that matched nothing.
 
 export const ROLE_DEFAULTS = {
     serve: { speed: 4.5, spin: 2.5, type: 'back', height: -35, drop: null, bpm: 60 },
     // A long serve is a different ball, not a tweak of the short one.
-    serveLong: { speed: 5.5, spin: 3, type: 'back', height: -50, drop: null, bpm: 60 },
+    serveLong: { speed: 5.5, spin: 3, type: 'back', height: -45, drop: null, bpm: 60 },
     push: { speed: 1.5, spin: 4, type: 'back', height: 45, drop: -5, bpm: 45 },
     drive: { speed: 5, spin: 3, type: 'top', height: 55, drop: -5, bpm: 72 },
     loop: { speed: 4, spin: 3.5, type: 'back', height: 60, drop: -5, bpm: 60 },

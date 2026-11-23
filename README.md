@@ -96,9 +96,15 @@ bottom of the list where you add balls. Each preset offers three ways in:
 | **Variants** | One step holding every placement × depth combination. The robot picks one at random on each repetition. |
 | **Sequence** | One step per combination, in order (Short→BH, Short→Center, Short→FH, Mid→BH, …). |
 
-So "Short under serve" with the default axes becomes a 3 × 3 = 9 ball set, and
-you can train the same serve to backhand, centre and forehand without touching
-a single number.
+Each button states its own shape (`+ Ball · 1`, `Variants · 1 step, 6 random`,
+`Sequence · 6 steps`), because "9 balls" above three buttons read as three ways
+to add nine balls.
+
+So "Fast drive" with its default axes becomes a 3 × 3 = 9 ball set, and
+"Short under serve" a 3 × 2 = 6 ball set — a serve claims only the short half
+of the depth band, so it cannot expand into a long serve. Either way you can
+train the same ball to backhand, centre and forehand without touching a single
+number.
 
 A starter library of 8 serve and rally presets ships with the app; edit, rename
 or delete any of them. Presets can be exported and imported as their own JSON

@@ -2,7 +2,8 @@ import { B, LIMITS, freqToBpm, maxSpinFor, maxScatterFor, normalizeSpin } from '
 import { t, axisLabel } from './i18n.js';
 import {
     MAX_STEPS_PER_DRILL, getPresets, getPresetById, addPreset, updatePreset, deletePreset,
-    resetPresetsToDefaults, normalizePreset, presetBallCount, standardPlacements, standardDepths,
+    resetPresetsToDefaults, normalizePreset, presetBallCount, presetDisplayName,
+    standardPlacements, standardDepths, SERVE_DEPTHS,
     serializePresetsToJSON, serializePresetsToCSV, parsePresetsAuto, mergePresets, describePreset
 } from './presets.js';
 import { showToast, clamp } from './utils.js';
@@ -29,6 +30,15 @@ let drillCtx = { open: false, steps: 0, max: MAX_STEPS_PER_DRILL };
 
 document.addEventListener('drill-editor-state', (e) => {
     drillCtx = { ...drillCtx, ...e.detail };
+    if (sheetOpen) renderPresetSheet();
+});
+
+// The sheet is a view of `nova_ball_presets` and nothing else, so a saved,
+// deleted, imported or reset preset has to redraw it. Without this the card
+// kept the old name and the old numbers after the editor behind it had saved,
+// and a deleted card stayed on screen with buttons that resolved to a missing
+// preset (a "preset not found" toast for a card the sheet was still showing).
+document.addEventListener('presets-updated', () => {
     if (sheetOpen) renderPresetSheet();
 });
 
@@ -67,9 +77,14 @@ function renderPresetSheet() {
         return;
     }
 
-    list.innerHTML = all.map(p => {
+    list.innerHTML = sheetBanner(all, free) + all.map(p => {
         const count = presetBallCount(p);
-        const needs = count;
+        // One step is one step whichever mode asks for it; only a sequence
+        // needs `count` of them. Gating all three on `count` disabled the two
+        // that would have fitted whenever the drill had fewer slots than the
+        // preset's expansion had combinations.
+        const singleFits = canAdd;
+        const sequenceFits = canAdd && free >= count;
 
         const chips = [];
         if (p.placements.length) {
@@ -81,29 +96,53 @@ function renderPresetSheet() {
                 p.depths.map(d => `<span class="preset-chip">${esc(axisLabel(d.label))} <b>${d.height}</b></span>`).join(''));
         }
 
-        const full = canAdd && free < needs;
-        const dis = canAdd ? '' : 'disabled';
-        const title = !drillCtx.open ? t('preset.titleOpenDrill')
+        const dis = singleFits ? '' : 'disabled';
+        const disSeq = sequenceFits ? '' : 'disabled';
+        // The title stays for a mouse and for a screen reader; the banner at
+        // the top of the list is what says it on a phone, where a title is
+        // invisible.
+        const baseTitle = !drillCtx.open ? t('preset.titleOpenDrill')
             : free <= 0 ? t('preset.titleDrillFull', { max: drillCtx.max })
-            : full ? t('toast.onlyLeft', { n: free }) : '';
+            : '';
+        const title = singleFits ? '' : baseTitle;
+        const seqTitle = sequenceFits ? ''
+            : canAdd ? t('toast.onlyLeft', { n: free }) : baseTitle;
 
         return `
-        <div class="preset-card">
+        <div class="preset-card" data-preset-id="${esc(p.id)}">
             <div class="preset-card-top">
                 <div style="flex:1; min-width:0;">
-                    <div class="preset-name">${esc(p.name)}</div>
-                    <div class="preset-sub">${esc(describePreset(p))} &middot; ${t('unit.countBalls', { n: count })}</div>
+                    <div class="preset-name">${esc(presetDisplayName(p))}</div>
+                    <div class="preset-sub">${esc(describePreset(p))} &middot; ${t('unit.countCombinations', { n: count })}</div>
                 </div>
                 <button class="preset-edit-btn" onclick="window.openPresetEditor('${p.id}')" title="${t('preset.editTitle')}">${ICON_EDIT}</button>
             </div>
             ${chips.length ? `<div class="preset-chips">${chips.join('')}</div>` : ''}
             <div class="preset-actions">
-                <button class="btn-preset-add" ${dis} title="${esc(title)}" onclick="window.handleInsertPreset('${p.id}','single')">${t('preset.addBall')}</button>
-                <button class="btn-preset-add" ${dis} title="${esc(title)}" onclick="window.handleInsertPreset('${p.id}','variants')">${t('preset.variants')}</button>
-                <button class="btn-preset-add solid" ${dis} title="${esc(title)}" onclick="window.handleInsertPreset('${p.id}','sequence')">${t('preset.sequence')}</button>
+                <button class="btn-preset-add" ${dis} title="${esc(title)}" onclick="window.handleInsertPreset('${p.id}','single')">${t('preset.addBallOne')}</button>
+                <button class="btn-preset-add" ${dis} title="${esc(title)}" onclick="window.handleInsertPreset('${p.id}','variants')">${t('preset.addVariants', { n: count })}</button>
+                <button class="btn-preset-add solid" ${disSeq} title="${esc(seqTitle)}" onclick="window.handleInsertPreset('${p.id}','sequence')">${t('preset.addSequence', { n: count })}</button>
             </div>
         </div>`;
     }).join('');
+}
+
+/**
+ * Why the sheet cannot insert, said in a sentence instead of only in a
+ * `title`. A disabled button with a tooltip is a dead end on a phone: the
+ * report found twenty-four dim buttons and no reason anywhere on screen.
+ */
+function sheetBanner(all, free) {
+    let text = '';
+    if (!drillCtx.open) {
+        text = t('preset.bannerOpenDrill');
+    } else if (free <= 0) {
+        text = t('preset.bannerFull', { max: drillCtx.max });
+    } else {
+        const widest = all.reduce((n, p) => Math.max(n, presetBallCount(p)), 1);
+        if (free < widest) text = t('preset.bannerRoom', { n: free });
+    }
+    return text ? `<div class="preset-banner">${esc(text)}</div>` : '';
 }
 
 // --- PRESET EDITOR ----------------------------------------------------------
@@ -145,10 +184,20 @@ export function openPresetEditor(presetId, seedBall) {
     if (delBtn) delBtn.hidden = isNew;
     renderPresetForm();
     document.getElementById('preset-modal')?.classList.add('open');
-    setTimeout(() => {
-        const nameInput = document.getElementById('pf-name');
-        if (nameInput) { nameInput.focus(); nameInput.select(); }
-    }, 100);
+    // Only a NEW preset gets the keyboard. Editing an existing one used to
+    // select its name too, so a stray keystroke renamed "Short under serve"
+    // before the user had even looked at the numbers. The delete button is
+    // hidden for a new preset, so the name is the only field worth landing on.
+    if (isNew) {
+        setTimeout(() => {
+            // The timer outlives a quick cancel: a preset saved or closed
+            // before it fires must not have its (now removed, or replaced by
+            // another preset's) name field focused under the user.
+            if (!isNew || !working) return;
+            const nameInput = document.getElementById('pf-name');
+            if (nameInput) { nameInput.focus(); nameInput.select(); }
+        }, 100);
+    }
 }
 
 function seedFromBall(ball) {
@@ -198,6 +247,16 @@ function renderPresetForm() {
     const maxSpin = maxSpinFor(p.speed);
     const scatterMax = maxScatterFor(p.drop);
 
+    // A non-empty axis overrides the base height/drop for variants and
+    // sequence; the base values only reach "+ Ball". Saying so is cheaper than
+    // a user tuning Altura and watching the inserted balls ignore it.
+    const overrides = [];
+    if (p.placements.length) overrides.push(t('preset.overrideDrop'));
+    if (p.depths.length) overrides.push(t('preset.overrideHeight'));
+    const overrideNote = overrides.length
+        ? `<div class="axis-hint preset-base-note">${overrides.map(esc).join(' ')}</div>`
+        : '';
+
     // The label input shows the STORED label, never axisLabel() of it. This
     // field writes back to the model on every keystroke, so a translated
     // display value would overwrite the user's "BH" with "Rev." the moment
@@ -220,10 +279,12 @@ function renderPresetForm() {
         <div class="spin-row">
             <span class="spin-label">${t('editor.rotation')}</span>
             <div class="spin-capsule">
-                <div class="sc-opt ${p.type === 'top' ? 'active' : ''}"
-                     onclick="window.handlePresetType('top')">${t('unit.top')}</div>
-                <div class="sc-opt ${p.type === 'back' ? 'active' : ''}"
-                     onclick="window.handlePresetType('back')">${t('unit.back')}</div>
+                <button type="button" class="sc-opt ${p.type === 'top' ? 'active' : ''}"
+                     aria-pressed="${p.type === 'top'}"
+                     onclick="window.handlePresetType('top')">${t('unit.top')}</button>
+                <button type="button" class="sc-opt ${p.type === 'back' ? 'active' : ''}"
+                     aria-pressed="${p.type === 'back'}"
+                     onclick="window.handlePresetType('back')">${t('unit.back')}</button>
             </div>
         </div>
 
@@ -262,6 +323,7 @@ function renderPresetForm() {
                     onchange="window.handlePresetField('reps', this.value)">
             </div>
         </div>
+        ${overrideNote}
 
         <div class="editor-field" style="margin-bottom:10px;">
             <div class="field-header"><label>${t('field.scatter')}</label><span class="range-hint" id="pf-scatter-max">${t('unit.max', { n: scatterMax })}</span></div>
@@ -283,6 +345,7 @@ function renderPresetForm() {
             ${axisRows(p.depths, 'depth')}
             <button class="btn-axis-add" onclick="window.handlePresetAxisAdd('depth')">${t('preset.addDepth')}</button>
             <button class="axis-standard-btn" onclick="window.handlePresetAxisStandard('depth')">${t('preset.useStandardDepths')}</button>
+            <button class="axis-standard-btn axis-serve-btn" onclick="window.handlePresetAxisServe()">${t('preset.useServeDepths')}</button>
         </div>
 
         <div class="preset-sub" style="text-align:center; margin-top:2px;" id="pf-summary"></div>
@@ -386,6 +449,23 @@ export function handlePresetAxisStandard(axis) {
     if (!working) return;
     if (axis === 'placement') working.placements = standardPlacements(working.drop);
     else working.depths = standardDepths(working.height);
+    renderPresetForm();
+}
+
+/**
+ * "Use serve short / mid / long": the only way to reach the negative band from
+ * a fresh preset.
+ *
+ * `standardDepths()` returns the serve band only when the base height is
+ * ALREADY negative (`presets.js`), and a new preset starts at +50 - so "Use
+ * Short / Mid / Long" wrote 30/50/70 and a serve could not be built from
+ * scratch on a phone, where the decimal keypad has no minus key. This action
+ * writes the serve band and the negative base together.
+ */
+export function handlePresetAxisServe() {
+    if (!working) return;
+    working.height = SERVE_DEPTHS[0].height;
+    working.depths = SERVE_DEPTHS.map(d => ({ label: d.label, height: d.height }));
     renderPresetForm();
 }
 
@@ -507,6 +587,7 @@ window.handlePresetType = handlePresetType;
 window.handlePresetAxisAdd = handlePresetAxisAdd;
 window.handlePresetAxisRemove = handlePresetAxisRemove;
 window.handlePresetAxisStandard = handlePresetAxisStandard;
+window.handlePresetAxisServe = handlePresetAxisServe;
 window.handlePresetAxisInput = handlePresetAxisInput;
 window.handlePresetFileUpload = handlePresetFileUpload;
 window.handleResetPresets = handleResetPresets;
