@@ -31,6 +31,22 @@ Repository: **[Ceneka/nova](https://github.com/Ceneka/nova)** · App:
 
   * Chrome, Cromite or any other Chromium-based browser. iPhone is not supported as it uses Webkit browser engine.
 
+**At the table:**
+
+  * Tap **Connect** once — or skip it. Pressing ▶ on a drill with no robot
+    connected brings the link up and then starts that drill, so the first ball
+    is one tap away. After the first handshake the app remembers the robot and
+    reconnects without the device picker.
+  * Open **Session setup** (the collapsed line under the status row) to tell the
+    app where the robot stands, how many difficulty stars you want, and whether
+    the drill runs on repetitions or time. Sets and their rest live here too.
+  * The run screen is built to be read from two metres away: large counts, a
+    state line that names what is happening, and big controls — **PAUSE**,
+    **START NOW** during the countdown, **REPEAT** when the drill finishes. A
+    dropped link ends the run instead of freezing it. The phone is kept awake
+    while a drill plays, and the sound and vibration cues (Settings → Training)
+    tick the countdown and mark the end.
+
 ## Install as an app
 
 The site is a **Progressive Web App**. Open the menu → **Settings** →
@@ -52,28 +68,34 @@ shows whether the offline copy is ready yet.
   * **Fully customizable drills** Add and remove drills and balls. Share, export and import settings.
   * **Data Persistence:** Settings and drills saved to browser local storage.
   * **Themes:** 4 options, all dark — one shared shell in four accent colours.
-  * **Languages:** English and Spanish, switchable in Settings. The first visit follows your browser's language; after that the app remembers your choice.
+  * **Languages:** English and Spanish, switchable in Settings. The Spanish is rioplatense — *tocá*, *elegí*, *probá*, *acá* — and uses one word per concept. The first visit follows your browser's language; after that the app remembers your choice.
   * **Settings screen:** themes, language, the preset library, training history, drill defaults and data resets live in one place, behind the menu.
-  * **Statistics:** a stored history of every session you have trained, with totals, a 14-day chart, your most-played drills, and per-session delete.
+  * **Statistics:** a stored history of every session you have trained, with totals, a 14-day chart, your most-played drills, and per-session delete. The screen also shows the session in progress, when you last trained, this week's sessions and balls, and your current streak.
+  * **Built for the table:** the drill list folds the run settings into one line, the run screen is readable from two metres, sound and vibration cues announce the countdown and the end, and the phone's screen is held awake while a drill plays.
+  * **Favourites:** star a drill in the editor, then use the ★ in the drill list to see only your favourites across every category.
   * **AI assistant:** say or type a drill in plain words and it builds one. Works with no key and no signal for the common commands; add your own model in Settings for everything else.
   * **Installable:** add it to the home screen and it opens like a normal app — no browser, and no signal needed.
 
 
 **Drill Management**
 
-  * **Edit & Create:** Modify pre-programmed drills or create custom ones (Groups A, B, C).
+  * **Edit & Create:** Modify pre-programmed or custom drills (Groups A, B, C).
   * **Sharing:** Import/export via CSV or share online specific drills using codes.
   * **Randomization:** Randomize ball sequences or configure multiple variants of a single ball.
   * **Scatter:** Randomize drop point (DP) of a single ball. Configured DP +/- scatter value.
   * **Drag-and-Drop Management:** Easily reorder drill sequences or move drills between categories using drag-and-drop.
-  * **Controls:** Set drill duration (time or repetitions), pause/stop, and countdown timers.
-  * **Tap to skip:** Starting countdown timer can be skipped by tapping on it.<br>
+  * **Controls:** Set the count or the time, the pause between balls, and sets with a rest between them. **START NOW** skips the countdown; the run screen has pause/resume, stop, and REPEAT when the drill finishes.
+  * **Difficulty stars:** one, two or three stars. On a factory drill each star selects one of its three hand-tuned stored levels; on a custom or AI drill each extra star adds 0.5 speed, 0.5 spin and 6 balls/minute at playback, so one saved drill covers all three.
+  * **Robot position:** a nine-square grid drawn the way the manufacturer's app draws it — the back edge at the top as `9 8 7`, then `6 5 4`, then `3 2 1` by the net, with **8** the standard position. The app compensates every ball for the square, so moving the robot changes how a drill lands without rewriting the drill.
+  * **Left-handed mirror and table calibration:** two playback modifiers in Session setup. The mirror swaps backhand and forehand for a left-handed player; the calibration shifts every ball shorter/longer and left/right to suit this table. Both are applied when the ball is sent and never rewrite the stored drill. The trim stays on the phone — it corrects THIS table.
+  * **One tap to play:** pressing ▶ with no robot connected connects first and then starts that drill. A remembered robot reconnects without the picker.
 
 
 **Editor Tools**
 
-  * **Drill Editor:** Long-press drill button to access. Supports deletion, "save as", and testing entire sequences.
-  * **Ball Editor:** Add/remove balls, adjust sequence, rename drills, and test single balls without saving.
+  * **Drill Editor:** Tap the body of a drill row to open it (the green disc plays it). Supports renaming a custom drill, deletion, "save as", and testing entire sequences.
+  * **Ball Editor:** Add/remove balls, adjust the sequence, and test single balls without saving. Every ball field has a **− / +** stepper, which is also the only way to reach a negative height on a phone whose keypad has no minus key.
+  * **Undo a delete:** Removing a ball offers **Deshacer / Undo** in the toast. It belongs to the drill it was deleted from, so it cannot drop the ball into a different drill.
   * **Ball Presets:** Library of named ball recipes ("Short under serve", "Fast drive", …). Add one into any drill with its placement and depth variations expanded, or save a ball you have tuned by hand as a new preset.
 
 
@@ -223,9 +245,22 @@ B;1;Drill B1;7.5;5;back;50;5;60;1
 | **Speed** | ball speed | 0 - 10 | 0.5 |
 | **Spin** | ball spin | 0 - 10 | 0.5 |
 | **Height** | Ball height | -50 (down) to 100 (up) | 1 |
-| **Drop** | Drop point | -10 (right) to 10 (left) | 0.5 |
+| **Drop** | Lateral placement | -10 (backhand) to 10 (forehand) | 0.5 |
 | **bpm** | balls/minute | 30 - 90 | 1 |
 | **Reps** | Repetitions | 1 - 200 | 1 |
+
+Drop is labelled from the receiver's point of view for a right-handed
+receiver: backhand is negative, forehand positive. A **negative height is a
+serve**, not an error — the head points down, the ball bounces on the robot's
+half, clears the net and bounces again.
+
+**Session setup** holds the rest of the numbers: reps or time (1–200 reps, or
+1–600 s), the pause between balls (0–5 s, in 0.1 s steps), sets (1–10) and the
+rest between them (5–300 s, offered only while there is more than one set). A
+star picks a harder version of the same ball — a factory drill's own hand-tuned
+level, or on a custom or AI drill +0.5 speed, +0.5 spin and 6 bpm per extra
+star. Height and drop never move: a harder star is the same shot, not a
+different one.
 
 
 ## What this fork adds
@@ -236,8 +271,12 @@ upstream app could not do or did not get right:
   * **A new look** — the app now shares the visual system of [tenisdemesa.ar](https://tenisdemesa.ar): a dark, low-chroma shell with one bright neon accent, the same DM Sans / JetBrains Mono pairing and the same micro-label treatment. The four themes are now four accent hues over one shared set of surfaces rather than three light themes and one dark one, so the app and the site it ships inside read as one thing.
   * **Ball presets** — a library of named ball recipes dropped into any drill with placement and depth variations expanded, in their own JSON/CSV format so they cannot break the shared drill CSV.
   * **Settings as a full screen** — themes, language, presets, statistics and data resets moved out of the hamburger menu, which now carries only drill actions.
-  * **Translations** — English and Spanish, with a hand-rolled i18n layer rather than a dependency, so the app still installs from a plain file download with no build step. Your drills, presets and shared CSV stay in the language you typed them in; only the interface around them is translated.
-  * **Training history** — sessions logged per robot connection, with totals, a 14-day chart, a most-played ranking, and the ability to delete a single session or all of them.
+  * **Translations** — English and Spanish, with a hand-rolled i18n layer rather than a dependency, so the app still installs from a plain file download with no build step. The Spanish is rioplatense voseo with one word per concept — *ejercicio*, *pelota*, *saque*, *revés/derecha*, *serie* for a set and *ronda* for a round — because the app is read at a table and two words for one thing is a thing to work out mid-session. Your drills, presets and shared CSV stay in the language you typed them in; only the interface around them is translated.
+  * **Training history** — sessions logged per robot connection, with totals, a 14-day chart, a most-played ranking, and the ability to delete a single session or all of them. The statistics screen also states the session in progress, when you last trained, this week's sessions and balls, and your current streak, all derived from the same log.
+  * **A run screen for the table** — big numbers and states, sets with a rest between them, START NOW, pause/resume, REPEAT when it finishes, a terminal "lost the connection" card, and the screen held awake until the run ends. Sound and vibration cues tick the countdown and mark the end, and are switched in Settings → Training.
+  * **Playback modifiers** — the robot's nine-square position grid (manufacturer numbering, 8 = standard), the difficulty stars, a left-handed mirror and a per-table calibration, applied when a ball is sent. None of them rewrites the stored drill: the same drill can be played from any square, by either hand, on any table.
+  * **Favourites** — a star in the editor and a ★ filter in the drill list, across every category, kept in their own storage key so importing a CSV cannot lose them.
+  * **One tap to a drill** — pressing ▶ while disconnected connects and then plays; the robot is remembered, so later connections skip the picker.
   * **Fixes** — connecting silently doing nothing, the 20-drill category cap, the Settings back button, preset field overflow, and three identical-looking preset entry points in the editor.
   * **An AI assistant** — a spoken or typed sentence becomes a drill, in English or Spanish. The common commands are parsed on the device with no key, no account and no network; your own model is optional and only widens what it understands. Drills it builds live in their own tab until you move one into Custom A/B/C.
   * **Installable PWA** — a web manifest, a service worker and a real icon set, so the app installs to the home screen and opens offline.
