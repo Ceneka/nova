@@ -100,6 +100,13 @@
     --input-bg: #101619;      /* wells, tracks, anything you type into */
     --text: #f1f3f3;          /* hsl(160 8% 95%) */
     --text-light: #7e918d;    /* hsl(168 8% 53%) - 5.0:1 on --surface */
+    /* Deliberately de-emphasised text that still has to be READ: the run
+       number while a drill is paused or the link is lost. 3.36:1 on --surface
+       and 3.67:1 on --input-bg - WCAG's 3:1 for large text, and not less.
+       Dimming that number with `opacity` was 2.25:1 (paused) and 1.89:1 (lost):
+       the two states where the only thing on screen is a number you have to be
+       able to read from two metres away. */
+    --text-dim: #647370;
     --border: #263036;        /* hairline; hsl(204 18% 18%) */
     /* The boundary of a control whose outline IS the affordance: an input, a
        grid square, a star, a toggle track. --border is a divider and reads as
@@ -640,7 +647,13 @@ button.theme-item:focus-visible { outline: 2px solid var(--primary); outline-off
     background: var(--input-bg);
     border: 1px solid var(--control-line);
     border-radius: 10px;
-    padding: 9px 10px;
+    /* The pill IS the label (index.html: <label class="control-pill">), so a tap
+       anywhere on it - the caption, the padding, the number - focuses the field.
+       That is what makes the whole card the target; the number's own box is
+       44px tall underneath (see input[type="number"] below). The vertical
+       padding went from 9px to 2px in the same edit: the field grew by 20px and
+       the row did not. */
+    padding: 2px 10px;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -648,6 +661,9 @@ button.theme-item:focus-visible { outline: 2px solid var(--primary); outline-off
     justify-content: center;
     min-width: 0;
 }
+/* A text cursor only where the pill actually takes a number - the session
+   summary draws the same .control-pill around a value you cannot type into. */
+label.control-pill { cursor: text; }
 
 /* The site's micro-label: ~10px, uppercase, wide tracking, muted. Everything
    labelled the same way in this file copies this.
@@ -657,6 +673,7 @@ button.theme-item:focus-visible { outline: 2px solid var(--primary); outline-off
    under 10px. Do not introduce a smaller step without a reason that survives
    that check. */
 .control-pill label,
+.control-pill .pill-label,
 .setting-label {
     font-size: 0.65rem;
     color: var(--text-light);
@@ -679,6 +696,12 @@ input[type="number"] {
     -moz-appearance: textfield;
     appearance: textfield;
 }
+
+/* A number you type into is 44px tall, not the 24px a 1.05rem input measures:
+   Count, Pause, Sets and Rest were the shortest targets in the app on the screen
+   a thumb uses one-handed at the table. Only inside a pill - the summary's pill
+   reads numbers, it does not take them. */
+.control-pill input[type="number"] { min-height: 44px; }
 input[type="number"]::-webkit-outer-spin-button,
 input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 /* No `outline: none` on focus anywhere in this file. It used to be here, and on
@@ -1580,6 +1603,22 @@ button.tab-btn { font-family: inherit; }
 }
 #toast.show { visibility: visible; opacity: 1; bottom: 50px; }
 
+/* While the run overlay is open the toast moves to the top: the overlay's
+   controls live at the bottom, and a toast at z-index 300 sat on top of the
+   CERRAR button at 320x568 (and on SEGUIR while paused). A sibling rule rather
+   than a class toggled in showToast(), because the case that bit was a toast
+   raised BEFORE the overlay opened - "this browser cannot talk to the robot" at
+   Connect, then a drill started inside the toast's 2.5s. index.html keeps
+   #toast after #run-overlay for exactly this: the combinator only looks
+   forward.
+   `bottom: auto` on both rules, because `#toast.show` above would otherwise win
+   and pull it back down. */
+#run-overlay.open ~ #toast,
+#run-overlay.open ~ #toast.show {
+    bottom: auto;
+    top: calc(14px + env(safe-area-inset-top));
+}
+
 /* An optional action on the toast - today only "Undo" after deleting a ball.
    #toast carries the layout; the button only has to look pressable at a
    table, so it keeps a 40px-tall box inside the toast's padding. */
@@ -1985,6 +2024,13 @@ button.tab-btn { font-family: inherit; }
     /* Never spills into the next card. "Efecto" + "Máx. 6" was 87px of text in
        a 66px header at 320px; the hint drops to a second line instead. */
     flex-wrap: wrap;
+    /* Takes the card's spare height, so the NUMBERS line up.
+       The cards in a grid row stretch to the tallest, and the tallest is the
+       one whose hint wrapped ("Velocidad" + "0-10" at 375px). Without this the
+       extra height stayed at the bottom and that one input sat 13px below its
+       neighbours - three numbers that are read as one row, at three heights. */
+    flex: 1 1 auto;
+    align-content: flex-start;
     margin-bottom: 1px;
     padding: 0 2px;
     gap: 0 4px;
@@ -2007,6 +2053,16 @@ button.tab-btn { font-family: inherit; }
     white-space: nowrap;
     margin-left: auto;
 }
+/* One hint is a phrase rather than a range ("pelotas por minuto"), and a
+   nowrap phrase is wider than the whole card at 320px - it painted out of the
+   header and past the card. This one wraps INSIDE the header instead, which is
+   what the header's own flex-wrap is for; the numbers stay level because
+   .field-header takes the spare height (see above). */
+.field-header .range-hint.wrap {
+    white-space: normal;
+    text-align: right;
+    line-height: 1.25;
+}
 
 /* The label is the widest thing in a 66px header on a 320px phone: "Velocidad"
    at the normal 0.06em tracking is 67px, before any hint joins it. Tightening
@@ -2015,7 +2071,12 @@ button.tab-btn { font-family: inherit; }
    net, not the plan. */
 @media (max-width: 400px) {
     .field-header { gap: 0 2px; }
-    .field-header label { letter-spacing: 0.02em; }
+    /* BOTH selectors: the ball card's caption is a `<span class="field-label">`,
+       not a `<label>`, so this rule only ever reached the preset editor's rows
+       and "Velocidad" stayed 67px wide in a 66px header on a 320px phone -
+       3px of the word painted outside its card. check-app measures it. */
+    .field-header label,
+    .field-header .field-label { letter-spacing: 0.02em; }
 }
 
 .field-line { display: flex; }
@@ -2456,6 +2517,18 @@ button.sc-opt {
     stroke-linecap: round;
 }
 
+/* The countdown ring: full on the first frame, drained over the four seconds,
+   so it moves during the countdown and hands over to the work clock (which
+   also starts full) instead of sitting empty for four seconds and then
+   snapping full. An ANIMATION and not a transition - see startSequence(): a
+   transition does not start on an element that was `display: none` in the
+   before-change style, which is exactly the state a fresh overlay is in. */
+@keyframes ring-drain {
+    from { stroke-dashoffset: 0; }
+    to { stroke-dashoffset: 565; }
+}
+.run-countdown .progress { animation: ring-drain 4s linear forwards; }
+
 .center-text {
     position: absolute;
     top: 50%;
@@ -2514,16 +2587,20 @@ button.sc-opt {
 }
 
 /* --- the states --- */
-.run-paused .countdown-circle { opacity: 0.5; }
-.run-paused .count-val { color: var(--text-light); }
+/* The RING dims, the number does not. `.countdown-circle` carries both, so
+   dimming it with opacity also dimmed the only thing on this screen you have to
+   be able to read: measured 2.25:1 paused and 1.89:1 lost. --text-dim is the
+   deliberate de-emphasis, at 3.36:1 - large text's 3:1 and not less. */
+.run-paused .countdown-circle svg { opacity: 0.5; }
+.run-paused .count-val { color: var(--text-dim); }
 .run-paused .status-label { color: var(--primary); }
 /* A rest is not a pause and the number is the point: it stays at full size and
    full contrast, because the one thing you need from two metres away is how
    long you have. The ring is the WORK clock and stays empty - see runner.js. */
 .run-rest .status-label { color: var(--primary); }
 .run-finished .status-label { color: var(--primary); }
-.run-lost .countdown-circle { opacity: 0.4; }
-.run-lost .count-val { color: var(--text-light); }
+.run-lost .countdown-circle svg { opacity: 0.4; }
+.run-lost .count-val { color: var(--text-dim); }
 .run-lost .status-label {
     /* A sentence, not a caption: no uppercase, no wide tracking. */
     color: var(--danger-ink);
@@ -2781,11 +2858,22 @@ button.sc-opt {
     transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.1s;
 }
 .btn-preset-add:hover { background: var(--hover); color: var(--text); border-color: var(--accent-line); }
-.btn-preset-add:disabled { color: var(--text-light); border-color: var(--border); background: transparent; }
 .btn-preset-add:active { transform: scale(0.97); }
 .btn-preset-add.solid { background: var(--primary); border-color: var(--primary); color: var(--primary-solid-ink); }
 .btn-preset-add.solid:hover { opacity: 0.9; color: var(--primary-solid-ink); }
-.btn-preset-add:disabled { opacity: 0.55; cursor: not-allowed; }
+/* One disabled look for all three, the filled one included.
+   `.solid` out-specified the first `:disabled` rule, so with no drill open the
+   disabled SECUENCIA button kept its mint fill at 55% and read as the live
+   default between two flat neighbours - the exact opposite of what "disabled"
+   has to look like on the banner that says the buttons do nothing. */
+.btn-preset-add:disabled,
+.btn-preset-add.solid:disabled {
+    background: transparent;
+    border-color: var(--border);
+    color: var(--text-light);
+    opacity: 0.55;
+    cursor: not-allowed;
+}
 
 .preset-empty { text-align: center; color: var(--text-light); font-size: 0.82rem; padding: 24px 10px; line-height: 1.6; }
 
@@ -3068,7 +3156,11 @@ button.sc-opt {
 .theme-card.active .theme-check { display: block; }
 
 .settings-foot {
-    margin-top: 26px;
+    /* 16px, not 26: with only Appearance open the body measures 928px of a
+       430x932 phone (0.996 screens, check-app's number), so this 10px is what
+       keeps that number under 1.0 as the list grows. The header's own 69px is
+       not counted by that measurement. */
+    margin-top: 16px;
     text-align: center;
     font-size: 0.68rem;
     color: var(--text-light);

@@ -313,6 +313,10 @@ export const es = {
         // robot, que también se elige en esta pantalla.
         drop: 'Lateral',
         bpm: 'BPM',
+        // "BPM" es la única abreviación que quedaba en el formulario y nada la
+        // explicaba. Entra como pista en el encabezado del campo; el `title` de
+        // la tarjeta y el aria-label del campo dicen lo mismo.
+        bpmHint: 'pelotas por minuto',
         reps: 'Reps',
         scatter: 'Dispersión',
         dropHint: 'I/D',
@@ -381,10 +385,19 @@ export const es = {
         depthLabel: 'Profundidad {n}',
         addsOneBall: 'Agrega 1 pelota',
         addsBalls: 'Agrega {n} pelotas: {placements} × {depths}',
-        // El {type} que llega acá es el tipo guardado en mayúsculas
-        // ("BACK"), no una etiqueta traducida: `describePreset()` en
-        // presets.js todavía no pasa por t('unit.*'). El día que lo haga, esta
-        // línea dirá TOP / CORTE como la cápsula del editor.
+        // Los dos conteos de cada eje, con plural propio: el resumen decía
+        // "3 posiciones x 1 profundidades" cada vez que un eje tenía uno solo.
+        placementCount: {
+            one: '{n} posición',
+            other: '{n} posiciones'
+        },
+        depthCount: {
+            one: '{n} profundidad',
+            other: '{n} profundidades'
+        },
+        // El {type} ya llega traducido (`t('unit.*')`, desde `describePreset()`
+        // en presets.js): dice TOP / CORTE como la cápsula del editor, no el
+        // "BACK" guardado.
         describe: 'Velocidad {speed} · Efecto {spin} · {type} · {bpm} bpm',
         newName: 'Nuevo preset',
         // Solo se muestra; el nombre guardado sigue en inglés (ver
@@ -610,6 +623,10 @@ export const es = {
         rememberDesc: 'Apagado: el historial es de esta sesión y se va al cerrar la pestaña.',
         clearKey: 'Borrar la clave de API',
         clearKeyDesc: 'Olvida la clave en este dispositivo. Todo lo demás queda.',
+        // Va debajo del campo mientras está VACÍO. Antes decía "guardada en este
+        // dispositivo" al lado de un campo en blanco, que contradice al campo y
+        // a la fila "Sin configurar".
+        keyEmpty: 'Todavía no hay ninguna clave. Pegala acá cuando la tengas; sin clave, el asistente igual lee órdenes cortas en este dispositivo.',
         keyStored: 'Guardada en este dispositivo y enviada solo a la URL de arriba.',
         keySessionOnly: 'Solo de sesión: la clave queda en memoria y se va al cerrar esta pestaña.',
         keyWarning: 'La clave se guarda en el almacenamiento local de este navegador, que puede leer cualquier script del sitio. Está bien en tu propio teléfono y no está bien en una máquina compartida: ahí usá la opción de solo sesión.',

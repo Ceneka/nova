@@ -239,25 +239,29 @@ const ICON_VARIANT = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y=
 function editorField(o) {
     const id = `inp-${o.key}-${o.stepIndex}-${o.optIndex}`;
     const hint = o.hint === undefined ? '' :
-        `<span class="range-hint"${o.hintId ? ` id="${o.hintId}"` : ''}>${o.hint}</span>`;
+        `<span class="range-hint${o.hintWrap ? ' wrap' : ''}"${o.hintId ? ` id="${o.hintId}"` : ''}>${o.hint}</span>`;
+    // The card's tooltip words also go into the field's accessible name: a
+    // `title` alone is nothing on a phone, and "BPM" is the one abbreviation in
+    // the form that says nothing to somebody who has never used one.
+    const name = o.title ? `${o.label} (${o.title})` : o.label;
     return `
-        <label class="editor-field" for="${id}">
+        <label class="editor-field" for="${id}"${o.title ? ` title="${o.title}"` : ''}>
             <span class="field-header">
                 <span class="field-label">${o.label}</span>
                 ${hint}
             </span>
             <span class="field-line">
                 <input type="number" inputmode="decimal" id="${id}" value="${o.value}"
-                       aria-label="${o.label}"
+                       aria-label="${name}"
                        step="${o.step}" min="${o.min}" max="${o.max}"
                        ${o.event}="window.handleEditorInput(${o.stepIndex}, ${o.optIndex}, ${o.param}, this.value, this)">
             </span>
             <span class="field-steps">
                 <button type="button" class="field-step" data-dir="-1"
-                        aria-label="${t('a11y.decrease', { name: o.label })}"
+                        aria-label="${t('a11y.decrease', { name })}"
                         onclick="window.handleFieldStep(${o.stepIndex}, ${o.optIndex}, ${o.param}, -1)">&minus;</button>
                 <button type="button" class="field-step" data-dir="1"
-                        aria-label="${t('a11y.increase', { name: o.label })}"
+                        aria-label="${t('a11y.increase', { name })}"
                         onclick="window.handleFieldStep(${o.stepIndex}, ${o.optIndex}, ${o.param}, 1)">+</button>
             </span>
         </label>`;
@@ -434,7 +438,8 @@ function renderEditor(focusStep = null) {
                          param: B.HEIGHT, event: 'oninput' })}
                     ${f({ key: 'drop', label: t('field.drop'), value: ballParams[B.DROP], step: 0.5, min: -10, max: 10,
                          hint: t('field.dropHint'), param: B.DROP, event: 'onchange' })}
-                    ${f({ key: 'bpm', label: t('field.bpm'), value: bpmValue, step: 1, min: 30, max: 90,
+                    ${f({ key: 'bpm', label: t('field.bpm'), hint: t('field.bpmHint'), title: t('field.bpmHint'),
+                         hintWrap: true, value: bpmValue, step: 1, min: 30, max: 90,
                          param: B.FREQ, event: 'oninput' })}
                     ${f({ key: 'reps', label: t('field.reps'), value: ballParams[B.REPS], step: 1, min: 1, max: 200,
                          param: B.REPS, event: 'oninput' })}

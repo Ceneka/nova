@@ -519,7 +519,10 @@ export function describePreset(preset) {
     return t('preset.describe', {
         speed: preset.speed,
         spin: preset.spin,
-        type: preset.type.toUpperCase(),
+        // The rotation label, not the stored value uppercased: Spanish says
+        // TOP / CORTE, and a raw "BACK" reads as "atrás" next to a capsule
+        // that says CORTE. Only `top` and `back` exist in the array.
+        type: t(`unit.${preset.type === 'back' ? 'back' : 'top'}`),
         bpm: preset.bpm
     });
 }

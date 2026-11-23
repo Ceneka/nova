@@ -254,18 +254,18 @@
                 </div>
 
                 <div class="controls-row">
-                    <div class="control-pill" id="ui-reps">
-                        <label for="input-reps" data-i18n="label.count">Count</label>
+                    <label class="control-pill" id="ui-reps" for="input-reps">
+                        <span class="pill-label" data-i18n="label.count">Count</span>
                         <input type="number" id="input-reps" value="10" min="1" max="200" step="1">
-                    </div>
-                    <div class="control-pill hidden" id="ui-time">
-                        <label for="input-time" data-i18n="label.timeSeconds">Time (s)</label>
+                    </label>
+                    <label class="control-pill hidden" id="ui-time" for="input-time">
+                        <span class="pill-label" data-i18n="label.timeSeconds">Time (s)</span>
                         <input type="number" id="input-time" value="60" min="1" max="600" step="1">
-                    </div>
-                    <div class="control-pill">
-                        <label for="input-pause" data-i18n="label.pauseSeconds">Pause (s)</label>
+                    </label>
+                    <label class="control-pill" for="input-pause">
+                        <span class="pill-label" data-i18n="label.pauseSeconds">Pause (s)</span>
                         <input type="number" id="input-pause" value="0.0" min="0" max="5" step="0.1">
-                    </div>
+                    </label>
                 </div>
 
                 <!-- Series with rest. The rest field only exists while there is
@@ -276,14 +276,14 @@
                      the robot owns the repetitions inside one packet, so the
                      app can only wait before sending the next one. -->
                 <div class="controls-row">
-                    <div class="control-pill">
-                        <label for="input-sets" data-i18n="label.sets">Sets</label>
+                    <label class="control-pill" for="input-sets">
+                        <span class="pill-label" data-i18n="label.sets">Sets</span>
                         <input type="number" id="input-sets" value="1" min="1" max="10" step="1">
-                    </div>
-                    <div class="control-pill hidden" id="ui-rest">
-                        <label for="input-rest" data-i18n="label.restSeconds">Rest (s)</label>
+                    </label>
+                    <label class="control-pill hidden" id="ui-rest" for="input-rest">
+                        <span class="pill-label" data-i18n="label.restSeconds">Rest (s)</span>
                         <input type="number" id="input-rest" value="30" min="5" max="300" step="5">
-                    </div>
+                    </label>
                 </div>
                 <span class="setup-hint hidden" id="sets-hint" data-i18n="label.setsHint">Each set plays the count above; the rest comes between sets.</span>
             </div>
@@ -445,10 +445,6 @@
     </div>
 </div>
 
-<!-- role="status" + aria-live: showToast() only rewrites the text of this node
-     in place, so without it every failure path in the app - including "the
-     robot is not connected" - was silent to a screen reader. -->
-<div id="toast" role="status" aria-live="polite" data-i18n="toast.default">Notification</div>
 <div id="editor-modal" class="modal-overlay">
     <div class="modal">
         <div class="modal-header">
@@ -712,6 +708,17 @@
         </div>
     </div>
 </div>
+
+<!-- role="status" + aria-live: showToast() only rewrites the text of this node
+     in place, so without it every failure path in the app - including "the
+     robot is not connected" - was silent to a screen reader.
+
+     It is the LAST thing in the document on purpose: the run overlay opens over
+     the whole screen and keeps PAUSA / PARAR / CERRAR at the bottom, so a toast
+     pinned to the bottom sat on top of them. `#run-overlay.open ~ #toast` in
+     style.css is what moves it - a sibling rule, so it needs the overlay to
+     come FIRST here. Moving this node up the page silently breaks that. -->
+<div id="toast" role="status" aria-live="polite" data-i18n="toast.default">Notification</div>
 
 <script type="module" src="js/main.js"></script>
 
