@@ -410,9 +410,25 @@ Rules that have bitten people before:
 - **Every entry is treated as hostile input.** `normalize()` drops records
   without a numeric `startedAt` and clamps a negative drill count.
 - **The totals, the chart and the ranking are all derived** from the stored
-  log on every render (`getTotals`, `getDailySeries`, `getDrillRanking`). Do
-  not cache or denormalise them: deleting one session has to move the totals
-  and the ranking too, and a second copy of the numbers is how that breaks.
+  log on every render (`getTotals`, `getDailySeries`, `getDrillRanking`,
+  `getWeekTotals`, `getStreak`). Do not cache or denormalise them: deleting one
+  session has to move the totals and the ranking too, and a second copy of the
+  numbers is how that breaks.
+- **A session with no drills is not stored.** `sealActive()` drops it, so
+  connecting and disconnecting without playing leaves no empty row in the
+  history and no 0/0/0:00 "session complete" summary. The same happens when a
+  stale `nova_active_session` left by a reload turns out to be empty.
+- **The open session has its own selector, `getActiveSession()`.** It is
+  deliberately not folded into `getTotals()`: the lifetime counters are what
+  Settings and the reset copy talk about, and a session that has not been
+  sealed yet must not move them. The statistics screen reads it *before* its
+  empty branch — a first-time user who is connected and training has zero
+  finished sessions, and "no training recorded yet" is the one answer that
+  screen must never give while the robot is throwing balls.
+- **`getStreak()` walks `getDailySeries()` buckets**, not fixed 86400000
+  subtractions, so a 23- or 25-hour DST day neither creates a gap nor counts a
+  day twice. Today without training does not break yesterday's run; the streak
+  is lost once a whole day has gone by.
 - `MAX_SESSIONS` (500) is ~100 KB, deliberately a fraction of the ~5 MB
   budget that has to stay free for drills and presets.
 
@@ -435,6 +451,37 @@ get to from there. Set the `data-i18n` / `data-i18n-attr` keys as well as the
 text: `applyI18n()` re-walks them on every language change, so an attribute
 left pointing at the other key puts the wrong label back on the next switch.
 Do not add a second Escape listener for the footer route — see below.
+
+**What the screen says, and where it comes from.** Above the tiles there is a
+live card during a session ("Training now · 3 drills · 120 balls", from
+`getActiveSession()`), then a facts strip: last training (`getTotals().lastAt`,
+formatted with the app language), sessions and balls this week
+(`getWeekTotals(7)`) and the current streak (`getStreak()`). All three are
+selectors over the same log, never stored counters.
+
+The 14-day chart draws the count **on** each non-empty bar: the `title` it used
+to carry is hover-only, and this screen is read on a phone at arm's length.
+Today's bar and day number are accented, and the range line under the axis
+names the month(s) and says "today"/"hoy" — a word does not fit the 16px
+column. Every date and number on the screen goes through `getLang()`:
+`toLocaleDateString(undefined, …)` follows the *browser*, so a Spanish app on
+an English phone showed "Nov 20 05:10 PM".
+
+The list shows at most `LIST_LIMIT` (50) of the 500 kept, so the footer says
+both when the list is capped. Deleting one session asks first, the same as
+"delete all": a session is a whole sitting of training, not a row.
+
+**"Most played" keys are storage, names are resolved.** `cust_*` comes from
+`userCustomDrills`, `ai_*` from `getAiDrills()`, factory keys from
+`drillDisplayName()`, and a deleted drill falls back to its key. Never rename
+or translate the stored key: it is the join key for the ranking and for
+`byDrill`.
+
+**The session-summary modal is built from the same session**, not from a
+second set of numbers: `showSessionSummary()` reads `getActiveSession()`, or
+the session sealed in the last minute, shows its counts and its top three
+drills from `byDrill`, and returns early on 0 drills / 0 balls. That is why an
+idle connect/disconnect is not celebrated.
 
 Two traps here, both of which cost a debugging round:
 
@@ -986,6 +1033,20 @@ Not a drill, not the editor, not Bluetooth, not Tier 0. A user who never signs
 in loses the backup and nothing else, and the copy on that group must never
 imply otherwise. If a change ever makes an account required to use the app, it
 has broken the property the whole thing is for.
+
+The group's copy says that out loud, in both languages: `account.signInDesc`
+starts with "Optional: the app works without an account" / "Opcional: la app
+funciona sin cuenta" and warns that it takes you to tenisdemesa.ar and brings
+you back, because tapping Sign in is otherwise a silent jump to a tournament
+site. `account.signedOutShort` is "No account" / "Sin cuenta", **not "no
+session"**: in this app a session is one robot connection, and the note would
+read as "you have not trained". The backup button says "Back up" / "Respaldar",
+not `action.save` — this screen also saves settings. `account.restoreConfirm`
+names everything the bundle replaces (drills, presets, history, language and
+theme) and says what is lost, and `restoreDone` does not report a key count:
+`applyBundle()` writes storage keys, and "13 things" was never a number a user
+could act on. The restore description carries `danger-text`, matching the
+reset rows it sits beside.
 
 ### Why a redirect and not a password box
 
@@ -1629,9 +1690,22 @@ load-bearing rather than taste:
     just opened snapped shut. The suite checks this by opening a group that is
     NOT open by default; testing one of the two defaults proves nothing,
     because the `open` attribute restores it either way.
-  - **Every closed group carries a live status note** ("8 in your library",
+  - **Every closed group carries a status note** ("8 in your library",
     "Not set up", "Ready offline"). A collapsed row you cannot read is just a
-    row, and the list still has to be scannable.
+    row, and the list still has to be scannable. Drills and Data used to render
+    an empty note - two blank rows among nine look like missing data, which is
+    why they now say "Defaults" and "Erases everything" (`settings.drillsNote`,
+    `settings.dataNote`). The Account note shows the **last backup time**, not
+    "signed in": the timestamp is what a returning user scans for, and it is
+    compact (`21/11`) because the note is capped at 45% of the row.
+  - **The Drills group is where a user looks for their drills**, so it carries
+    Import/Export CSV rows next to Save-as-default. They call the *same*
+    `exportCustomDrills()` and `#csv-input` click the hamburger does - one
+    implementation, two doors - and the menu rows stay, because they are drill
+    actions reached mid-session.
+  - **The language row has no title.** The group is already called "Idioma";
+    a row titled "Idioma" under it is the same word twice, so the row is the
+    description plus the switch.
   `.settings-section-title` is deliberately NOT reused for the summary -
   `statsUi.js` uses it too, and restyling it there would be an unasked-for
   change. Pixel claims are measured in `tools/check-app.mjs`, not the suite,

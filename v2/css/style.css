@@ -2803,6 +2803,23 @@ button.sc-opt {
     font-weight: 600;
 }
 
+/* --- last trained / this week / streak, all derived from the log --- */
+.stats-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+}
+.stats-fact {
+    font-size: 0.78rem;
+    color: var(--text);
+    line-height: 1.45;
+}
+
 /* --- four numbers across the top --- */
 .stat-tiles {
     display: grid;
@@ -2853,6 +2870,7 @@ button.sc-opt {
     flex: 1 1 0;
     min-width: 0;                 /* 14 columns must fit a narrow phone */
     height: 100%;
+    position: relative;           /* the value label is placed against the bar */
     display: flex;
     align-items: flex-end;
 }
@@ -2863,6 +2881,21 @@ button.sc-opt {
     min-height: 2px;
 }
 .chart-bar.empty { background: var(--card-bg); }
+/* The count above each bar. A `title` is hover-only, and this screen is read on
+   a phone held at arm's length. */
+.chart-value {
+    position: absolute;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--text-light);
+    pointer-events: none;
+}
+.chart-col.today .chart-value { color: var(--primary); }
 .chart-labels { display: flex; gap: 4px; padding: 4px 8px 0 8px; }
 .chart-label {
     flex: 1 1 0;
@@ -2872,6 +2905,18 @@ button.sc-opt {
     font-size: 0.65rem;
     color: var(--text-light);
     font-weight: 600;
+}
+.chart-label.today {
+    color: var(--primary);
+    font-weight: 800;
+}
+/* The month the fourteen days fall in (or the two it spans). */
+.chart-range {
+    text-align: center;
+    font-size: 0.65rem;
+    color: var(--text-light);
+    font-weight: 500;
+    margin-top: 2px;
 }
 
 /* --- most played drills --- */
@@ -3012,6 +3057,44 @@ button.sc-opt {
     font-size: 0.82rem;
     padding: 40px 14px;
     line-height: 1.6;
+}
+
+/* --- the top drills inside the session-summary modal ------------------------
+   The modal is built in index.html with inline styles; this block is appended
+   by showSessionSummary() and is the only part of it that is a list. */
+.summary-top {
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+}
+.summary-top-title {
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-light);
+    margin-bottom: 4px;
+}
+.summary-top-row {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 4px 0;
+}
+.summary-top-name {
+    flex: 1 1 0;
+    min-width: 0;                 /* a long custom name ellipsises, never spills */
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.summary-top-count {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--primary);
 }
 
 /* ==========================================================================
