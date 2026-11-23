@@ -1,7 +1,7 @@
 import { currentDrills, userCustomDrills, saveDrillsToStorage, resolveDrillLevel } from './state.js';
 import {
     B, LIMITS, calculateRPMs, reverseCalculate, makeBall, normalizeBall,
-    bpmToFreq, freqToBpm, maxSpinFor, maxScatterFor, isMultiVariant, applyStarLevel
+    bpmToFreq, freqToBpm, maxSpinFor, maxScatterFor, isMultiVariant
 } from './ball.js';
 import { MAX_STEPS_PER_DRILL, getPresetById, buildVariantStep, buildSequenceSteps, buildSingleBall, presetDisplayName } from './presets.js';
 import { sendPacket, packBall, bleState } from './bluetooth.js';
@@ -9,7 +9,8 @@ import { showToast, clamp, toggleBodyScroll, drillKeyName } from './utils.js';
 import { t, drillDisplayName } from './i18n.js';
 import { uploadDrill } from './cloud.js';
 import { updateAiDrillSteps, getAiDrill } from './aiStore.js';
-import { applyRobotPosition, getRobotPosition } from './robotPosition.js';
+import { getRobotPosition } from './robotPosition.js';
+import { playbackBall, getPlaybackContext } from './playback.js';
 
 // --- Local State ---
 let tempDrillData = null;
@@ -292,7 +293,11 @@ function renderEditor(focusStep = null) {
     } else {
         contextBits.push(t('editor.levelStored', { n: editingLevel }));
     }
-    contextBits.push(t('editor.robot', { position: t(`position.${getRobotPosition()}`) }));
+    // The same context Test fires with, so the line names the square the balls
+    // are aimed at and, when it is on, that they are mirrored.
+    const playback = getPlaybackContext({ stars: editingStars });
+    contextBits.push(t('editor.robot', { position: t(`position.${playback.position}`) }));
+    if (playback.mirror) contextBits.push(t('label.mirrorShort'));
     context.textContent = contextBits.join(' \u00b7 ');
     modalBody.appendChild(context);
 
@@ -971,12 +976,14 @@ function updateTitleDisplay(key) {
 
 /**
  * The ball as it will actually be sent: the editor's stored numbers, with the
- * star level and the robot square applied exactly as the runner does. `Test`
- * used to fire the stored array, which meant testing from position 8 proved
- * nothing about the drill you were about to play.
+ * star level, the mirror, the robot square and the table trim applied exactly
+ * as the runner does, through the same `playbackBall()`. `Test` used to fire
+ * the stored array, which meant testing from position 8 proved nothing about
+ * the drill you were about to play - and it used to apply the modifiers with
+ * its own copy of the chain, which is how Test and the run drift apart.
  */
 function ballForRobot(ball) {
-    return applyRobotPosition(applyStarLevel(ball, editingStars), getRobotPosition());
+    return playbackBall(ball, getPlaybackContext({ stars: editingStars }));
 }
 
 window.handleTestBall = async (stepIdx, optIdx) => {

@@ -111,6 +111,7 @@ const PRECACHE = [
     'js/locales/en.js',
     'js/locales/es.js',
     'js/main.js',
+    'js/playback.js',
     'js/presets.js',
     'js/presetUi.js',
     'js/pwa.js',

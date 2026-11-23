@@ -69,6 +69,7 @@ v2/                 THE APP. Nothing outside this directory is part of it.
     cue.js            the drill's ears: synthesised countdown/end cues
     screenLock.js     the wake lock, held while any owner (ai, run) wants it
     robotPosition.js  the nine-square robot grid and its ball compensation
+    playback.js       the one funnel: stars, mirror, square, table trim
     ui.js             drill lists, tabs, drag-and-drop, session summary
     bluetooth.js      Web Bluetooth + the wire packet format
     cloud.js          share-code upload/download
@@ -401,10 +402,63 @@ tuned is somebody's work and is kept, and factory drills are never touched. This
 is why the CSV export is still read from level 1 alone - nothing about the file
 changed.
 
-Stars, mode, reps, time and pause are persisted together under `nova_run_setup`
-(`normalizeRunSetup()` clamps every field; a broken entry is the defaults and
-nothing throws). Stars and mode used to be session state, so a player who set
-three stars and reloaded got an easier drill with no explanation.
+Stars, mode, reps, time, pause and the mirror are persisted together under
+`nova_run_setup` (`normalizeRunSetup()` clamps every field; a broken entry is the
+defaults and nothing throws). Stars and mode used to be session state, so a
+player who set three stars and reloaded got an easier drill with no explanation.
+
+### Playback modifiers
+
+Four things change a ball between the stored drill and the packet, and
+`js/playback.js` is the only place that does them: **stars → mirror → square →
+calibration**. The order is not taste:
+
+- **Stars first**, because they are a property of the shot ("the same ball,
+  harder"): they move speed, spin and pace, and every later step reads those.
+- **Mirror next**, because it is a property of the PLAYER. It negates `drop`
+  before the table geometry moves it, so a mirrored drill aims at the mirrored
+  point *from wherever the robot stands*, instead of mirroring a compensated
+  value that was computed for a right-hander.
+- **Then the square**, which is geometry.
+- **Calibration last**, because it is the only step that describes a mismatch
+  between this app's model and this table, and the mismatch is measured on the
+  shot that was actually requested.
+
+`playbackBall(storedBall, ctx)` and `getPlaybackContext({ stars })` are the
+whole API. The runner resolves one context per run and the editor's Test
+resolves one per test, so **Test and the run cannot disagree about which ball
+they are playing** - they used to be two copies of the same chain, and copies
+drift. Every step returns a COPY through `makeBall()`/`normalizeBall()`; the
+stored drill is never rewritten, and with the defaults (one star, no mirror,
+square 8, zero trim) the result is byte-for-byte the stored ball, legacy
+raw-RPM arrays included.
+
+The **mirror** (`nova_run_setup.mirror`, "Zurdo (espejo)") negates index 3.
+Height, speed, spin, pace and rotation are symmetric, and scatter needs no work:
+it is clamped against `maxScatterFor(drop)` and `|drop|` does not change, so the
+same scatter still fits on the other side. Mirroring twice is the identity.
+**Drill names and preset axis labels stay right-handed**, because they are
+stored data: a mirrored factory drill is still called "Push(B)", and the row's
+own hint says the names do not change.
+
+The **trim** (`nova_calibration`, `{lateral, depth}`) is a property of the
+TABLE, not of the person: local-only in `sync.js`, like the square, because
+restoring somebody else's would silently re-aim and re-scale every drill.
+`lateral` is in drop units (±3, half-unit steps); `depth` moves the height 3
+units per notch **away from the table line** for longer and toward it for
+shorter - which is why it is `height + sign(height) × 3 × depth` and not a flat
+addition: a two-bounce serve gets LOWER as it gets longer (short -35, long -45).
+The result never crosses zero, so a shortened serve stays a serve and height 0
+stays a horizontal ball; drop is clamped to ±10 and the scatter re-clamped
+through `maxScatterFor()`. **These numbers are a first pass and are meant to be
+tuned on a real table** - `DEPTH_HEIGHT_UNITS` is the one constant to change.
+
+The collapsed summary carries a `Zurdo`/`Lefty` and a `Cal` marker **only while
+they are doing something**: a marker that is always there is a marker nobody
+reads, and a forgotten trim is the whole reason the marker exists. The run
+header names the stars and the square only; the editor's context line adds
+`Zurdo` when the mirror is on, because it is the line that explains why Test
+may not match the form.
 
 ## Training history
 
@@ -1389,12 +1443,17 @@ at ~650px; it now begins at ~300px.
   non-breaking space, so the narrowest phone wraps a whole value instead of
   splitting "Pausa" from "0.0s". Native `<details>` again: keyboard support, the
   open state in the accessibility tree, and no listener to keep working.
-  The panel has the nine-square **robot position** grid, the **difficulty
+  The panel has the nine-square **robot position** grid, the **left-handed
+  mirror** and the **table trim** (two 44px steppers), the **difficulty
   stars** (a radiogroup of real buttons, with a one-line hint) and the
   **reps/time** switch (also real buttons, same radio shape). `#grp-difficulty`
   is deliberately never hidden for the custom and IA tabs: for those drills it
   is the modifier applied at playback, not a stored factory level. See "Robot
-  position" and "Difficulty stars" above.
+  position", "Difficulty stars" and "Playback modifiers" above. The mirror and
+  the trim were added under the grid rather than after the stars because they
+  are the same kind of thing as the square - where and how the robot plays,
+  not how hard - and the stars' hint check in the suite is scoped to
+  `#grp-difficulty` so a second `.setup-hint` above it cannot answer for it.
 - **The tabs are two rows: three factory drills, then four user categories.**
   Seven pills in a 3x3 grid left two holes and cost ~220px; the two-row strip
   is ~96px and every cell is used. The seven identical dot icons are gone -
@@ -1758,13 +1817,16 @@ load-bearing rather than taste:
   `user_defaults`, `nova_stats`, `nova_theme_pref`, `nova_last_played`,
   `nova_ball_presets`, `nova_sessions`, `nova_active_session`, `nova_lang`,
   `nova_ai_drills`, `nova_ai_config`, `nova_robot_square`, `nova_run_setup`,
-  `nova_training_prefs`, `nova_favourites`, `nova_last_robot`, plus the account
+  `nova_calibration`, `nova_training_prefs`, `nova_favourites`,
+  `nova_last_robot`, plus the account
   trio `nova_account`, `nova_last_sync`, `nova_api_base`.
   `nova_robot_position` is the pre-renumbering square: read once, converted to
   `nova_robot_square`, then removed — see "Robot position".
   `nova_favourites` travels in a backup (it is user content); `nova_last_robot`
   is a Bluetooth device id and stays on the phone - `LOCAL_ONLY_KEYS` in
   `sync.js` says so, and `tests/account.test.mjs` pins it.
+  `nova_calibration` is the table trim and stays on the phone too: it corrects
+  THIS table with THIS robot head — see "Playback modifiers".
   `factoryReset()` wipes all of them (it calls `localStorage.clear()`; the key
   list here is documentation, not a second implementation).
   `nova_api_base` is developer-only — there is no UI that writes it.
@@ -1965,10 +2027,10 @@ regression, a half-translated dictionary, and a settings group that renders
 empty — none of which breaks a page load, and therefore none of which
 anything else would see. Keep them.
 
-`node --test tests/*.test.mjs` (four suites - the preset engine, the
-assistant's core, the model tier against a fake endpoint, and the account
-/ backup invariants; the live counterpart is `tools/live-check.mjs`) and the
-browser checks in
+`node --test tests/*.test.mjs` (five suites - the preset engine, the playback
+funnel that turns a stored ball into a packet, the assistant's core, the model
+tier against a fake endpoint, and the account / backup invariants; the live
+counterpart is `tools/live-check.mjs`) and the browser checks in
 `tests/integration.html`. `tools/run-checks.sh` runs both in one command and
 starts the server if it is not already up.
 

@@ -88,6 +88,15 @@ export const es = {
         timeShort: 'Tiempo {n}s',
         pauseShort: 'Pausa {n}s',
         starsHint: 'Más estrellas: más velocidad y efecto.',
+        // Modificadores de reproducción: el espejo para zurdos y el ajuste de
+        // la mesa. Se aplican al mandar la bola y nunca reescriben el
+        // ejercicio; las formas cortas son las marcas del resumen plegado.
+        mirror: 'Zurdo (espejo)',
+        mirrorHint: 'Espeja revés y derecha. Los nombres de los ejercicios no cambian.',
+        mirrorShort: 'Zurdo',
+        calibration: 'Calibración',
+        calibrationHint: 'Corre todos los tiros de esta mesa. Queda solo en este teléfono.',
+        calibrationShort: 'Cal',
         // El chip de la fila del ejercicio. Antes era un punto de 6px pintado
         // encima del lápiz, que no decía nada en palabras.
         lastPlayed: 'Último'
@@ -109,6 +118,19 @@ export const es = {
         3: 'Red, izquierda',
         2: 'Red, centro',
         1: 'Red, derecha'
+    },
+
+    // --- index.html + main.js: el ajuste de la mesa. Dos números que corrigen
+    //     lo que este modelo supone contra lo que la mesa hace de verdad; una
+    //     muesca de profundidad son 3 unidades de altura lejos de la línea. ---
+    calibration: {
+        depthAxis: 'Más corto · Más largo',
+        lateralAxis: 'Izquierda · Derecha',
+        shorter: 'Más corto',
+        longer: 'Más largo',
+        left: 'Izquierda',
+        right: 'Derecha',
+        reset: 'Restablecer'
     },
 
     mode: {

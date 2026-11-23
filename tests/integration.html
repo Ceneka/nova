@@ -133,6 +133,54 @@
                 </div>
             </div>
 
+            <div class="setup-field setup-field-mirror">
+                <div class="setup-field-head">
+                    <span class="setup-field-label" data-i18n="label.mirror">Left-handed (mirror)</span>
+                    <button type="button" class="setup-toggle" id="btn-mirror" role="switch"
+                            aria-checked="false" onclick="window.toggleMirror()"
+                            data-i18n-attr="aria-label:label.mirror">
+                        <span class="setup-toggle-track" aria-hidden="true"><span class="setup-toggle-knob"></span></span>
+                        <span class="setup-toggle-state" id="mirror-state">Off</span>
+                    </button>
+                </div>
+                <span class="setup-hint" data-i18n="label.mirrorHint">Mirrors backhand and forehand. Drill names do not change.</span>
+            </div>
+
+            <div class="setup-field setup-field-calibration" id="grp-calibration">
+                <div class="setup-field-head">
+                    <span class="setup-field-label" data-i18n="label.calibration">Calibration</span>
+                    <button type="button" class="calib-reset" id="calib-reset" hidden
+                            onclick="window.resetCalibration()" data-i18n="calibration.reset">Reset</button>
+                </div>
+                <span class="setup-hint" data-i18n="label.calibrationHint">Shifts every ball on this table. It stays on this phone.</span>
+                <div class="calib-grid">
+                    <div class="calib-cell">
+                        <span class="calib-axis" data-i18n="calibration.depthAxis">Shorter · Longer</span>
+                        <div class="calib-controls">
+                            <button type="button" class="calib-step"
+                                    onclick="window.stepCalibration('depth', -1)"
+                                    data-i18n-attr="aria-label:calibration.shorter">&minus;</button>
+                            <span class="calib-value" id="calib-depth">0</span>
+                            <button type="button" class="calib-step"
+                                    onclick="window.stepCalibration('depth', 1)"
+                                    data-i18n-attr="aria-label:calibration.longer">+</button>
+                        </div>
+                    </div>
+                    <div class="calib-cell">
+                        <span class="calib-axis" data-i18n="calibration.lateralAxis">Left · Right</span>
+                        <div class="calib-controls">
+                            <button type="button" class="calib-step"
+                                    onclick="window.stepCalibration('lateral', -1)"
+                                    data-i18n-attr="aria-label:calibration.left">&minus;</button>
+                            <span class="calib-value" id="calib-lateral">0</span>
+                            <button type="button" class="calib-step"
+                                    onclick="window.stepCalibration('lateral', 1)"
+                                    data-i18n-attr="aria-label:calibration.right">+</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div class="setup-field setup-field-stars" id="grp-difficulty">
                 <div class="setup-field-head">
                     <span class="setup-field-label" data-i18n="label.ballLevel">Difficulty</span>
@@ -254,7 +302,7 @@ import { B, normalizeBall, makeBall, freqToBpm, applyStarLevel } from '../../v2/
 import { getRobotPosition, setRobotPosition, forgetRobotPosition, normalizePosition, migrateLegacyPosition, applyRobotPosition, positionRow, positionCol, STORAGE_KEY, LEGACY_STORAGE_KEY } from '../../v2/js/robotPosition.js';
 import { asciiSlug, drillKeyName } from '../../v2/js/utils.js';
 import { DEFAULT_DRILLS, CATEGORIES, MSG_DONE } from '../../v2/js/constants.js';
-import { bleState, connectDevice, setConnectTimeouts, setAdvertiseWait } from '../../v2/js/bluetooth.js';
+import { bleState, connectDevice, setConnectTimeouts, setAdvertiseWait, packBall } from '../../v2/js/bluetooth.js';
 import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary, switchTab, toggleMenu, handleDrillClick, getPendingDrill, setPendingStartTimeout, cancelPendingDrill, setFavouritesView, isFavouritesView, renderFavouritesList } from '../../v2/js/ui.js';
 import * as FAV from '../../v2/js/favourites.js';
 import { isDrillRunning, stopRun as stopRunner } from '../../v2/js/runner.js';
@@ -278,6 +326,7 @@ import * as CLI from '../../v2/js/aiClient.js';
 import * as AG from '../../v2/js/aiAgent.js';
 import * as V from '../../v2/js/aiVoice.js';
 import * as RUN from '../../v2/js/runner.js';
+import * as PB from '../../v2/js/playback.js';
 import * as LOCK from '../../v2/js/screenLock.js';
 import * as CUE from '../../v2/js/cue.js';
 import * as S from '../../v2/js/stats.js';
@@ -5203,7 +5252,8 @@ ok('every star is a 44px tap target',
    starButtons.every(b => b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44),
    starButtons.map(b => `${b.getBoundingClientRect().width}x${b.getBoundingClientRect().height}`).join(' '));
 ok('the stars have a one-line explanation',
-   /float|speed/i.test(document.querySelector('.setup-hint').textContent));
+   /float|speed/i.test(document.querySelector('#grp-difficulty .setup-hint').textContent),
+   document.querySelector('#grp-difficulty .setup-hint')?.textContent);
 
 /* the reps/time switch is the same shape */
 const modeButtons = [...document.querySelectorAll('#session-setup .mode-switch .mode-option')];
@@ -5332,6 +5382,177 @@ ok('the three number fields are labelled with for/id pairs',
 // Leave the app in English, which is what the rest of this page assumes.
 localStorage.removeItem('nova_lang');
 setLang('en');
+
+/* ---- 20h. the playback modifiers: the mirror and the table trim ---- */
+//
+// Both change how a STORED drill is played and never rewrite it, so they live
+// with the physical setup under the robot grid. `playback.js` is the single
+// funnel: the run and the editor's Test must send the same bytes, or "Test"
+// stops being a test of the drill you are about to play.
+{
+    // The harness stubs out main.js's DOMContentLoaded wiring, so the static
+    // dictionary pass has to be driven here the way it is on boot.
+    applyI18n();
+
+    const mirrorBtn = document.getElementById('btn-mirror');
+    ok('the mirror is a real switch with an on/off state',
+       mirrorBtn && mirrorBtn.tagName === 'BUTTON' && mirrorBtn.getAttribute('role') === 'switch'
+       && mirrorBtn.getAttribute('aria-checked') === 'false', mirrorBtn?.outerHTML);
+    ok('and it says in words that the names do not change',
+       /names do not change/i.test(document.querySelector('.setup-field-mirror .setup-hint').textContent),
+       document.querySelector('.setup-field-mirror .setup-hint')?.textContent);
+
+    const calibSteps = [...document.querySelectorAll('.calib-step')];
+    eq('the trim is four steppers', calibSteps.length, 4);
+    ok('every one of them is a 44px tap target',
+       calibSteps.every(b => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44),
+       calibSteps.map(b => `${b.getBoundingClientRect().width}x${b.getBoundingClientRect().height}`).join(' '));
+    ok('and each one is named for the direction it moves',
+       ['Shorter', 'Longer', 'Left', 'Right']
+           .every(name => calibSteps.some(b => b.getAttribute('aria-label') === name)),
+       calibSteps.map(b => b.getAttribute('aria-label')).join(' '));
+    ok('the mirror sits directly under the robot grid',
+       document.querySelector('.setup-field-mirror')?.previousElementSibling?.querySelector('#position-grid') !== null,
+       document.querySelector('.setup-field-mirror')?.previousElementSibling?.className);
+    eq('and the trim follows the mirror', document.querySelector('.setup-field-mirror').nextElementSibling.id,
+       'grp-calibration');
+
+    // The model, not the DOM: everything below asserts that the form paints
+    // from storage and that storage is what the run reads.
+    localStorage.removeItem('nova_run_setup');
+    localStorage.removeItem('nova_calibration');
+    PB.forgetCalibration();
+    window.setRobotPosition(8);
+    window.setLevel(1);
+    window.setMode('reps');
+    MAIN.renderPlaybackSetup();
+    eq('a fresh session is right-handed',
+       [mirrorBtn.getAttribute('aria-checked'), document.getElementById('mirror-state').textContent],
+       ['false', 'Off']);
+    eq('and uncalibrated',
+       [document.getElementById('calib-depth').textContent, document.getElementById('calib-lateral').textContent],
+       ['0', '0']);
+    ok('with no Reset to press yet', document.getElementById('calib-reset').hidden);
+
+    window.toggleMirror();
+    eq('turning the mirror on checks the switch',
+       [mirrorBtn.getAttribute('aria-checked'), document.getElementById('mirror-state').textContent],
+       ['true', 'On']);
+    eq('and remembers it with the rest of the setup',
+       JSON.parse(localStorage.getItem('nova_run_setup')).mirror, true);
+    // What a reload does: paint from the model again, with the DOM cleared.
+    mirrorBtn.setAttribute('aria-checked', 'false');
+    MAIN.renderPlaybackSetup();
+    eq('a repaint puts the stored mirror back', mirrorBtn.getAttribute('aria-checked'), 'true');
+
+    document.getElementById('input-reps').value = '10';
+    MAIN.updateSetupSummary();
+    ok('the collapsed summary marks the drill as mirrored', /(^|\u00b7 )Lefty$/.test(summaryText()), summaryText());
+
+    window.stepCalibration('depth', 1);
+    eq('one depth press moves the shot longer',
+       document.getElementById('calib-depth').textContent, '+1');
+    eq('and is stored for this phone',
+       JSON.parse(localStorage.getItem('nova_calibration')), { lateral: 0, depth: 1 });
+    ok('Reset appears once the trim is not zero', !document.getElementById('calib-reset').hidden);
+    ok('and Reset is a 44px target while it is on screen',
+       document.getElementById('calib-reset').getBoundingClientRect().height >= 44,
+       document.getElementById('calib-reset').getBoundingClientRect().height);
+
+    window.stepCalibration('lateral', -1);
+    eq('a lateral press is half a drop unit, to the left',
+       document.getElementById('calib-lateral').textContent, '\u22120.5');
+    MAIN.updateSetupSummary();
+    ok('a non-zero trim shows up in the summary', /(^|\u00b7 )Cal$/.test(summaryText()), summaryText());
+
+    window.stepCalibration('depth', 1);
+    window.stepCalibration('depth', 1);   // +3
+    window.stepCalibration('depth', 1);   // clamped for the fourth press
+    eq('the depth stepper stops at its own limit',
+       document.getElementById('calib-depth').textContent, '+3', document.getElementById('calib-depth').textContent);
+
+    document.getElementById('calib-reset').click();
+    eq('Reset zeroes both numbers and hides itself',
+       [document.getElementById('calib-depth').textContent, document.getElementById('calib-lateral').textContent,
+        document.getElementById('calib-reset').hidden],
+       ['0', '0', true]);
+    ok('and the summary drops the marker', !/(^|\u00b7 )Cal$/.test(summaryText()), summaryText());
+
+    // --- Test and the run must send the same bytes -------------------------
+    // Left-handed, one notch longer and a touch to the right, from square 5:
+    // every modifier at once, so a step applied late, early or not at all
+    // shows up in the bytes.
+    if (!PB.getPlaybackContext({}).mirror) window.toggleMirror();
+    window.stepCalibration('depth', 1);    // longer
+    window.stepCalibration('lateral', 1);  // a touch right
+    window.setRobotPosition(5);            // and not from the origin square
+
+    resetBle();
+    const playbackRobot = installFakeRobot();
+    connectDevice();
+    await sleep(40);
+    ok('the fake robot is ready for the playback check', bleState.phase === 'ready', bleState.phase);
+
+    openEditor('push(b)');
+    ok('the editor says the balls will be mirrored',
+       /Lefty/.test(document.querySelector('.editor-context').textContent),
+       document.querySelector('.editor-context')?.textContent);
+
+    const storedBall = resolveDrillLevel('push(b)').steps[0][0];
+    document.getElementById('input-reps').value = '1';
+    document.getElementById('input-pause').value = '0';
+
+    const drillsSent = () => playbackRobot.writes.filter(w => w[0] === 0x81);
+    const realRandom = Math.random;
+    // Star, variant and scatter draws all go through Math.random; a fixed draw
+    // makes the two packets comparable byte for byte.
+    Math.random = () => 0.5;
+    let testPacket = null;
+    try {
+        const before = drillsSent().length;
+        await window.handleTestBall(0, 0);
+        testPacket = drillsSent()[before];
+    } finally {
+        Math.random = realRandom;
+    }
+    ok('Test fires exactly one packet', Array.isArray(testPacket) && testPacket.length === 31,
+       testPacket?.length);
+
+    Math.random = () => 0.5;
+    RUN.startSequence([[storedBall]], { label: 'push(b)', key: 'push(b)', stars: 1 });
+    RUN.skipCountdown();
+    await sleep(60);
+    Math.random = realRandom;
+
+    const runPacket = drillsSent().pop();
+    eq('Test and the run send byte-identical packets', runPacket, testPacket);
+
+    // And that packet is the funnel's ball, not the stored array: the same
+    // modifiers applied by hand produce the same twenty-four bytes.
+    const expectedBall = PB.playbackBall(storedBall, PB.getPlaybackContext({ stars: 1 }));
+    ok('the ball sent is the funnel’s, not the stored one',
+       expectedBall.join('|') !== storedBall.join('|'),
+       `${storedBall.join('|')} -> ${expectedBall.join('|')}`);
+    eq('and the bytes are that ball',
+       runPacket && runPacket.slice(7, 31),
+       Array.from(packBall(expectedBall[0], expectedBall[1], expectedBall[2], expectedBall[3], expectedBall[4], expectedBall[5])));
+
+    RUN.stopRun();
+    closeEditor();
+
+    // Leave the app at the origin for whatever runs after this page.
+    window.resetCalibration();
+    window.setRobotPosition(8);
+    window.setLevel(1);
+    localStorage.removeItem('nova_run_setup');
+    localStorage.removeItem('nova_calibration');
+    localStorage.removeItem('nova_robot_square');
+    PB.forgetCalibration();
+    MAIN.renderPlaybackSetup();
+    MAIN.updateSetupSummary();
+    await sleep(0);
+    resetBle();
+}
 
 /* ---- report ---- */
 } catch (err) {

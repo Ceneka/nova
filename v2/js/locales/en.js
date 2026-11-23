@@ -75,6 +75,15 @@ export const en = {
         timeShort: 'Time {n}s',
         pauseShort: 'Pause {n}s',
         starsHint: 'More stars: more speed and spin.',
+        // Playback modifiers: the left-handed mirror and the table trim. Both
+        // are applied on the way to the robot and never rewrite a drill; the
+        // "short" forms are the marks in the collapsed summary.
+        mirror: 'Left-handed (mirror)',
+        mirrorHint: 'Mirrors backhand and forehand. Drill names do not change.',
+        mirrorShort: 'Lefty',
+        calibration: 'Calibration',
+        calibrationHint: 'Shifts every ball on this table. It stays on this phone.',
+        calibrationShort: 'Cal',
         // The chip in a drill row's meta line. The mark used to be a 6px dot
         // painted on top of the pencil, which said nothing in words.
         lastPlayed: 'Last'
@@ -96,6 +105,19 @@ export const en = {
         3: 'Near net, left',
         2: 'Near net, center',
         1: 'Near net, right'
+    },
+
+    // --- index.html + main.js: the table trim. Two numbers that correct what
+    //     this app's model assumes against what this table actually does; one
+    //     notch of depth is 3 height units away from the table line. ---
+    calibration: {
+        depthAxis: 'Shorter · Longer',
+        lateralAxis: 'Left · Right',
+        shorter: 'Shorter',
+        longer: 'Longer',
+        left: 'Left',
+        right: 'Right',
+        reset: 'Reset'
     },
 
     mode: {

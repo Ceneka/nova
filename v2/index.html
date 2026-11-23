@@ -168,6 +168,65 @@
                     </div>
                 </div>
 
+                <!-- Playback modifiers. Both change how a stored drill is
+                     PLAYED and never rewrite it, which is why they live with
+                     the physical setup rather than in the editor:
+                     - the mirror is a property of the PLAYER (a left-handed
+                       player mirrors the pattern; drill names stay as stored),
+                     - the trim is a property of THIS TABLE, so it is local-only
+                       (nova_calibration) and a backup never carries it to
+                       somebody else's table. -->
+                <div class="setup-field setup-field-mirror">
+                    <div class="setup-field-head">
+                        <span class="setup-field-label" data-i18n="label.mirror">Left-handed (mirror)</span>
+                        <button type="button" class="setup-toggle" id="btn-mirror" role="switch"
+                                aria-checked="false" onclick="window.toggleMirror()"
+                                data-i18n-attr="aria-label:label.mirror">
+                            <span class="setup-toggle-track" aria-hidden="true"><span class="setup-toggle-knob"></span></span>
+                            <!-- State, not chrome: renderPlaybackSetup() owns the
+                                 text, so it carries no data-i18n and a language
+                                 change cannot put "Off" over an armed switch. -->
+                            <span class="setup-toggle-state" id="mirror-state">Off</span>
+                        </button>
+                    </div>
+                    <span class="setup-hint" data-i18n="label.mirrorHint">Mirrors backhand and forehand. Drill names do not change.</span>
+                </div>
+
+                <div class="setup-field setup-field-calibration" id="grp-calibration">
+                    <div class="setup-field-head">
+                        <span class="setup-field-label" data-i18n="label.calibration">Calibration</span>
+                        <button type="button" class="calib-reset" id="calib-reset" hidden
+                                onclick="window.resetCalibration()" data-i18n="calibration.reset">Reset</button>
+                    </div>
+                    <span class="setup-hint" data-i18n="label.calibrationHint">Shifts every ball on this table. It stays on this phone.</span>
+                    <div class="calib-grid">
+                        <div class="calib-cell">
+                            <span class="calib-axis" data-i18n="calibration.depthAxis">Shorter · Longer</span>
+                            <div class="calib-controls">
+                                <button type="button" class="calib-step"
+                                        onclick="window.stepCalibration('depth', -1)"
+                                        data-i18n-attr="aria-label:calibration.shorter">&minus;</button>
+                                <span class="calib-value" id="calib-depth">0</span>
+                                <button type="button" class="calib-step"
+                                        onclick="window.stepCalibration('depth', 1)"
+                                        data-i18n-attr="aria-label:calibration.longer">+</button>
+                            </div>
+                        </div>
+                        <div class="calib-cell">
+                            <span class="calib-axis" data-i18n="calibration.lateralAxis">Left · Right</span>
+                            <div class="calib-controls">
+                                <button type="button" class="calib-step"
+                                        onclick="window.stepCalibration('lateral', -1)"
+                                        data-i18n-attr="aria-label:calibration.left">&minus;</button>
+                                <span class="calib-value" id="calib-lateral">0</span>
+                                <button type="button" class="calib-step"
+                                        onclick="window.stepCalibration('lateral', 1)"
+                                        data-i18n-attr="aria-label:calibration.right">+</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="setup-field setup-field-stars" id="grp-difficulty">
                     <div class="setup-field-head">
                         <span class="setup-field-label" data-i18n="label.ballLevel">Difficulty</span>
