@@ -295,6 +295,15 @@ h1 {
     border-radius: 8px;
     transition: color var(--trans-speed);
 }
+/* It is a <button> now (it was a div with onclick, which had no name and could
+   not be focused), so the browser's own button paint has to go. */
+button.menu-btn {
+    background: transparent;
+    border: none;
+    font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
+}
+button.menu-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .menu-btn:hover { color: var(--primary); }
 
 .menu-btn svg { width: 20px; height: 20px; }
@@ -356,6 +365,21 @@ h1 {
     transition: background var(--trans-speed), color var(--trans-speed);
 }
 
+/* A menu row is a control, so it is a <button>: focusable, Enter/Space works,
+   and the browser's own paint is the only thing to remove. 44px tall because a
+   five-row menu on a phone at a table is a list of thumb targets. */
+button.theme-item {
+    width: 100%;
+    min-height: 44px;
+    box-sizing: border-box;
+    background: transparent;
+    border: none;
+    font-family: inherit;
+    text-align: left;
+    -webkit-tap-highlight-color: transparent;
+}
+button.theme-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
 .theme-item:hover {
     background: var(--hover);
     color: var(--primary);
@@ -386,7 +410,9 @@ h1 {
     transition: border-color var(--trans-speed), background-color var(--trans-speed);
 }
 .session-card.is-connected { border-color: var(--accent-line); }
-.session-card.is-error { border-color: rgba(229, 72, 77, 0.55); }
+/* color-mix of the token, not a literal: a hex here pins one palette's danger
+   red and silently stops following the other three themes. */
+.session-card.is-error { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
 
 .session-state {
     display: flex;
@@ -403,7 +429,7 @@ h1 {
     border-radius: 50%;
     flex-shrink: 0;
     background: var(--text-light);
-    box-shadow: 0 0 0 3px rgba(126, 145, 141, 0.12);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-light) 12%, transparent);
     transition: background var(--trans-speed), box-shadow var(--trans-speed);
 }
 .is-connected .conn-dot {
@@ -874,6 +900,47 @@ button.mode-option {
     letter-spacing: 0.1em;
 }
 
+/* The label and the ★ filter share a row. The label is the section's name and
+   the star switches the list to the cross-category favourites view. */
+.section-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    /* A 44px row: the star is a thumb target, and it must not spill over the
+       tab card below it - the first version used negative margins to keep the
+       row short and the button painted on top of the tabs. */
+    min-height: 44px;
+}
+.section-label-row .section-label { margin-bottom: 0; }
+
+.fav-toggle {
+    width: 44px;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: var(--text-light);
+    font-family: inherit;
+    font-size: 1.15rem;
+    line-height: 1;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color var(--trans-speed), background var(--trans-speed),
+                border-color var(--trans-speed);
+}
+.fav-toggle:hover { color: var(--primary); background: var(--hover); }
+.fav-toggle[aria-pressed="true"] {
+    color: var(--primary);
+    background: var(--accent-fill);
+    border-color: var(--accent-line);
+}
+.fav-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
 /* --- TABS --- */
 /* Two rows: the factory drills on top, the user's sets plus the assistant's
    category below. Seven pills in a 3x3 grid left two holes and cost ~220px;
@@ -900,7 +967,9 @@ button.mode-option {
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 38px;
+    /* 44px, not 38: a tab is a thumb target on a phone held in one hand, and
+       the strip is now real buttons rather than divs. */
+    min-height: 44px;
     padding: 0 6px;
     border-radius: 8px;
     border: 1px solid transparent;
@@ -918,6 +987,7 @@ button.mode-option {
     text-overflow: ellipsis;
     -webkit-tap-highlight-color: transparent;
 }
+button.tab-btn { font-family: inherit; }
 .tab-btn:hover { background: var(--hover); color: var(--text); }
 
 .tab-btn.active {
@@ -925,6 +995,8 @@ button.mode-option {
     border-color: var(--accent-line);
     color: var(--primary);
 }
+
+.tab-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
 /* --- DRILL LIST --- */
 .drill-list {
@@ -1044,13 +1116,35 @@ button.mode-option {
     text-overflow: ellipsis;
 }
 .drill-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-family: var(--font-mono);
     font-size: 0.65rem;
     font-weight: 500;
     color: var(--text-light);
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
 }
 .btn-drill.running .drill-meta { color: var(--primary); }
+
+/* The two things a row's meta line can say beyond its ball count: it is the
+   last drill played, and it is a favourite. Words and a glyph rather than the
+   old 6px dot, which was painted on top of the pencil and said nothing at two
+   metres. */
+.drill-chip {
+    flex: 0 0 auto;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--input-bg);
+    line-height: 1.4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.drill-chip-last { color: var(--primary); }
+/* --primary, not the amber --spin-top: amber is topspin everywhere else. */
+.drill-chip-fav { color: var(--primary); }
 
 /* The pencil is the affordance that says the row's body is the editor. It is
    decorative: the button already names itself "Edit drill". */
@@ -1429,7 +1523,12 @@ button.mode-option {
 #editor-modal .header-actions {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    /* A right-hand cluster: favourite, share, random. It used to be
+       space-between, which with the random toggle hidden (a one-ball drill)
+       stranded the star on the far left while the title is on the far left of
+       the row above - two left edges that read as two different groups. */
+    justify-content: flex-end;
+    gap: 10px;
     width: 100%;
 }
 
@@ -1896,7 +1995,8 @@ button.sc-opt {
 .ball-more-item.danger svg { color: var(--danger-ink); }
 .ball-more-item:disabled { opacity: 0.4; cursor: not-allowed; background: transparent; }
 
-.btn-header-share {
+.btn-header-share,
+.btn-header-fav {
     background: transparent;
     border: none;
     color: var(--primary);
@@ -1909,9 +2009,28 @@ button.sc-opt {
     justify-content: center;
     transition: transform 0.2s, color 0.2s;
     flex-shrink: 0;
+    font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
 }
-.btn-header-share:hover { transform: scale(1.1); color: var(--text); }
+.btn-header-share:hover,
+.btn-header-fav:hover { transform: scale(1.1); color: var(--text); }
 .btn-header-share svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The favourite star. Empty (outline) is "not a favourite", filled is, and the
+   filled state is --primary - NOT --spin-top: amber means topspin in every
+   other control in the editor, and a gold star next to a blue BACK capsule
+   reads as a rotation setting. The glyph is a text node, so it needs its own
+   size; the minimum is the same 34px the share button beside it has. The
+   button is hidden entirely while the editor has no drill it can name. */
+.btn-header-fav {
+    font-size: 1.15rem;
+    line-height: 1;
+    color: var(--text-light);
+    min-width: 34px;
+    min-height: 34px;
+}
+.btn-header-fav[aria-pressed="true"] { color: var(--primary); }
+.btn-header-fav[hidden] { display: none; }
 
 /* ==========================================================================
    MODAL FOOTER
@@ -2260,18 +2379,12 @@ button.sc-opt {
 
 
 /* --- last played --- */
-.btn-drill.last-played { border-color: var(--accent-line); }
-.btn-drill.last-played::after {
-    content: '';
-    position: absolute;
-    right: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--primary);
-}
+/* The border and the tinted disc are declared once, next to the row they belong
+   to. The old `.btn-drill.last-played::after` dot used to live here too: it was
+   painted at `right: 12px`, which is exactly where the pencil sits on a 430px
+   phone, so the only marker of the drill just played rendered as a green blob
+   on the edit glyph. The word "Last" is now a chip in the row's meta line -
+   see .drill-chip-last above. */
 
 /* ==========================================================================
    BALL PRESETS
@@ -2503,11 +2616,6 @@ button.sc-opt {
 
 /* "the axis below decides the rest" - a quiet line under the base fields. */
 .preset-base-note { margin: 2px 2px 10px; }
-
-/* "Save this ball as a preset" on an option card */
-.btn-act-preset { flex: 0 0 42px; background: var(--input-bg); color: var(--text); border-color: var(--border); padding: 8px 0; }
-.btn-act-preset:hover { color: var(--primary); }
-.btn-act-preset svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ==========================================================================
    SETTINGS SCREEN
@@ -3591,7 +3699,9 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
 .ia-row { margin-bottom: 8px; }
 
 .mark-ai {
-    font-size: 0.6rem;
+    /* 0.65rem is the 10.4px floor, not a preference - this was the only text
+       below it in the whole stylesheet. */
+    font-size: 0.65rem;
     font-weight: 800;
     letter-spacing: 0.06em;
     padding: 2px 5px;
@@ -3655,6 +3765,9 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
 }
 .ia-clear:hover { border-color: var(--danger); }
 
+/* The empty state of a drill list: the IA tab from the start, and an empty
+   Custom A/B/C set now as well. A list with nothing in it has to say so - a
+   lone "+" says something is missing without saying what to do about it. */
 .ia-empty {
     padding: 18px 14px;
     border: 1px dashed var(--border);
@@ -3925,12 +4038,31 @@ input[type="number"],
    font sizes is 350px and 262px, inside a modal that has 255px of content on
    a 320px phone. `.modal` is `overflow: hidden`, so the right-hand end of both
    fields was cut off with no way to scroll to it. `width: 100%` plus
-   border-box is what every other full-width input in this app already does. */
+   border-box is what every other full-width input in this app already does.
+
+   The rest is the app's own input tokens: the share-code field used to be a
+   browser-default white box in the middle of a dark modal, because it had no
+   background rule at all. The frame is the .control-pill it sits in, so the
+   field itself stays transparent and 44px tall. */
 #dl-code,
 #save-name {
     width: 100%;
     box-sizing: border-box;
+    min-height: 44px;
+    padding: 4px 2px;
+    border: none;
+    background: transparent;
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-weight: 800;
+    text-align: center;
 }
+#dl-code {
+    font-size: 1.5rem;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+}
+#save-name { font-size: 1.15rem; }
 
 /* A sidespin step is the one thing the robot cannot do by itself, so the chip
    that says so is deliberately the loudest non-generated chip on the card. */

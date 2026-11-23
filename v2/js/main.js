@@ -40,7 +40,8 @@ import {
     toggleMenu, 
     switchTab, 
     updateStatsUI,
-    showSessionSummary 
+    showSessionSummary,
+    handleDrillClick
 } from './ui.js';
 
 import { showToast, drillKeyName } from './utils.js';
@@ -79,12 +80,14 @@ import { initI18n, applyI18n, t } from './i18n.js';
 // --- Initialization ---
 
 document.addEventListener('DOMContentLoaded', () => {
-    // `main.js` is also imported by tests/integration.html - which has no app
-    // shell - for the session-setup renderers. Booting there would register the
-    // service worker, and a successful registration never settles under
-    // --virtual-time-budget: the suite would hang instead of failing. One
-    // marker from the app's own document is the guard.
-    if (!document.getElementById('view-basic')) return;
+    // `main.js` is also imported by tests/integration.html for the
+    // session-setup renderers. Booting there would register the service worker
+    // - a real precache into whatever profile ran the suite - and call
+    // initData() over the fixtures the checks just built, so one marker from
+    // the app's own document is the guard. That marker is the manifest link,
+    // not `#view-basic`: the suite has a drill list of its own because ui.js
+    // renders into one, and a marker a test page reproduces is not a marker.
+    if (!document.querySelector('link[rel="manifest"]')) return;
     // First, and before anything renders: the drill list, the connection card
     // and every Settings row all label themselves with t(), so a language
     // decided here has to be decided before the first draw.
@@ -93,6 +96,11 @@ document.addEventListener('DOMContentLoaded', () => {
     initData();
     initStats(); // seals any session a previous page left open
     renderDrillButtons();
+    // First paint has no connection event to wait for. Without this every play
+    // disc rendered as ready while the row above it said Disconnected, and the
+    // truth only arrived as a toast after a tap. renderDrillButtons() re-applies
+    // it too, for rows built after a tab switch.
+    updateDrillButtonStates();
     updateStatsUI();
     // The remembered setup goes into the form before the first paint, so the
     // collapsed row never shows the defaults and then jumps to the real values.
@@ -393,15 +401,7 @@ window.stopRun = stopRun;
 // the real page - including tools/screenshots.mjs.
 window.startDrillSequence = startDrillSequence;
 
-window.handleDrillClick = (key, btn) => {
-    if (!bleState.isConnected) {
-        showToast(t('toast.notConnected'));
-        return;
-    }
-    document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
-    btn.classList.add('running');
-    startDrillSequence(key);
-};
+window.handleDrillClick = handleDrillClick;
 
 // --- DOWNLOAD MODAL LOGIC (New) ---
 
@@ -503,7 +503,7 @@ window.performDownload = async () => {
         window.closeDownloadModal();
         
         // Auto-switch to the target tab
-        const tabBtn = document.querySelector(`.tab-btn[onclick*="${selectedDownloadCat}"]`);
+        const tabBtn = document.querySelector(`.tab-btn[data-tab="${selectedDownloadCat}"]`);
         if (tabBtn) switchTab(selectedDownloadCat, tabBtn);
 
         showToast(t('toast.importedTo', { bank: catChar }));

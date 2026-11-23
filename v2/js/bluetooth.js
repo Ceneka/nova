@@ -30,12 +30,112 @@ let teardownExpected = false;
 let CONNECT_TIMEOUT = 12000;
 let HANDSHAKE_TIMEOUT = 10000;
 
+// How long a known device gets to prove it is advertising before the connect is
+// attempted anyway. Short on purpose: it can only shorten a reconnect, and a
+// number big enough to notice would make "Connect" feel slower than the picker.
+let ADVERTISE_WAIT = 600;
+
 /** Test seam so the watchdog can be exercised without a 10s wait. */
 export function setConnectTimeouts(connectMs, handshakeMs) {
     if (connectMs > 0) CONNECT_TIMEOUT = connectMs;
     if (handshakeMs > 0) HANDSHAKE_TIMEOUT = handshakeMs;
 }
 
+/** Test seam for the advertisement wait, in the same spirit as the timeouts. */
+export function setAdvertiseWait(ms) {
+    if (Number(ms) >= 0) ADVERTISE_WAIT = Number(ms);
+}
+
+/* --- the robot this phone already knows ------------------------------------
+   Chrome remembers the grant for a device the user picked, so
+   navigator.bluetooth.getDevices() can hand it back without a picker. That is
+   worth a whole system dialog per session; it is also the only part of this
+   app whose behaviour depends on an experimental API, so everything about it
+   that can fail, may: absent API, no stored id, a device that is off, a GATT
+   failure. All of those fall through to the picker rather than to an error. */
+
+const LAST_ROBOT_KEY = 'nova_last_robot';
+
+function rememberedRobotId() {
+    try {
+        return localStorage.getItem(LAST_ROBOT_KEY) || null;
+    } catch {
+        return null;
+    }
+}
+
+/** Called once the handshake is done, not when the device is picked: a device
+    that never authorised is not a robot to reconnect to. */
+function rememberRobot(device) {
+    try {
+        if (device && device.id) localStorage.setItem(LAST_ROBOT_KEY, device.id);
+    } catch {
+        // A device id is worth less than a working handshake.
+    }
+}
+
+/**
+ * Give the known device a moment to advertise.
+ *
+ * Resolves true as soon as one is heard, false on the timeout, on a browser
+ * without the API, or if watchAdvertisements() refuses. Not hearing an
+ * advertisement is NOT evidence the robot is off (a robot already connected is
+ * not advertising), so this only ever shortens the wait - it never refuses the
+ * attempt.
+ */
+function waitForAdvertisement(device) {
+    if (!device || typeof device.watchAdvertisements !== 'function') return Promise.resolve(false);
+
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (heard) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            try { device.removeEventListener?.('advertisementreceived', onAd); } catch { /* gone */ }
+            if (!heard && typeof device.unwatchAdvertisements === 'function') {
+                try { device.unwatchAdvertisements()?.catch?.(() => {}); } catch { /* gone */ }
+            }
+            resolve(heard);
+        };
+        const onAd = () => finish(true);
+        const timer = setTimeout(() => finish(false), ADVERTISE_WAIT);
+
+        try {
+            device.addEventListener('advertisementreceived', onAd);
+            // watchAdvertisements() resolves when WATCHING starts, not when the
+            // device is heard, which is why the event above is the signal.
+            Promise.resolve(device.watchAdvertisements()).catch(() => finish(false));
+        } catch {
+            finish(false);
+        }
+    });
+}
+
+/** The remembered device, if the browser still has the grant for it. */
+async function knownDevice() {
+    const bluetooth = typeof navigator !== 'undefined' ? navigator.bluetooth : null;
+    if (!bluetooth || typeof bluetooth.getDevices !== 'function') return null;
+
+    const id = rememberedRobotId();
+    if (!id) return null;
+
+    let devices;
+    try {
+        devices = await bluetooth.getDevices();
+    } catch {
+        return null;
+    }
+    if (!Array.isArray(devices)) return null;
+
+    const device = devices.find(d => d && d.id === id) || null;
+    if (!device) return null;
+
+    await waitForAdvertisement(device);
+    return device;
+}
+
+/** The one place the visible lifecycle changes, and it announces itself. */
 function setPhase(phase, statusText) {
     bleState.phase = phase;
     bleState.statusText = statusText;
@@ -69,7 +169,8 @@ function describeConnectError(e) {
     return t('ble.generic', { reason: msg });
 }
 
-function failConnect(message) {
+/** Put the radio and the module state back without telling the user anything. */
+function dropLink() {
     clearWatchdog();
     teardownExpected = true;
     try {
@@ -82,38 +183,28 @@ function failConnect(message) {
     bleState.device = null;
     bleState.writeChar = null;
     bleState.handshakeState = 'disconnected';
+}
+
+function failConnect(message) {
+    dropLink();
 
     log("Connect Error: " + message);
     setPhase('error', t('status.failed'));
     showToast(message);
 }
 
-export async function connectDevice() {
-    if (bleState.isConnected || bleState.isConnecting) return;
-
-    setPhase('picking', t('status.picking'));
-    log("Scanning...");
-
-    let device;
-    try {
-        device = await navigator.bluetooth.requestDevice({
-            filters: [{ services: [SERVICE_UUID] }],
-            optionalServices: [UUID_S]
-        });
-    } catch (e) {
-        clearWatchdog();
-        // Dismissing the chooser is a normal thing to do, not a failure.
-        if (e && e.name === 'NotFoundError') {
-            log("Device picker dismissed");
-            setPhase('disconnected', t('status.disconnected'));
-        } else {
-            failConnect(t('ble.pickerFailed'));
-        }
-        return;
-    }
-
+/**
+ * Bring up GATT and the handshake on one device.
+ *
+ * Returns null once the first handshake packet is away, or the error, and says
+ * nothing to the user either way: connectDevice() decides whether a failure is
+ * fatal (the user picked this device) or worth one retry through the picker (a
+ * remembered device that turned out to be off).
+ */
+async function linkDevice(device) {
     device.addEventListener('gattserverdisconnected', onDisconnect);
     bleState.device = device;
+    bleState.handshakeState = 'disconnected';
 
     setPhase('connecting', t('status.connecting'));
     startWatchdog(CONNECT_TIMEOUT, t('ble.noAnswer'));
@@ -152,9 +243,63 @@ export async function connectDevice() {
 
         await notifyChar.startNotifications();
         await sendPacket([0x07, 0, 0, 0]); // Start handshake
+        return null;
     } catch (e) {
-        failConnect(describeConnectError(e));
+        dropLink();
+        return e || new Error('connect failed');
     }
+}
+
+export async function connectDevice() {
+    if (bleState.isConnected || bleState.isConnecting) return;
+
+    setPhase('picking', t('status.picking'));
+    log("Scanning...");
+
+    const bluetooth = typeof navigator !== 'undefined' ? navigator.bluetooth : null;
+    if (!bluetooth || typeof bluetooth.requestDevice !== 'function') {
+        // Every iOS browser lands here. "Pick your robot…" would be a spinner
+        // for a picker that does not exist.
+        failConnect(t('ble.unsupported'));
+        return;
+    }
+
+    // 1. The robot we connected to last time, if this browser still remembers
+    //    the grant. No picker, no dialog - one tap.
+    const known = await knownDevice();
+    if (known) {
+        log("Reconnecting to the last robot");
+        const error = await linkDevice(known);
+        if (!error) return;
+
+        // Off, out of range, or held by another tab. Falling back to the picker
+        // is what the user would have done next anyway, and it is the only way
+        // to reach a different robot.
+        log("Reconnect failed: " + ((error && error.message) || error));
+        setPhase('picking', t('status.picking'));
+    }
+
+    // 2. The picker.
+    let device;
+    try {
+        device = await bluetooth.requestDevice({
+            filters: [{ services: [SERVICE_UUID] }],
+            optionalServices: [UUID_S]
+        });
+    } catch (e) {
+        clearWatchdog();
+        // Dismissing the chooser is a normal thing to do, not a failure.
+        if (e && e.name === 'NotFoundError') {
+            log("Device picker dismissed");
+            setPhase('disconnected', t('status.disconnected'));
+        } else {
+            failConnect(t('ble.pickerFailed'));
+        }
+        return;
+    }
+
+    const error = await linkDevice(device);
+    if (error) failConnect(describeConnectError(error));
 }
 
 export function disconnectDevice() {
@@ -243,6 +388,10 @@ function onNotify(e) {
         sendPacket([0x80,1,0,0]);
         clearWatchdog();
         bleState.handshakeState = "ready";
+        // The handshake is the moment the device becomes "the robot": a device
+        // that answered the picker but never authorised is not something to
+        // reconnect to without asking.
+        rememberRobot(bleState.device);
         startSession(); // <--- ADDED: Capture stats snapshot on connect
         beginStatsSession(); // Open the stored training session (js/stats.js)
         log("Ready");

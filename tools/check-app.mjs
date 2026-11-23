@@ -315,8 +315,11 @@ for (const width of [320, 360, 375, 414, 430, 460, 500, 768]) {
             const h = document.querySelector('header h1').getBoundingClientRect();
             const g = document.querySelector('.ai-open-wrap').getBoundingClientRect();
             return JSON.stringify({
-                titleCentre: Math.round((h.left + h.right) / 2),
-                viewCentre: Math.round(innerWidth / 2),
+                // Unrounded: rounding both sides separately is what turned a
+                // 0.008px difference into a "the header is not centred" failure
+                // at 375px, on every commit for as long as it was there.
+                titleCentre: (h.left + h.right) / 2,
+                viewCentre: innerWidth / 2,
                 gap: Math.round(g.left - h.right),
                 overlap: h.right > g.left,
                 groupInside: g.right <= innerWidth + 0.5,
@@ -334,7 +337,8 @@ await new Promise(r => setTimeout(r, 800));
 
 console.log('--- the header, across phone widths');
 for (const h of headerWidths) {
-    console.log(`  ${String(h.width).padStart(3)}px  gap=${String(h.gap).padStart(3)}  centred=${h.titleCentre === h.viewCentre}  overlap=${h.overlap}  scrollW=${h.scrollW}`);
+    const centred = Math.abs(h.titleCentre - h.viewCentre) <= 1;
+    console.log(`  ${String(h.width).padStart(3)}px  gap=${String(h.gap).padStart(3)}  centred=${centred}  overlap=${h.overlap}  scrollW=${h.scrollW}`);
 }
 
 ws.close();
@@ -391,7 +395,12 @@ const must = [
     [settingsState.smallestRow >= 44, 'every settings row is a usable tap target'],
     [overflows.length === 0, `no screen has a box past the edge (${overflows[0] || 'all clean'})`],
     ...headerWidths.map(h => [
-        !h.overlap && h.groupInside && h.scrollW <= h.win + 1 && h.titleCentre === h.viewCentre,
+        // 1px of tolerance on the centring: sub-pixel layout means the two
+        // centres differ in the last decimal place at some widths, and a
+        // strict equality on rounded halves failed at 375px while the title was
+        // visually perfect (0.008px off).
+        !h.overlap && h.groupInside && h.scrollW <= h.win + 1
+            && Math.abs(h.titleCentre - h.viewCentre) <= 1,
         `the header is clean at ${h.width}px (gap ${h.gap}px)`
     ])
 ];

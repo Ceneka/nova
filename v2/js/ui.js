@@ -9,14 +9,20 @@ import {
     getSessionSummary,
     resolveDrillLevel
 } from './state.js';
-import { bleState } from './bluetooth.js';
+import { bleState, connectDevice } from './bluetooth.js';
 import { getSessions, getActiveSession } from './stats.js';
 import { drillNameFor } from './statsUi.js';
 import { makeBall } from './ball.js';
 import { showToast, formatDuration, drillKeyName } from './utils.js'; 
 import { openEditor } from './editor.js';
 import { t, drillDisplayName } from './i18n.js';
-import { getAiDrills, deleteAiDrill, clearAiDrills, moveToCustom } from './aiStore.js';
+import { getAiDrills, getAiDrill, deleteAiDrill, clearAiDrills, moveToCustom } from './aiStore.js';
+import { getFavourites, isFavourite } from './favourites.js';
+// The drill list is where a run starts, so this is where "connect, then start"
+// lives. There is already a cycle between bluetooth.js and runner.js (bluetooth
+// calls handleDone, runner calls sendPacket), and neither module touches the
+// other's exports while it is being evaluated - the same holds here.
+import { startDrillSequence } from './runner.js';
 
 // --- NEW: Handle Create New Drill ---
 window.handleCreateNewDrill = (category) => {
@@ -114,7 +120,7 @@ window.handleTabDrop = (e, targetCat) => {
     renderDrillButtons(); 
     showToast(t('toast.movedTo', { bank: targetChar }));
     
-    const targetBtn = document.querySelector(`.tab-btn[onclick*="${targetCat}"]`);
+    const targetBtn = document.querySelector(`.tab-btn[data-tab="${targetCat}"]`);
     if(targetBtn) switchTab(targetCat, targetBtn);
 };
 
@@ -143,6 +149,16 @@ export function renderDrillButtons() {
             createButton(container, item.key, item.name, true, cat);
         });
 
+        // An empty set used to be a lone "+" in the middle of nothing, which
+        // says "something is missing" without saying what to do about it. The
+        // IA tab has had a sentence from the start; this is the same one.
+        if (!userCustomDrills[cat].length) {
+            const empty = document.createElement('div');
+            empty.className = 'ia-empty';
+            empty.textContent = t('custom.emptySet');
+            container.appendChild(empty);
+        }
+
         const addWrapper = document.createElement('div');
         addWrapper.style.cssText = "width:100%; display:flex; justify-content:center; margin:15px 0 10px 0;";
 
@@ -153,6 +169,10 @@ export function renderDrillButtons() {
         // day this was written.
         addBtn.className = 'btn-swap btn-drill-add';
         addBtn.title = t('a11y.createNewDrill');
+        // The title is a tooltip, not a name: icon-only buttons everywhere else
+        // in this app carry an aria-label, and this one is the only way into a
+        // custom set.
+        addBtn.setAttribute('aria-label', t('a11y.createNewDrill'));
         
         addBtn.innerHTML = `
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
@@ -168,8 +188,14 @@ export function renderDrillButtons() {
     });
 
     renderIaList();
+    if (favouritesView) renderFavouritesList();
 
     updateLastPlayedHighlight();
+    // Rows are rebuilt from the model, so they are born without the offline
+    // state: on the first paint every play disc looked ready while the status
+    // row above said Disconnected, and the truth arrived as a toast after a
+    // tap. Re-applied here so a tab switch inherits it too.
+    updateDrillButtonStates();
 }
 
 /**
@@ -360,13 +386,46 @@ export function clearIaCategory() {
     return true;
 }
 
+/**
+ * The last-played mark, in words rather than a 6px dot.
+ *
+ * The dot it replaces was painted by a `::after` on `right: 12px` - which is
+ * where the pencil sits on a 430px phone, so the only marker of "the drill you
+ * just played" rendered as a green blob on top of the edit glyph. A chip in the
+ * meta line survives two metres and colour blindness, which the dot did not.
+ */
 export function updateLastPlayedHighlight() {
-    document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('last-played'));
-    
-    if (lastPlayedDrill) {
-        const btn = document.querySelector(`.btn-drill[data-key="${lastPlayedDrill}"]`);
-        if (btn) btn.classList.add('last-played');
-    }
+    document.querySelectorAll('.btn-drill').forEach(b => {
+        b.classList.remove('last-played');
+        b.querySelector('.drill-chip-last')?.remove();
+    });
+
+    if (!lastPlayedDrill) return;
+    // Matched by walking the rows, never by interpolating the key into a
+    // selector: a custom drill key is storage and can hold a quote or a
+    // bracket - see AGENTS.md, "Drill names are free text".
+    const btn = [...document.querySelectorAll('.btn-drill')]
+        .find(b => b.dataset.key === lastPlayedDrill);
+    if (!btn) return;
+
+    btn.classList.add('last-played');
+    const meta = btn.querySelector('.drill-meta');
+    if (meta) meta.prepend(chip('drill-chip-last', t('label.lastPlayed')));
+}
+
+/** One small label in a row's meta line. DOM text only, never a template. */
+function chip(className, text) {
+    const el = document.createElement('span');
+    el.className = `drill-chip ${className}`;
+    el.textContent = text;
+    return el;
+}
+
+function favouriteChip() {
+    const el = chip('drill-chip-fav', '★');
+    el.setAttribute('role', 'img');
+    el.setAttribute('aria-label', t('favourites.title'));
+    return el;
 }
 
 /* Stroke icons, explicitly painted. The icon-paint check in the integration
@@ -379,10 +438,55 @@ const ICON_GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true">'
 
 /** The line under a drill's name: how much is in it, and a hint that it edits. */
 function drillMeta(key) {
-    // The same resolution the runner uses: a custom drill has only level 1, so
-    // it stays readable when the star control is on 2 or 3.
-    const steps = resolveDrillLevel(key).steps?.length || 0;
+    // An AI drill lives in `nova_ai_drills`, not in currentDrills, until it is
+    // moved into a custom set - so its step count comes from that store.
+    const ai = currentDrills[key] ? null : getAiDrill(key);
+    const steps = ai
+        ? (Array.isArray(ai.steps) ? ai.steps.length : 0)
+        // The same resolution the runner uses: a custom drill has only level 1,
+        // so it stays readable when the star control is on 2 or 3.
+        : (resolveDrillLevel(key).steps?.length || 0);
     return steps ? t('unit.countBalls', { n: steps }) : t('drill.noBalls');
+}
+
+/** What a drill is called, whichever of the three stores owns it. */
+function drillLabel(key) {
+    for (const cat of ['custom-a', 'custom-b', 'custom-c']) {
+        const hit = (userCustomDrills[cat] || []).find(d => d.key === key);
+        if (hit) return hit.name;
+    }
+    const ai = getAiDrill(key);
+    if (ai) return ai.name;
+    return drillDisplayName(key);
+}
+
+/** True when a favourite key still points at a drill this app can draw. */
+function drillExists(key) {
+    return !!currentDrills[key] || !!getAiDrill(key);
+}
+
+/** The row for a key, if it is on screen. Never builds a selector from it. */
+function rowForKey(key) {
+    return [...document.querySelectorAll('.btn-drill')].find(b => b.dataset.key === key) || null;
+}
+
+/**
+ * Open one drill in the editor, from anywhere in the list.
+ *
+ * The editor is driven entirely by `currentDrills`, and an AI drill lives in
+ * `nova_ai_drills`. Opening it therefore borrows a scratch copy under its own
+ * key - exactly what the assistant's panel does - and `closeEditor()` deletes
+ * it again, so nothing is left in `custom_drills` that no list points at.
+ */
+function openDrill(key) {
+    if (currentDrills[key]) {
+        openEditor(key);
+        return;
+    }
+    const ai = getAiDrill(key);
+    if (!ai) return;
+    currentDrills[key] = { 1: ai.steps, 2: [], 3: [], random: false };
+    openEditor(key);
 }
 
 /**
@@ -410,7 +514,7 @@ function createButton(container, key, label, allowSort, category) {
     play.onclick = (e) => {
         e.stopPropagation();
         if (row.classList.contains('dragging')) return;
-        window.handleDrillClick(key, row);
+        handleDrillClick(key, row);
     };
 
     const main = document.createElement('button');
@@ -429,7 +533,9 @@ function createButton(container, key, label, allowSort, category) {
 
     const meta = document.createElement('span');
     meta.className = 'drill-meta';
-    meta.textContent = drillMeta(key);
+    meta.appendChild(chip('drill-chip-count', drillMeta(key)));
+    // The only other clue a row is a favourite is the star that put it here.
+    if (isFavourite(key)) meta.appendChild(favouriteChip());
     text.appendChild(meta);
     main.appendChild(text);
 
@@ -447,7 +553,7 @@ function createButton(container, key, label, allowSort, category) {
     edit.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 20h4L18 10l-4-4L4 16v4z"></path><path d="M13.5 6.5l4 4"></path></svg>';
     main.appendChild(edit);
 
-    main.onclick = () => openEditor(key);
+    main.onclick = () => openDrill(key);
 
     row.appendChild(play);
     row.appendChild(main);
@@ -525,6 +631,128 @@ function handleReorder(container, category) {
     }
 }
 
+/* ==========================================================================
+   Play, and the one tap that connects first
+   ==========================================================================
+   Tapping ▶ with no robot used to be a dead end: a toast saying "device not
+   connected", then Connect, then the system picker, then ▶ again - three taps
+   and a dialog for the first ball of every session. The play disc is a user
+   gesture, which is exactly what connectDevice() needs, so the tap is spent
+   bringing the link up and the drill it named starts the moment the handshake
+   finishes.
+
+   The pending drill is deliberately forgettable: replaced by another play tap,
+   dropped on a failed or cancelled connection, dropped on a disconnect, and
+   dropped after two minutes. A drill that starts by itself ten minutes after
+   the tap is a robot that fires a ball at somebody who left the table. */
+
+let pendingDrill = null;      // { key } waiting on the connection
+let pendingTimer = null;
+let PENDING_MS = 120000;
+
+/** Test seam, in the spirit of setConnectTimeouts(): the wait is two minutes. */
+export function setPendingStartTimeout(ms) {
+    if (Number(ms) > 0) PENDING_MS = Number(ms);
+}
+
+/** The drill waiting for a connection, or null. Used by the suite. */
+export function getPendingDrill() {
+    return pendingDrill ? pendingDrill.key : null;
+}
+
+export function cancelPendingDrill(reason = '') {
+    const had = pendingDrill;
+    pendingDrill = null;
+    if (pendingTimer) clearTimeout(pendingTimer);
+    pendingTimer = null;
+    if (had) {
+        // The row went into its "this one is starting" state on the tap, so it
+        // has to come back out of it if the connection never got there.
+        document.querySelectorAll('.btn-drill.running').forEach(b => b.classList.remove('running'));
+    }
+    if (had && reason === 'timeout') showToast(t('toast.pendingExpired'));
+    return !!had;
+}
+
+/**
+ * Start one drill, whether it lives in `currentDrills` or in the AI store.
+ * Returns true when a run actually began.
+ */
+function startDrill(key) {
+    const row = rowForKey(key);
+    document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
+    row?.classList.add('running');
+
+    let started = false;
+    try {
+        if (currentDrills[key]) started = startDrillSequence(key);
+        else if (typeof window.playAiDrill === 'function') started = !!window.playAiDrill(key);
+    } catch (e) {
+        console.error('Could not start drill', e);
+    }
+
+    if (!started) row?.classList.remove('running');
+    updateLastPlayedHighlight();
+    return started;
+}
+
+/**
+ * The play disc. Connected: play. Not connected: connect, then play.
+ *
+ * Kept out of main.js because this is the drill list's one control, and because
+ * a pure `window.*` handler cannot be exercised by the suite without booting the
+ * whole app.
+ */
+export function handleDrillClick(key, btn) {
+    if (!key) return false;
+
+    if (bleState.isConnected) {
+        // A tap on a second row while one is waiting cancels the wait: the
+        // tap means "this one", and the robot is already on its way up.
+        cancelPendingDrill();
+        return startDrill(key);
+    }
+
+    // Web Bluetooth is the only transport the robot speaks, and it is absent on
+    // every iOS browser. Say so, rather than putting a modal spinner on a
+    // connect that can never happen.
+    const bluetooth = typeof navigator !== 'undefined' ? navigator.bluetooth : null;
+    if (!bluetooth || typeof bluetooth.requestDevice !== 'function') {
+        showToast(t('ble.unsupported'));
+        return false;
+    }
+
+    // A second tap replaces the pending drill instead of queueing it.
+    pendingDrill = { key };
+    if (pendingTimer) clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(() => cancelPendingDrill('timeout'), PENDING_MS);
+    showToast(t('toast.connectAndPlay'));
+
+    // connectDevice() is idempotent while an attempt is in flight, so a tap
+    // that arrives during the picker only re-points the wait.
+    connectDevice();
+    if (btn && btn.classList) btn.classList.add('running');
+    return true;
+}
+
+// The connection is the queue. Nothing here runs unless a play tap is waiting.
+document.addEventListener('connection-changed', () => {
+    if (!pendingDrill) return;
+
+    if (bleState.phase === 'error' || (bleState.phase === 'disconnected' && !bleState.isConnecting)) {
+        // The toast that explains why is already on screen (or the user closed
+        // the picker, which needs no explanation at all).
+        cancelPendingDrill();
+        return;
+    }
+
+    if (bleState.isConnected) {
+        const key = pendingDrill.key;
+        cancelPendingDrill();
+        startDrill(key);
+    }
+});
+
 export function updateDrillButtonStates() {
     // The rows stay readable when there is no robot - only the play control is
     // muted. Dimming the whole row also dimmed the name, which is the one thing
@@ -549,25 +777,38 @@ export function updateDrillButtonStates() {
         btnConnect.disabled = bleState.isConnecting;
 
         if (bleState.isConnected) {
-            btnConnect.textContent = t('action.disconnect');
+            setText(btnConnect, t('action.disconnect'));
             btnConnect.classList.add('connected');
-            statusText.textContent = t('status.connected');
+            setText(statusText, t('status.connected'));
         } else if (bleState.isConnecting) {
             // Previously the button did not change at all during the whole
             // attempt, so a connection that hung looked like no-op.
-            btnConnect.textContent = t('status.connecting');
+            setText(btnConnect, t('status.connecting'));
             btnConnect.classList.remove('connected');
-            statusText.textContent = bleState.statusText || t('status.connecting');
+            setText(statusText, bleState.statusText || t('status.connecting'));
         } else if (bleState.phase === 'error') {
-            btnConnect.textContent = t('action.retry');
+            setText(btnConnect, t('action.retry'));
             btnConnect.classList.remove('connected');
-            statusText.textContent = bleState.statusText || t('status.failed');
+            setText(statusText, bleState.statusText || t('status.failed'));
         } else {
-            btnConnect.textContent = t('action.connect');
+            setText(btnConnect, t('action.connect'));
             btnConnect.classList.remove('connected');
-            statusText.textContent = t('status.disconnected');
+            setText(statusText, t('status.disconnected'));
         }
     }
+}
+
+/**
+ * Write text only when it differs.
+ *
+ * `#status-text` is a live region now, and the drill list re-renders on every
+ * star, tab switch and language change. Assigning the same string still
+ * replaces the text node, which is a live region re-announcing "Disconnected"
+ * at somebody who did not ask.
+ */
+function setText(el, value) {
+    const next = String(value);
+    if (el.textContent !== next) el.textContent = next;
 }
 
 export function updateStatsUI() {
@@ -578,6 +819,28 @@ export function updateStatsUI() {
 export function toggleMenu() {
     const m = document.getElementById('theme-menu');
     if(m) m.classList.toggle('open');
+    syncMenuButton();
+}
+
+/**
+ * `aria-expanded` on the hamburger.
+ *
+ * The class is the model, and it is moved from four places: this module, the
+ * outside-click handler in main.js, and both CSV paths in state.js. A mutation
+ * observer keeps the attribute honest instead of four call sites having to
+ * remember that the menu exists.
+ */
+function syncMenuButton() {
+    const menu = document.getElementById('theme-menu');
+    const btn = document.querySelector('.menu-btn');
+    if (menu && btn) {
+        btn.setAttribute('aria-expanded', menu.classList.contains('open') ? 'true' : 'false');
+    }
+}
+
+if (typeof document !== 'undefined') {
+    const menu = document.getElementById('theme-menu');
+    if (menu) new MutationObserver(syncMenuButton).observe(menu, { attributes: true, attributeFilter: ['class'] });
 }
 
 export function setTheme(themeName, { closeMenu = true } = {}) {
@@ -587,17 +850,23 @@ export function setTheme(themeName, { closeMenu = true } = {}) {
     if (closeMenu) toggleMenu();
 }
 
+const TAB_VIEWS = ['basic', 'combined', 'complex', 'custom-a', 'custom-b', 'custom-c', 'ia'];
+let currentTab = 'basic';
+let favouritesView = false;
+
+/**
+ * Show one category and select its tab.
+ *
+ * The second argument is whatever index.html passed as `this` - it is kept so
+ * the inline handlers and the drag-and-drop call sites do not have to change;
+ * the tab is found by its `data-tab` instead, because the selection is now also
+ * driven by the arrow keys and by the favourites filter turning off.
+ */
 export function switchTab(catName, btn) {
-    const tabs = ['basic','combined','complex','custom-a','custom-b','custom-c','ia'];
-    tabs.forEach(c => {
-        const el = document.getElementById('view-'+c);
-        if(el) el.classList.add('hidden');
-    });
-    const target = document.getElementById('view-' + catName);
-    if(target) target.classList.remove('hidden');
-    
-    document.querySelectorAll('.tab-btn').forEach(t => t.classList.remove('active'));
-    if(btn) btn.classList.add('active');
+    currentTab = catName;
+    favouritesView = false;
+    showTab(catName);
+    syncFavouritesUi();
 
     // The star control now applies to every category: factory drills pick one
     // of their three hand-tuned levels, while custom and AI drills use the
@@ -605,6 +874,146 @@ export function switchTab(catName, btn) {
     // resolveDrillLevel in state.js). Hiding it for the custom tabs is what
     // left those drills with no difficulty control at all.
 }
+
+function showTab(catName) {
+    TAB_VIEWS.forEach(c => {
+        const el = document.getElementById('view-' + c);
+        if (el) el.classList.add('hidden');
+    });
+    document.getElementById('view-favourites')?.classList.add('hidden');
+
+    const target = document.getElementById('view-' + catName);
+    if (target) target.classList.remove('hidden');
+
+    const tabs = [...document.querySelectorAll('.tab-btn')];
+    for (const tab of tabs) {
+        const on = tab.dataset.tab === catName;
+        tab.classList.toggle('active', on);
+        // A selected tab that does not say so is a tab strip only a sighted
+        // user can read. Roving tabindex for the same reason: one stop, and the
+        // arrow keys move within the strip (handled below).
+        tab.setAttribute('aria-selected', on ? 'true' : 'false');
+        tab.tabIndex = on ? 0 : -1;
+    }
+}
+
+/* Arrow keys inside the tab strip, which is what role="tab" promises. */
+document.addEventListener('keydown', (e) => {
+    const tab = e.target;
+    if (!tab || !tab.classList || !tab.classList.contains('tab-btn')) return;
+    if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+
+    const tabs = [...document.querySelectorAll('.tab-btn')];
+    const at = tabs.indexOf(tab);
+    if (at === -1) return;
+
+    let next = at;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = at + 1;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = at - 1;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+
+    e.preventDefault();
+    const target = tabs[(next + tabs.length) % tabs.length];
+    if (!target) return;
+    target.focus();
+    switchTab(target.dataset.tab, target);
+});
+
+/* --- favourites: a cross-category view, not an eighth tab ------------------
+   The 3+4 tab strip is a deliberate layout (see AGENTS.md); an eighth cell
+   would leave a hole and cost a row. So the filter lives in the "Drill
+   Selection" label row instead, and the label itself says what you are looking
+   at.
+
+   That label is the one node whose text depends on state, so it is handled
+   carefully: `data-i18n` stays on it while the list is unfiltered (applyI18n()
+   then owns it, including the first paint in Spanish), and it is taken off
+   while the filtered view is showing - otherwise the next language switch
+   would put "Drill Selection" back over a list of favourites. */
+
+export function isFavouritesView() {
+    return favouritesView;
+}
+
+export function setFavouritesView(on) {
+    favouritesView = !!on;
+    if (favouritesView) renderFavouritesList();
+    else showTab(currentTab);
+    syncFavouritesUi();
+    return favouritesView;
+}
+
+export function toggleFavouritesView() {
+    return setFavouritesView(!favouritesView);
+}
+
+function syncFavouritesUi() {
+    const label = document.getElementById('label-drill-selection');
+    if (label) {
+        if (favouritesView) {
+            label.removeAttribute('data-i18n');
+            label.textContent = t('favourites.title');
+        } else {
+            label.setAttribute('data-i18n', 'label.drillSelection');
+            label.textContent = t('label.drillSelection');
+        }
+    }
+
+    const btn = document.getElementById('btn-favourites');
+    if (btn) {
+        btn.setAttribute('aria-pressed', favouritesView ? 'true' : 'false');
+        btn.textContent = favouritesView ? '★' : '☆';
+        btn.title = t('favourites.title');
+        btn.setAttribute('aria-label', t('favourites.title'));
+    }
+}
+
+/**
+ * Every starred drill, in the order they were starred, wherever it lives.
+ *
+ * A favourite key that no longer resolves - the drill was deleted, or a backup
+ * brought the list in without the drills - is skipped silently rather than
+ * removed: the drill can come back, and a list that deletes its own entries on
+ * read is a list that cannot survive a restore.
+ */
+export function renderFavouritesList() {
+    const container = document.getElementById('view-favourites');
+    if (!container) return;
+
+    container.innerHTML = '';
+    TAB_VIEWS.forEach(c => {
+        const el = document.getElementById('view-' + c);
+        if (el) el.classList.add('hidden');
+    });
+    container.classList.remove('hidden');
+
+    // No tab is the current one while the list is filtered, and saying otherwise
+    // would leave a tab claiming a list that is not on screen.
+    for (const tab of document.querySelectorAll('.tab-btn')) {
+        tab.classList.remove('active');
+        tab.setAttribute('aria-selected', 'false');
+        tab.tabIndex = -1;
+    }
+
+    const keys = getFavourites().filter(drillExists);
+    if (!keys.length) {
+        const empty = document.createElement('div');
+        empty.className = 'ia-empty';
+        empty.textContent = t('favourites.empty');
+        container.appendChild(empty);
+        return;
+    }
+
+    for (const key of keys) createButton(container, key, drillLabel(key), false, null);
+}
+
+document.addEventListener('favourites-updated', () => {
+    renderDrillButtons();
+    syncFavouritesUi();
+});
+
+document.addEventListener('locale-changed', syncFavouritesUi);
 
 // --- NEW: About Modal Handlers ---
 window.openAboutModal = () => {
@@ -701,6 +1110,7 @@ export function showSessionSummary() {
 window.moveAiDrill = moveAiDrillTo;
 window.deleteAiDrillRow = deleteAiDrillRow;
 window.clearIaCategory = clearIaCategory;
+window.toggleFavouritesView = toggleFavouritesView;
 
 // **Saving a drill from the assistant has to be visible without a reload.**
 // `saveAiDraft()` in aiUi.js dispatches this event, and nothing listened: the

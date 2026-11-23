@@ -23,7 +23,17 @@
     <div class="modal-header">
         <div class="header-top"><div class="title-container"><span id="editor-drill-name"></span><span id="editor-drill-edit-icon"></span></div>
             <button type="button" class="modal-close" aria-label="Close">×</button></div>
-        <div class="header-actions"><input type="checkbox" id="chk-drill-random"></div>
+        <div class="header-actions">
+            <input type="checkbox" id="chk-drill-random">
+            <!-- One star, toggling the open drill's membership of the Favorites
+                 view. js/favourites.js paints it from the editor's own
+                 'drill-editor-state' announcement, so the editor does not have
+                 to know this exists. -->
+            <button type="button" class="btn-header-fav" id="btn-editor-favourite" hidden
+                    aria-pressed="false" aria-label="Add to favourites"><span id="editor-fav-glyph">☆</span></button>
+        </div>
+        <!-- Both Test controls are disabled without a robot, so the reason is
+             written where it cannot be missed. editor.js drives it. -->
         <p id="editor-conn-note" class="editor-conn-note" hidden></p>
     </div>
     <div id="editor-body" class="modal-body"></div>
@@ -44,9 +54,12 @@
      It used to be a sibling of the header inside .container, and because
      .container does not scroll, the menu opened off the top of the screen. -->
 <header id="harness-header">
+    <button type="button" class="menu-btn" aria-expanded="false" aria-controls="theme-menu" aria-label="Main menu">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+    </button>
     <div id="theme-menu" class="theme-menu">
-        <div class="theme-item" onclick="window.openSettings()">Settings</div>
-        <div class="theme-item" onclick="window.openAboutModal()">About</div>
+        <button type="button" class="theme-item" onclick="window.openSettings()">Settings</button>
+        <button type="button" class="theme-item" onclick="window.openAboutModal()">About</button>
     </div>
 </header>
 <div id="settings-view" class="settings-view" hidden><div class="settings-shell">
@@ -164,8 +177,35 @@
     </details>
 </section>
 <div class="container" id="harness-main"><div class="settings-card"><div id="status-text">Disconnected</div><button id="btn-connect" class="btn-connect">Connect</button></div><div class="footer-row"><button class="stats-link" id="harness-stats-link" onclick="window.openStatsFromDrills()"><span id="stats-display"></span></button></div></div>
+
+<!-- The drill list, the tab strip and the star filter, stubbed the way ui.js
+     expects them. main.js is deliberately NOT booted here (it registers the
+     service worker, and under --virtual-time-budget a successful registration
+     never settles), so everything the list needs to be driven has to exist as
+     markup. -->
+<div class="section-label-row">
+    <div class="section-label" id="label-drill-selection">Drill Selection</div>
+    <button type="button" class="fav-toggle" id="btn-favourites" onclick="window.toggleFavouritesView()"
+            aria-pressed="false" aria-controls="view-favourites" aria-label="Favorites">☆</button>
+</div>
+<div class="tabs-container" role="tablist" aria-label="Drill Selection">
+    <div class="tab-row">
+        <button type="button" class="tab-btn active" id="tab-basic" role="tab" data-tab="basic" aria-selected="true" aria-controls="view-basic" onclick="switchTab('basic', this)">Basic</button>
+        <button type="button" class="tab-btn" id="tab-combined" role="tab" data-tab="combined" aria-selected="false" aria-controls="view-combined" onclick="switchTab('combined', this)">Combined</button>
+        <button type="button" class="tab-btn" id="tab-custom-a" role="tab" data-tab="custom-a" aria-selected="false" aria-controls="view-custom-a" onclick="switchTab('custom-a', this)">Custom A</button>
+    </div>
+</div>
+<div id="view-basic" class="drill-list" role="tabpanel"></div>
+<div id="view-combined" class="drill-list hidden" role="tabpanel"></div>
+<div id="view-complex" class="drill-list hidden" role="tabpanel"></div>
+<div id="view-custom-a" class="drill-list hidden" role="tabpanel"></div>
+<div id="view-custom-b" class="drill-list hidden" role="tabpanel"></div>
+<div id="view-custom-c" class="drill-list hidden" role="tabpanel"></div>
+<div id="view-favourites" class="drill-list hidden"></div>
+
 <!-- Mirrors index.html's run overlay. runner.js caches these ids when it is
-     imported, so they must exist before the module script runs. -->
+     imported, so they must exist before the module script runs - and the
+     "connect, then start" path is only observable through it. -->
 <div id="run-overlay" class="modal-overlay">
     <div class="modal run-modal">
         <div id="run-ui" class="run-ui">
@@ -207,15 +247,21 @@
 <pre id="out"></pre>
 
 <script type="module">
-import { initData, currentDrills, userCustomDrills, importCustomDrills, exportCustomDrills, resolveDrillLevel, startSession } from '../../v2/js/state.js';
+import { initData, currentDrills, userCustomDrills, importCustomDrills, exportCustomDrills, resolveDrillLevel, startSession, lastPlayedDrill, setLastPlayed } from '../../v2/js/state.js';
 import { openEditor, closeEditor, saveDrillChanges, insertPresetIntoDrill, stepsForTest } from '../../v2/js/editor.js';
 import * as P from '../../v2/js/presets.js';
 import { B, normalizeBall, makeBall, freqToBpm, applyStarLevel } from '../../v2/js/ball.js';
 import { getRobotPosition, setRobotPosition, forgetRobotPosition, normalizePosition, migrateLegacyPosition, applyRobotPosition, positionRow, positionCol, STORAGE_KEY, LEGACY_STORAGE_KEY } from '../../v2/js/robotPosition.js';
 import { asciiSlug, drillKeyName } from '../../v2/js/utils.js';
 import { DEFAULT_DRILLS, CATEGORIES, MSG_DONE } from '../../v2/js/constants.js';
-import { bleState, connectDevice, setConnectTimeouts } from '../../v2/js/bluetooth.js';
-import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary } from '../../v2/js/ui.js';
+import { bleState, connectDevice, setConnectTimeouts, setAdvertiseWait } from '../../v2/js/bluetooth.js';
+import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary, switchTab, toggleMenu, handleDrillClick, getPendingDrill, setPendingStartTimeout, cancelPendingDrill, setFavouritesView, isFavouritesView, renderFavouritesList } from '../../v2/js/ui.js';
+import * as FAV from '../../v2/js/favourites.js';
+import { isDrillRunning, stopRun as stopRunner } from '../../v2/js/runner.js';
+// The harness is not index.html, so the window.* bindings main.js would make
+// for the inline onclick handlers have to be made here.
+window.switchTab = switchTab;
+window.toggleMenu = toggleMenu;
 // Imported for its side effects only. Loading the PWA module on a page that is
 // not index.html - no service worker registration is made, but the theme-colour
 // observer and the install listeners all attach - is part of what is checked.
@@ -239,10 +285,11 @@ import { t, setLang, getLang, initI18n, detectLang, applyI18n, drillDisplayName,
 import { en } from '../../v2/js/locales/en.js';
 import { es } from '../../v2/js/locales/es.js';
 // The app's entry point, imported for the session-setup renderers alone. Its
-// own DOMContentLoaded handler refuses to boot on a page with no drill list
-// (`#view-basic`), deliberately: booting here would register the service worker
-// and a successful registration never settles under --virtual-time-budget, so
-// the suite would hang instead of failing.
+// own DOMContentLoaded handler keys on the manifest link, which only the app
+// document carries, so it refuses to boot here - booting would register the
+// service worker and call initData() over the fixtures these checks build.
+// Loading the module is still required: renderRobotPosition(),
+// updateSetupSummary() and the setup-input helpers are exported nowhere else.
 import * as MAIN from '../../v2/js/main.js';
 
 // index.html binds these from main.js, which this page stubs out. The run
@@ -363,9 +410,20 @@ eq('shared drill CSV export unchanged by the refactor', appCsv, expected);
     probe.appendChild(fake);
     document.body.appendChild(probe);
     let resolves = false;
-    try { resolves = document.querySelector(`.btn-drill[data-key="${saved?.key}"]`) === fake; } catch (e) { resolves = false; }
+    let matched = [];
+    try {
+        // Every match, not the first one: the drill list now renders this very
+        // drill in #view-custom-a (the stubs are part of this page), so
+        // document.querySelector() returns that row rather than the probe
+        // appended at the end of <body>. What the check is about is that the
+        // key can be interpolated into the selector at all, and that it matches
+        // the element carrying it.
+        matched = [...document.querySelectorAll(`.btn-drill[data-key="${saved?.key}"]`)];
+        resolves = matched.includes(fake);
+    } catch (e) { resolves = false; }
     probe.remove();
-    ok('the key resolves through the [data-key] selector the highlight uses', resolves, saved?.key);
+    ok('the key resolves through the [data-key] selector the highlight uses', resolves,
+       `${saved?.key} (${matched.length} match${matched.length === 1 ? '' : 'es'})`);
 
     const wildRow = exported().split('\n').find(l => l.startsWith('A;') && l.includes('Saque'));
     eq('the shared CSV writes the folded name', wildRow?.split(';')[2], FOLDED);
@@ -3504,7 +3562,9 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function installFakeRobot({ replyToHandshake = true, serialOnSubscribe = true,
                             dropWriteChannel = false, gattError = null,
-                            pickerError = null, replyToDrill = false } = {}) {
+                            pickerError = null, pickerHangs = false,
+                            replyToDrill = false, id = 'nova-test-id',
+                            getDevices = null, advertise = null } = {}) {
     const notifyHandlers = [];
     const fire = (bytes) => notifyHandlers.forEach(h => h({ target: { value: new DataView(bytes) } }));
     // Every packet the app writes, so a test can prove that a repeated run
@@ -3536,11 +3596,25 @@ function installFakeRobot({ replyToHandshake = true, serialOnSubscribe = true,
         }
     };
 
-    const disconnectHandlers = [];
+    // A device carries two kinds of listener: the disconnect event, and the
+    // advertisement the reconnect path listens for.
+    const handlers = { gattserverdisconnected: [], advertisementreceived: [] };
+    const on = (type, fn) => { (handlers[type] = handlers[type] || []).push(fn); };
+    const off = (type, fn) => { handlers[type] = (handlers[type] || []).filter(f => f !== fn); };
+
     const chars = dropWriteChannel ? [notifyChar] : [writeChar, notifyChar];
     const device = {
+        // Both halves of the device the two branches' checks need: the packets
+        // this run wrote (HEAD's run checks compare them), and the id the
+        // reconnect path looks for in getDevices().
         writes,
-        addEventListener: (t, fn) => { if (t === 'gattserverdisconnected') disconnectHandlers.push(fn); },
+        id,
+        // One listener map serves both callers, through `on`/`off`: the
+        // disconnect event bluetooth.js tears down on, and the advertisement a
+        // reconnect waits for. A handler list per type is what lets
+        // removeEventListener actually remove the right one.
+        addEventListener: on,
+        removeEventListener: off,
         gatt: {
             connected: false,
             connect: async () => {
@@ -3548,16 +3622,26 @@ function installFakeRobot({ replyToHandshake = true, serialOnSubscribe = true,
                 device.gatt.connected = true;
                 return { getPrimaryService: async () => ({ getCharacteristics: async () => chars }) };
             },
-            disconnect: () => { device.gatt.connected = false; disconnectHandlers.forEach(f => f()); }
+            disconnect: () => { device.gatt.connected = false; (handlers.gattserverdisconnected || []).forEach(f => f()); }
         }
     };
+    if (advertise) {
+        device.watchAdvertisements = advertise;
+        device.unwatchAdvertisements = async () => {};
+    }
 
-    Object.defineProperty(navigator, 'bluetooth', {
-        configurable: true,
-        value: {
-            requestDevice: async () => { if (pickerError) throw pickerError; return device; }
+    const bluetooth = {
+        requestDevice: async () => {
+            if (pickerHangs) return new Promise(() => {});
+            if (pickerError) throw pickerError;
+            return device;
         }
-    });
+    };
+    if (getDevices) bluetooth.getDevices = async () => getDevices();
+    // No getDevices at all is the older-browser shape, and it is what most of
+    // the checks below run against: localStorage remembering a device id is
+    // never enough to open something the browser cannot.
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: bluetooth });
     return device;
 }
 
@@ -3895,6 +3979,334 @@ eq('turning them back on restores the note',
    document.querySelector('[data-group="training"] .settings-group-note')?.textContent.trim(),
    t('settings.trainingOn'));
 window.closeSettings();
+
+/* Between the two blocks: the run block above drops a link, leaves the run
+   snapshot closed and (for the time-mode and repeat checks) a different reps
+   value in the form. Put the shared state back to the standard square and the
+   standard form so a failure below is never this block's leftovers. */
+RUN.stopRun();
+setRobotPosition(8);
+document.getElementById('input-reps').value = '10';
+document.getElementById('input-pause').value = '0';
+resetBle();
+
+/* ---- 20f. the drill list: honest offline state, the last-played chip, an
+       empty custom set ---- */
+
+const readFile = async (p) => (await fetch(new URL('../../v2/' + p, location.href))).text();
+const viewRows = (id) => [...document.querySelectorAll(`#${id} .btn-drill`)];
+
+resetBle();
+userCustomDrills['custom-c'].length = 0;
+renderDrillButtons();
+
+const basicRows = viewRows('view-basic');
+ok('the drill list renders rows to drive', basicRows.length >= 3, `${basicRows.length} rows`);
+
+// The play disc looked ready while the row above it said Disconnected, and the
+// truth arrived as a toast after a tap: .is-offline was only ever applied by
+// three events, never by a render.
+ok('every row is born in the offline state',
+   basicRows.length > 0 && basicRows.every(b => b.classList.contains('is-offline')),
+   `${basicRows.filter(b => !b.classList.contains('is-offline')).length} looked ready`);
+{
+    const boot = /document\.addEventListener\('DOMContentLoaded',[\s\S]*?\n\}\);/.exec(await readFile('js/main.js'))?.[0] || '';
+    ok('the boot block applies it on the first paint too',
+       /renderDrillButtons\(\);/.test(boot) && /updateDrillButtonStates\(\);/.test(boot), boot.slice(0, 120));
+}
+
+// The last-played mark was a 6px dot painted at right: 12px - which is where the
+// pencil sits, so it read as a blob on the edit glyph and said nothing at 2m.
+{
+    const was = lastPlayedDrill;
+    setLastPlayed('drive(f)');
+    renderDrillButtons();
+    const marked = viewRows('view-basic').filter(b => b.classList.contains('last-played'));
+    const row = document.querySelector('#view-basic .btn-drill[data-key="drive(f)"]');
+    eq('exactly one row is the last one played', marked.length, 1);
+    eq('and it says so in words', row?.querySelector('.drill-chip-last')?.textContent, t('label.lastPlayed'));
+    ok('the dot that landed on the pencil is gone from the stylesheet',
+       !/\.btn-drill\.last-played::after\s*\{/.test(await readFile('css/style.css')));
+    setLastPlayed(was || 'push(b)');
+    renderDrillButtons();
+}
+
+{
+    const empty = document.querySelector('#view-custom-c .ia-empty');
+    eq('an empty custom set says what to do', empty?.textContent, t('custom.emptySet'));
+    ok('and keeps the + that creates one', !!document.querySelector('#view-custom-c .btn-drill-add'));
+    eq('the + has an accessible name',
+       document.querySelector('#view-custom-c .btn-drill-add')?.getAttribute('aria-label'), t('a11y.createNewDrill'));
+    ok('a set with drills in it shows no empty sentence', !document.querySelector('#view-custom-a .ia-empty'));
+}
+
+/* ---- 20f2. favourites ---- */
+{
+    localStorage.removeItem('nova_favourites');
+    const star = () => document.getElementById('btn-editor-favourite');
+    const glyph = () => document.getElementById('editor-fav-glyph').textContent;
+
+    openEditor('push(b)');
+    ok('the editor header carries a star for the drill it has open', !star().hidden);
+    eq('which starts empty', glyph(), '☆');
+    window.toggleFavouriteForOpenDrill();
+    ok('tapping it stars the open drill', FAV.isFavourite('push(b)'));
+    eq('and the star fills in', glyph(), '★');
+    eq('the list is its own key, of drill keys', JSON.parse(localStorage.getItem('nova_favourites')), ['push(b)']);
+    window.toggleFavouriteForOpenDrill();
+    ok('tapping it again unstars it', !FAV.isFavourite('push(b)'));
+    window.toggleFavouriteForOpenDrill();       // starred again for the view below
+    closeEditor();
+    ok('closing the editor hides the star', star().hidden);
+
+    renderDrillButtons();
+    ok('a favourite row carries a ★ in its meta',
+       !!document.querySelector('#view-basic .btn-drill[data-key="push(b)"] .drill-chip-fav'));
+
+    setFavouritesView(true);
+    ok('the star filter shows a favourites list, not an eighth tab',
+       isFavouritesView() && !document.getElementById('view-favourites').classList.contains('hidden'));
+    eq('with the starred drill in it', document.querySelectorAll('#view-favourites .btn-drill').length, 1);
+    eq('the label row says what you are looking at',
+       document.getElementById('label-drill-selection').textContent, t('favourites.title'));
+    eq('the filter button says it is on', document.getElementById('btn-favourites').getAttribute('aria-pressed'), 'true');
+    ok('and no tab claims to be selected underneath it',
+       [...document.querySelectorAll('.tab-btn')].every(b => b.getAttribute('aria-selected') === 'false'));
+
+    // Unknown keys are skipped, silently - and never deleted on read, because a
+    // restore can bring the drill back.
+    localStorage.setItem('nova_favourites', JSON.stringify(['push(b)', 'no-such-drill', 42, '', null, 'push(b)']));
+    eq('junk and duplicates are dropped on read', FAV.getFavourites(), ['push(b)', 'no-such-drill']);
+    renderFavouritesList();
+    eq('and a key with no drill behind it is skipped when rendering',
+       document.querySelectorAll('#view-favourites .btn-drill').length, 1);
+
+    localStorage.setItem('nova_favourites', 'not json at all');
+    eq('a corrupt favourites list reads as empty', FAV.getFavourites(), []);
+    localStorage.setItem('nova_favourites', '{"a":1}');
+    eq('a non-array reads as empty', FAV.getFavourites(), []);
+
+    switchTab('basic', document.getElementById('tab-basic'));
+    ok('choosing a tab leaves the favourites view',
+       !isFavouritesView() && document.getElementById('view-favourites').classList.contains('hidden'));
+    eq('and the label goes back to the section name',
+       document.getElementById('label-drill-selection').textContent, t('label.drillSelection'));
+
+    localStorage.removeItem('nova_favourites');
+    renderDrillButtons();
+}
+
+/* ---- 20f3. tabs and the menu, as controls ---- */
+{
+    switchTab('combined', document.getElementById('tab-combined'));
+    eq('the chosen tab says it is selected', document.getElementById('tab-combined').getAttribute('aria-selected'), 'true');
+    eq('the tab it left says it is not', document.getElementById('tab-basic').getAttribute('aria-selected'), 'false');
+    eq('only the chosen tab is in the tab order', document.getElementById('tab-combined').tabIndex, 0);
+    eq('the others are reached with the arrow keys', document.getElementById('tab-basic').tabIndex, -1);
+    eq('its list is the visible one', document.getElementById('view-combined').classList.contains('hidden'), false);
+    eq('and the list it replaced is hidden', document.getElementById('view-basic').classList.contains('hidden'), true);
+
+    document.getElementById('tab-combined')
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    eq('ArrowRight moves to the next tab and selects it',
+       document.getElementById('tab-custom-a').getAttribute('aria-selected'), 'true');
+    document.getElementById('tab-custom-a')
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    eq('ArrowLeft comes back', document.getElementById('tab-combined').getAttribute('aria-selected'), 'true');
+    switchTab('basic', document.getElementById('tab-basic'));
+
+    toggleMenu();
+    await sleep(0);
+    eq('opening the menu says it is expanded', document.querySelector('.menu-btn').getAttribute('aria-expanded'), 'true');
+    // state.js closes the menu by taking the class off; the attribute follows
+    // the class because ui.js watches it.
+    document.getElementById('theme-menu').classList.remove('open');
+    await sleep(0);
+    eq('and closing it - whoever closes it - says so too',
+       document.querySelector('.menu-btn').getAttribute('aria-expanded'), 'false');
+}
+
+{
+    const html = await readFile('index.html');
+    const css = await readFile('css/style.css');
+    ok('the hamburger is a real button with a name and an expanded state',
+       /<button[^>]*class="menu-btn"/.test(html)
+       && /class="menu-btn"[\s\S]{0,400}aria-expanded="false"/.test(html)
+       && /class="menu-btn"[\s\S]{0,400}aria-controls="theme-menu"/.test(html)
+       && /a11y\.mainMenu/.test(html));
+    eq('every tab is a role="tab" button', (html.match(/<button[^>]*role="tab"/g) || []).length, 7);
+    ok('inside a tablist', /role="tablist"/.test(html));
+    ok('every menu row is a button', (html.match(/class="theme-item"/g) || []).length
+        === (html.match(/<button[^>]*class="theme-item"/g) || []).length);
+    ok('the toast and the connection state are announced',
+       /id="toast"[^>]*role="status"[^>]*aria-live="polite"/.test(html)
+       && /id="status-text"[^>]*aria-live="polite"/.test(html));
+    ok('the share-code field is themed, not a browser-default white box',
+       !/id="dl-code"[^>]*style=/.test(html)
+       && /#dl-code,[\s\S]{0,500}background:\s*transparent/.test(css));
+    // Two colours added in the redesign were literals of a token; a literal
+    // pins one palette and silently stops following the other three themes.
+    ok('the two colours that duplicated a token now derive from it',
+       /\.session-card\.is-error\s*\{[^}]*color-mix\(in srgb, var\(--danger\)/.test(css)
+       && /\.conn-dot\s*\{[^}]*color-mix\(in srgb, var\(--text-light\)/.test(css));
+}
+
+/* ---- 20g. play while disconnected: connect, then start ---- */
+{
+    const rows = viewRows('view-basic');
+    const first = rows[0];
+    const second = rows[2] || rows[1];
+
+    // sendPacket() queues writes on one promise chain, so a packet enqueued for
+    // a link that has already gone leaves the chain rejected and the next
+    // connection's first packet fails with the previous error. One turn lets the
+    // last write settle before the fake robot is taken away - a real phone gets
+    // that for free from the order of the disconnect events.
+    const settleBle = async () => { await sleep(0); resetBle(); };
+
+    // The tap is the user gesture connectDevice() needs, and the drill it named
+    // starts when the handshake finishes: one tap instead of three and a dialog.
+    resetBle(); cancelPendingDrill();
+    installFakeRobot();
+    setPendingStartTimeout(4000);
+    handleDrillClick(first.dataset.key, first);
+    eq('a play tap with no robot remembers the drill', getPendingDrill(), first.dataset.key);
+    ok('and says what is about to happen',
+       /ready|listo/.test(document.getElementById('toast').textContent),
+       document.getElementById('toast').textContent);
+    ok('nothing is running yet', !isDrillRunning());
+    await sleep(80);
+    ok('the drill starts by itself once the robot is ready', isDrillRunning(), bleState.phase);
+    eq('and it is the one that was tapped', lastPlayedDrill, first.dataset.key);
+    stopRunner();
+    await settleBle();
+
+    // A second tap takes the wait over: a tap always means "this one".
+    cancelPendingDrill();
+    installFakeRobot();
+    handleDrillClick(first.dataset.key, first);
+    handleDrillClick(second.dataset.key, second);
+    eq('a second play tap takes over the wait', getPendingDrill(), second.dataset.key);
+    await sleep(80);
+    eq('and the second drill is the one that runs', lastPlayedDrill, second.dataset.key);
+    stopRunner();
+    await settleBle();
+
+    // A failed connection drops it. A drill that starts by itself a minute later
+    // is a robot firing a ball at somebody who left the table.
+    cancelPendingDrill();
+    installFakeRobot({ gattError: 'GATT error: device is already connected' });
+    handleDrillClick(first.dataset.key, first);
+    await sleep(80);
+    eq('a failed connection cancels the pending drill', getPendingDrill(), null);
+    eq('and says the connection failed', bleState.phase, 'error');
+    ok('so nothing started', !isDrillRunning());
+    ok('and the row stops looking like it is starting', !document.querySelector('.btn-drill.running'));
+
+    // ...and so does the two-minute timeout, for a picker left open.
+    cancelPendingDrill();
+    installFakeRobot({ pickerHangs: true });
+    setConnectTimeouts(60000, 60000);        // keep the watchdog out of this one
+    setPendingStartTimeout(120);
+    handleDrillClick(first.dataset.key, first);
+    eq('a picker left open keeps the drill waiting', getPendingDrill(), first.dataset.key);
+    await sleep(300);
+    eq('but not forever', getPendingDrill(), null);
+    ok('and the toast says what to do about it',
+       /▶/.test(document.getElementById('toast').textContent), document.getElementById('toast').textContent);
+    setConnectTimeouts(12000, 10000);
+    setPendingStartTimeout(120000);
+    resetBle(); cancelPendingDrill();
+}
+
+/* ---- 20h. reconnecting to the robot this phone already knows ---- */
+{
+    const countPickers = () => {
+        const real = navigator.bluetooth.requestDevice;
+        let calls = 0;
+        navigator.bluetooth.requestDevice = async () => { calls++; return real(); };
+        return () => calls;
+    };
+    setAdvertiseWait(40);
+
+    // Only a device that finished the handshake is worth remembering: one that
+    // was picked and then failed to authorise is not a robot to reconnect to.
+    resetBle();
+    localStorage.removeItem('nova_last_robot');
+    installFakeRobot({ id: 'nova-remembered' });
+    await connectDevice();
+    await sleep(80);
+    eq('the robot that finished the handshake is remembered',
+       localStorage.getItem('nova_last_robot'), 'nova-remembered');
+
+    // ...and the next Connect skips the picker entirely.
+    resetBle();
+    const held = [];
+    const remembered = installFakeRobot({ id: 'nova-remembered', getDevices: () => held });
+    held.push(remembered);
+    let calls = countPickers();
+    await connectDevice();
+    await sleep(80);
+    eq('a remembered robot reconnects without opening the picker', calls(), 0);
+    eq('and is ready', bleState.phase, 'ready');
+
+    // A browser with no getDevices is the older shape; the picker is still the
+    // way in, and a stored device id must not be able to open anything.
+    resetBle();
+    installFakeRobot({ id: 'nova-remembered' });
+    calls = countPickers();
+    await connectDevice();
+    await sleep(80);
+    eq('with no getDevices the picker is still the way in', calls(), 1);
+
+    // The grant is gone: fall back to the picker rather than to an error.
+    resetBle();
+    localStorage.setItem('nova_last_robot', 'gone-robot');
+    installFakeRobot({ id: 'nova-picked', getDevices: () => [] });
+    calls = countPickers();
+    await connectDevice();
+    await sleep(80);
+    eq('a device the browser no longer knows falls back to the picker', calls(), 1);
+    eq('and connects', bleState.phase, 'ready');
+
+    // The robot is off: the remembered attempt fails, and the picker is what the
+    // user would have done next anyway.
+    resetBle();
+    localStorage.setItem('nova_last_robot', 'off-robot');
+    installFakeRobot({
+        id: 'nova-picked',
+        getDevices: () => [{
+            id: 'off-robot',
+            addEventListener() {},
+            removeEventListener() {},
+            gatt: { connected: false, connect: async () => { throw new Error('no answer'); } }
+        }]
+    });
+    calls = countPickers();
+    await connectDevice();
+    await sleep(80);
+    eq('a remembered robot that does not answer falls back to the picker', calls(), 1);
+    eq('and still connects', bleState.phase, 'ready');
+
+    // watchAdvertisements is best effort. A refusal is not a reason to refuse
+    // the connection.
+    resetBle();
+    const held2 = [];
+    const adv = installFakeRobot({
+        id: 'nova-adv',
+        getDevices: () => held2,
+        advertise: () => { throw new Error('not allowed'); }
+    });
+    held2.push(adv);
+    localStorage.setItem('nova_last_robot', 'nova-adv');
+    await connectDevice();
+    await sleep(80);
+    eq('a browser that refuses to watch for advertisements still reconnects', bleState.phase, 'ready');
+
+    setAdvertiseWait(600);
+    localStorage.removeItem('nova_last_robot');
+    resetBle();
+}
 
 /* ---- 21. it is an installable app ---- */
 // Everything below runs against the files that actually ship: the real

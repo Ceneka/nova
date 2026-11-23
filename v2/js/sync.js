@@ -45,6 +45,10 @@ export const SYNC_KEYS = [
     'user_defaults',
     'nova_ball_presets',
     'nova_ai_drills',
+    // Which drills this person actually uses. A list of keys, not of drills, so
+    // it is harmless to carry and worth carrying: it is the one thing on the
+    // main screen that took a human decision to create.
+    'nova_favourites',
     'nova_stats',
     'nova_sessions',
     'nova_active_session',
@@ -56,7 +60,7 @@ export const SYNC_KEYS = [
 /**
  * Keys that never travel, restated so the pairing is visible.
  *
- * The first three are credentials or a pointer at the server. The last two are
+ * The first three are credentials or a pointer at the server. The next two are
  * the session's physical setup and belong to the TABLE, not to the person: a
  * restore made at another table would silently re-aim and re-scale every drill,
  * and the collapsed summary is the only place that would say so. An older
@@ -70,7 +74,11 @@ export const LOCAL_ONLY_KEYS = [
     'nova_account',
     'nova_api_base',
     'nova_robot_square',
-    'nova_run_setup'
+    'nova_run_setup',
+    // A Bluetooth device id, which identifies this phone's pairing, not the
+    // person. Restoring it onto another phone would point at a radio that is
+    // not there.
+    'nova_last_robot'
 ];
 
 const LAST_SYNC_KEY = 'nova_last_sync';
