@@ -123,7 +123,8 @@ export const en = {
         newPreset: '+ New Preset',
         savePreset: 'Save Preset',
         on: 'On',
-        off: 'Off'
+        off: 'Off',
+        undo: 'Undo'
     },
 
     // --- index.html: modal titles ---
@@ -184,17 +185,26 @@ export const en = {
     editor: {
         drillName: 'Drill Name',
         shareDrill: 'Share Drill',
-        random: 'Random',
+        // Not "Random": the step order is what it shuffles. A step's variants
+        // are picked at random either way, and one word for both meant neither.
+        random: 'Random order',
         testDrill: 'Test drill',
         ball: 'Ball {n}',
+        ballOfMax: 'Ball {n} of {max}',
         variant: 'Variant {n}',
+        variantHint: 'One variant is picked at random on each repetition',
         addFromPreset: 'Add from preset',
         duplicateBall: 'Duplicate Ball',
         duplicateLastBall: 'Duplicate the last ball',
         addVariant: '+ Variant',
         saveBallAsPreset: 'Save this ball as a preset',
         rotation: 'Rotation:',
-        playingFrom: '{stars} · {position}',
+        // A factory drill opens one of the three stored levels; a custom or AI
+        // drill is one saved drill and the stars are a playback modifier.
+        levelStored: 'Level {n} (stored)',
+        starsModifier: '{stars} · more speed and spin',
+        robot: 'Robot: {position}',
+        connectToTest: 'Connect the robot to test',
         more: 'More options'
     },
 
@@ -208,11 +218,17 @@ export const en = {
         bpm: 'BPM',
         reps: 'Reps',
         scatter: 'Scatter',
-        dropHint: 'L/R'
+        dropHint: 'L/R',
+        // A serve is a negative height: the ball bounces on the robot's half,
+        // clears the net and bounces again. Nothing on screen said so.
+        heightHint: 'Negative = serve (two bounces)'
     },
 
     unit: {
-        max: 'Max {n}',
+        // Compact on purpose: "Spin" + "Max 6" already cramped a 66px field
+        // header at 320px, and "Max 10" spilled into the next card. Same
+        // string in both languages so neither can regress alone.
+        max: '\u2264{n}',
         top: 'TOP',
         back: 'BACK',
         drills: 'Drills',
@@ -594,6 +610,7 @@ export const en = {
         configSaved: 'Configuration saved',
         openDrillFirst: 'Open a drill first',
         presetNotFound: 'Preset not found',
+        ballDeleted: 'Ball deleted',
         drillFull: 'Drill is full ({max} balls)',
         onlyLeft: 'Only {n} left in this drill',
         ballsAdded: {
@@ -658,6 +675,8 @@ export const en = {
     // --- confirm() messages ---
     confirm: {
         deleteDrill: 'Delete this drill?',
+        // The × used to throw away every unsaved edit with no warning.
+        discardChanges: 'Discard the changes to this drill?',
         deletePreset: 'Delete the preset “{name}”?',
         resetPresets: 'Replace the preset library with the shipped defaults? Presets already used in drills are not affected.',
         saveAsDefault: 'Save current settings as your new personal default?',
@@ -694,7 +713,11 @@ export const en = {
         send: 'Send what you typed',
         // The stop control covers the spoken reply, the in-flight model turn and
         // an open recording, so it says all three.
-        stop: 'Stop the assistant'
+        stop: 'Stop the assistant',
+        // The − / + pair on every editor field is a control with no visible
+        // label, so its name has to say what it changes.
+        decrease: 'Decrease {name}',
+        increase: 'Increase {name}'
     },
 
     placeholder: {

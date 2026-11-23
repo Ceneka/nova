@@ -322,18 +322,23 @@
                     <span id="editor-drill-name" data-i18n="editor.drillName">Drill Name</span>
                     <span id="editor-drill-edit-icon">✎</span>
                 </div>
-                <div class="modal-close" onclick="closeEditor()">×</div>
+                <button type="button" class="modal-close" onclick="window.requestCloseEditor()"
+                        data-i18n-attr="aria-label:action.close">×</button>
             </div>
             <div class="header-actions">
-                <button class="btn-header-share" onclick="window.handleShareDrill()" data-i18n-attr="title:editor.shareDrill">
+                <button class="btn-header-share" onclick="window.handleShareDrill()"
+                        data-i18n-attr="title:editor.shareDrill;aria-label:editor.shareDrill">
                     <svg viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
                 </button>
                 <label class="random-toggle-container">
-                    <span class="toggle-label" data-i18n="editor.random">Random</span>
-                    <input type="checkbox" id="chk-drill-random">
+                    <span class="toggle-label" data-i18n="editor.random">Random order</span>
+                    <input type="checkbox" id="chk-drill-random" data-i18n-attr="aria-label:editor.random">
                     <div class="toggle-switch"></div>
                 </label>
             </div>
+            <!-- Both Test controls are disabled without a robot, so the reason
+                 is written where it cannot be missed. editor.js drives it. -->
+            <p id="editor-conn-note" class="editor-conn-note" hidden></p>
         </div>
         <div id="editor-body" class="modal-body"></div>
         <div class="modal-footer">
@@ -377,7 +382,8 @@
     <div class="modal" style="height:auto; min-height:300px;">
         <div class="modal-header">
             <div class="modal-title" data-i18n="modal.importDrill">Import Drill</div>
-            <div class="modal-close" onclick="window.closeDownloadModal()">×</div>
+            <button type="button" class="modal-close" onclick="window.closeDownloadModal()"
+                    data-i18n-attr="aria-label:action.close">×</button>
         </div>
         <div class="modal-body" style="display:flex; flex-direction:column; gap:20px; padding-top:15px;">
             <div class="control-pill" style="box-shadow:none; border:1px solid var(--border);">
@@ -404,7 +410,8 @@
     <div class="modal" style="height:auto; min-height:300px;">
         <div class="modal-header">
             <div class="modal-title" data-i18n="modal.saveAsNew">Save As New Drill</div>
-            <div class="modal-close" onclick="window.closeSaveAsModal()">×</div>
+            <button type="button" class="modal-close" onclick="window.closeSaveAsModal()"
+                    data-i18n-attr="aria-label:action.close">×</button>
         </div>
         <div class="modal-body" style="display:flex; flex-direction:column; gap:20px; padding-top:15px;">
             <div class="control-pill" style="box-shadow:none; border:1px solid var(--border);">
@@ -431,7 +438,8 @@
     <div class="modal" style="height:auto; max-height:90vh;">
         <div class="modal-header">
             <div class="modal-title" data-i18n="modal.ballPresets">Ball Presets</div>
-            <div class="modal-close" onclick="window.closePresetSheet()">&times;</div>
+            <button type="button" class="modal-close" onclick="window.closePresetSheet()"
+                    data-i18n-attr="aria-label:action.close">&times;</button>
         </div>
         <div class="modal-body" id="preset-list"></div>
         <div class="modal-footer">
@@ -444,7 +452,8 @@
     <div class="modal" style="height:auto; max-height:90vh;">
         <div class="modal-header">
             <div class="modal-title" id="preset-modal-title" data-i18n="modal.newPreset">New Preset</div>
-            <div class="modal-close" onclick="window.closePresetEditor()">&times;</div>
+            <button type="button" class="modal-close" onclick="window.closePresetEditor()"
+                    data-i18n-attr="aria-label:action.close">&times;</button>
         </div>
         <div class="modal-body" id="preset-editor-body"></div>
         <div class="modal-footer">
@@ -465,7 +474,8 @@
     <div class="modal" style="height:auto; width:88%; max-width:340px;">
         <div class="modal-header">
             <div class="modal-title" data-i18n="modal.about">About</div>
-            <div class="modal-close" onclick="window.closeAboutModal()">×</div>
+            <button type="button" class="modal-close" onclick="window.closeAboutModal()"
+                    data-i18n-attr="aria-label:action.close">×</button>
         </div>
         <div class="modal-body about-body">
             <h3 class="about-title" data-i18n="app.title">Nova Drill | Tenisdemesa.ar</h3>
