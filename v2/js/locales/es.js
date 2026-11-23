@@ -235,6 +235,10 @@ export const es = {
             one: '{n} bola',
             other: '{n} bolas'
         },
+        countCombinations: {
+            one: '{n} combinación',
+            other: '{n} combinaciones'
+        },
     },
 
     // --- presetUi.js + presets.js: the preset sheet and editor ---
@@ -249,19 +253,40 @@ export const es = {
         depthHint: 'Hasta dónde lleva la bola. Úsalo para sacar corto / medio / largo desde el mismo saque.',
         addDepth: '+ Añadir profundidad',
         useStandardDepths: 'Usar Corto / Medio / Largo',
-        addBall: '+ Bola',
-        variants: 'Variantes',
-        sequence: 'Secuencia',
+        useServeDepths: 'Usar saque corto / medio / largo',
+        overrideDrop: 'La posición base solo la usa «+ Bola»: las posiciones de abajo definen el resto.',
+        overrideHeight: 'La altura base solo la usa «+ Bola»: las profundidades de abajo definen el resto.',
+        addBallOne: '+ Bola · 1',
+        addVariants: 'Variantes · 1 paso, {n} al azar',
+        addSequence: {
+            one: 'Secuencia · {n} paso',
+            other: 'Secuencia · {n} pasos'
+        },
         empty: 'Todavía no hay presets.<br> Crea uno aquí, o guarda cualquier bola del editor de ejercicios como preset.',
         titleOpenDrill: 'Abre un ejercicio para añadir presets',
         titleDrillFull: 'El ejercicio está lleno ({max} bolas)',
+        bannerOpenDrill: 'Abrí un ejercicio para añadir presets.',
+        bannerFull: 'El ejercicio está lleno ({max} bolas). Quitá alguna para hacer lugar.',
+        bannerRoom: 'Quedan {n} pasos en este ejercicio: las secuencias más largas no entran.',
         editTitle: 'Editar preset',
         spot: 'Punto {n}',
         depthLabel: 'Profundidad {n}',
         addsOneBall: 'Añade 1 bola',
         addsBalls: 'Añade {n} bolas ({placements} posiciones x {depths} profundidades)',
         describe: 'Velocidad {speed} · Efecto {spin} · {type} · {bpm} bpm',
-        newName: 'Nuevo preset'
+        newName: 'Nuevo preset',
+        // Solo se muestra; el nombre guardado sigue en inglés (ver
+        // presetDisplayName en presets.js).
+        builtin: {
+            preset_short_under: 'Saque corto cortado',
+            preset_long_under: 'Saque largo cortado',
+            preset_short_side: 'Saque corto con efecto lateral',
+            preset_long_side: 'Saque largo con efecto lateral',
+            preset_heavy_push: 'Push cortado',
+            preset_safe_push: 'Push seguro',
+            preset_fast_drive: 'Drive rápido',
+            preset_loop: 'Loop con top'
+        }
     },
 
     // --- i18n.js: the built-in preset axis labels ---
@@ -588,6 +613,14 @@ export const es = {
         ballsAdded: {
             one: '+{n} bola de «{name}»',
             other: '+{n} bolas de «{name}»'
+        },
+        stepsAdded: {
+            one: '{n} paso de «{name}»',
+            other: '{n} pasos de «{name}»'
+        },
+        variantsAdded: {
+            one: '1 paso con {n} variante de «{name}»',
+            other: '1 paso con {n} variantes de «{name}»'
         },
         scatterLimit: 'El límite es {n} para esta posición',
         cannotDeleteLastBall: 'No se puede eliminar la última bola',

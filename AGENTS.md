@@ -183,26 +183,92 @@ Placement labels are **from the receiver's point of view**, right-handed
 receiver, matching the app's own factory convention (`push(b)` is drop -5,
 `push(f)` is drop +5). The default three come from `standardPlacements(0)` and
 `standardDepths(50)`, which re-anchor on whatever drop/height you are editing
-rather than snapping back to fixed values.
+rather than snapping back to fixed values. The shipped rally presets are
+anchored on `drop: 0`, so their BH / Center / FH axis really is -5 / 0 / +5;
+built on the old `-5` the placement labelled "FH" sat on the centre line.
 
 `MAX_STEPS_PER_DRILL` (20) is enforced on insert only — the manual "+" button
 in the editor is not capped, as before.
+
+**The sheet is a view of the store, not a snapshot.** It listens for
+`presets-updated` and redraws, which is also how a preset deleted from behind
+it leaves the list instead of staying there with buttons that toast "preset not
+found". Two more things it says out loud, because a disabled button and a
+`title` are both invisible on a phone:
+
+- each insert button states its own result (`+ Ball · 1`, `Variants · 1 step, 6
+  random`, `Sequence · 6 steps`) and the card subtitle counts **combinations**.
+  Nine variant cards in one step are not nine balls in a row — `variants` is
+  ONE step the runner picks from at random on each repetition, and the old
+  "+1 ball" toast described it wrongly;
+- a banner at the top of the list gives the reason when nothing can insert (no
+  drill open, drill full, or fewer free slots than the widest expansion), and
+  the buttons are gated **per mode**: `single` and `variants` need one step, so
+  a drill with two slots left still takes them. Gating all three on the
+  expansion size disabled the two that fitted.
+
+`presetDisplayName()` labels an untouched built-in in the current language; the
+stored name stays English because the exports carry it and the name field
+writes it. See Translations for the rule.
+
+**Existing installs do not get new defaults for free**: a stored library is a
+full copy and `loadPresets()` does not overwrite it. `migrateLegacyPresets()`
+replaces a built-in only when it is byte-identical to a signature in
+`LEGACY_PRESETS` — an id lists more than one, because a recipe shipped in more
+than one shape (the positive-height serves, the first serve band, the backspin
+"Topspin loop", the high rally arcs). A preset the user retuned is never
+matched, and names are preserved because a rename is not a retune.
+`preset_loop` is in that table for a reason: its `type` was corrected to `top`
+in `DEFAULT_PRESETS` while the migration only knew about serves, so every
+existing install — and every old export — still played backspin for a preset
+called "Topspin loop".
 
 ### Serve presets are two-bounce balls
 
 A negative height is not an error. It is what a serve is: the head points
 down, the ball bounces on the robot's half, clears the net and bounces again.
-The shipped serve presets therefore use `SERVE_DEPTHS` (`Short -35 / Mid -40 /
-Long -45`) and are stored as `back`, because "under" means backspin. Changing
-only a preset's base `height` is not enough: `buildPresetBalls()` reads the
-depth axis, so the old positive axis still fed rally balls from a preset named
-"serve". `standardDepths()` returns the serve band whenever the base height is
-negative, which is also what the "Use Short / Mid / Long" button writes.
+The shipped serve presets are stored as `back` ("under" means backspin) and
+come from the validated two-bounce recipe in the factory library (push = speed
+2 / spin 6 / back / -43), not from the pre-fix rally numbers, which were speed
+4-6 with spin 1-3.5 — written for a ball launched up at +25…+55 and simply
+given a minus sign.
 
-`aiMatch.isServePreset()` uses a negative height as the marker and refuses to
-offer a serve preset for a rally intent. Without it, a plain "drive f" could
-match a neutral-drop sidespin serve on speed alone and inherit its negative
-height — the rotation term cannot object when the sentence never named one.
+Each preset carries **its own half of the band**, not the whole -35/-40/-45:
+
+| preset | base height | depths |
+| --- | --- | --- |
+| Short under / Short sidespin | -35 | Short -35, Mid -37 |
+| Long under / Long sidespin | -45 | Mid -43, Long -45 |
+
+Two reasons. A preset named "short" that expands to -45 is playing a long
+serve, and shipping both presets with the identical band made short and long
+the same three balls at different speeds. And the matcher scores a serve
+against the depth **label** (`aiMatch.depthDistance`), so with all three labels
+on every preset the depth term voted for everything and only the pace decided —
+which sent every "saque corto" to the long preset. Each band claims only the
+words it can answer, keeps a mid entry so "medio" still matches, and expands to
+3 placements x 2 depths = 6, which is what the sheet says.
+
+**These numbers are starting points and still need a real-table test.** They
+are derived from the factory recipe, not measured on a table.
+
+Changing only a preset's base `height` is not enough: `buildPresetBalls()` reads
+the depth axis, so a leftover positive axis still fed rally balls from a preset
+named "serve". `standardDepths()` returns the serve band whenever the base
+height is already negative, which is what the "Use Short / Mid / Long" button
+writes — and that button cannot reach the band from a fresh preset (+50), so
+the preset editor also has **"Use serve short / mid / long"**, which writes
+`SERVE_DEPTHS` and a negative base together. That is the only way to build a
+serve from scratch on a phone, where the decimal keypad has no minus key.
+
+`aiMatch` keeps the halves of the library apart in **both** directions
+(`inRolePool()`): a serve preset is not a candidate for a rally intent, and a
+rally ball is not a candidate for a serve. The first half was always there —
+without it a plain "drive f" matched a neutral-drop sidespin serve on speed and
+inherited its negative height. The second was invisible while the serves were
+fast; once they moved onto the slow two-bounce recipe, a 5-speed drive was
+closer to the role's nominal 4.5 than any serve, so "saque corto" selected a
+Fast drive.
 
 ## Robot position
 
@@ -895,6 +961,13 @@ that needed care:
   never for the axis `<input>`, which writes back to the model on `oninput`
   and would otherwise rewrite a user's saved label to "Rev." on first
   keystroke.
+- **The eight shipped presets are named in English and that is storage.**
+  `presetDisplayName()` returns `t('preset.builtin.<id>')` for a `builtIn`
+  preset whose name is still the shipped one, and the stored name otherwise.
+  Cards, chips and toasts use it; the name `<input>`, the exports,
+  `describePreset()` and the assistant matching do not. A renamed built-in
+  falls through to the user's name, because the name no longer matches what
+  shipped.
 
 **The language picker is in Settings**, not the hamburger menu, for the same
 reason themes are: it is a setting, not a mid-session action. The first visit

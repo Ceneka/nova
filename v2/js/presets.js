@@ -68,56 +68,154 @@ export function standardDepths(baseHeight = 50) {
     ];
 }
 
-const mk = (id, name, speed, spin, type, height, drop, bpm, reps = 1, scatter = 0) => ({
+const mk = (id, name, speed, spin, type, height, drop, bpm, depths = null) => ({
     id, name, builtIn: true,
-    speed, spin, type, height, drop, bpm, reps, scatter,
+    speed, spin, type, height, drop, bpm, reps: 1, scatter: 0,
     placements: standardPlacements(drop),
-    depths: standardDepths(height)
+    // Fresh objects every time: a preset is edited in place by the preset
+    // editor, and a shared band constant would leak those edits into the
+    // defaults of every other preset built from it.
+    depths: (depths || standardDepths(height)).map(d => ({ label: d.label, height: d.height }))
 });
+
+/**
+ * A serve's depth axis, split in two.
+ *
+ * `SERVE_DEPTHS` is the whole -35 / -40 / -45 band and it means "which serve
+ * am I playing", one ball at each depth. A preset is narrower than that on
+ * purpose: a preset called "Short" that expands to -45 is playing a long
+ * serve, and shipping both presets with the identical band made short and
+ * long the same three balls at different speeds (drills review, P6).
+ *
+ * The two bands do not overlap and, more importantly, **each preset carries
+ * only the depth words its name claims**: the short serve has no "Long" entry
+ * and the long serve has no "Short" one. That is what the matcher scores a
+ * serve against - the depth LABEL, not the height (`aiMatch.depthDistance`) -
+ * so a "saque corto" can find a short serve even though the long preset is
+ * numerically closer to the role's nominal speed. With both labels on both
+ * presets the depth term voted for everything and the pace decided, which
+ * sent every short serve to the long preset.
+ *
+ * Two entries, not three: 3 placements x 2 depths = 6 balls per serve preset.
+ */
+const SHORT_SERVE_BAND = [
+    { label: 'Short', height: -35 },
+    { label: 'Mid', height: -37 }
+];
+
+const LONG_SERVE_BAND = [
+    { label: 'Mid', height: -43 },
+    { label: 'Long', height: -45 }
+];
+
+/**
+ * A rally preset's depth axis: ten units either side of its own arc.
+ *
+ * `standardDepths()` spaced the axis 20 apart, so a loop at 20 expanded to
+ * 0 / 20 / 40 - a flat ball at table height at one end. Ten either side keeps
+ * the whole axis on the factory library's arcs and still gives Short / Mid /
+ * Long enough range to be a variation rather than a rounding error.
+ */
+const rallyBand = (height) => [
+    { label: 'Short', height: height - 10 },
+    { label: 'Mid', height },
+    { label: 'Long', height: height + 10 }
+];
 
 /** Shipped starter library. Anything here can be edited, renamed or deleted. */
 export const DEFAULT_PRESETS = [
-    // The four serves share the negative height band above. "Under" is
-    // BACKSPIN, so these are 'back', not 'top': the old library had them as
-    // topspin, which meant a preset named "under" played the opposite
+    // The four serves come from the validated two-bounce recipe in the
+    // factory library (push = speed 2 / spin 6 / back / height -43), not from
+    // the pre-fix rally numbers. Those were 4-6 / 1-3.5, written for a ball
+    // launched up at +25..+55 and simply given a minus sign, so a "short under
+    // serve" played twice the validated pace with a quarter of the spin. See
+    // the AGENTS.md note: these numbers still need a real-table test.
+    //
+    // "Under" is BACKSPIN, so these are 'back', not 'top': the old library had
+    // them as topspin, which meant a preset named "under" played the opposite
     // rotation (and made the matcher read it as a topspin preset).
     //
     // A short serve is -35: the head points down, the ball bounces on the
     // robot's half and again on the receiver's. The long one is -45, the same
     // shape hit harder. A serve from near the net is the other method - slow
     // and flat - and that comes from the robot position, not from the preset.
-    mk('preset_short_under', 'Short under serve', 4, 1.5, 'back', -35, 0, 60),
-    mk('preset_long_under', 'Long under serve', 5, 1, 'back', -45, 0, 60),
-    mk('preset_short_side', 'Short sidespin serve', 5, 3, 'back', -35, 0, 66),
-    mk('preset_long_side', 'Long sidespin serve', 6, 3.5, 'back', -45, 0, 60),
-    mk('preset_heavy_push', 'Heavy backspin push', 1.5, 4, 'back', 45, -5, 45),
-    mk('preset_safe_push', 'Safe push', 1.5, 1, 'top', 40, -5, 40),
-    mk('preset_fast_drive', 'Fast drive', 5, 3, 'top', 55, -5, 72),
+    mk('preset_short_under', 'Short under serve', 2, 5, 'back', -35, 0, 60, SHORT_SERVE_BAND),
+    mk('preset_long_under', 'Long under serve', 3, 5.5, 'back', -45, 0, 60, LONG_SERVE_BAND),
+    mk('preset_short_side', 'Short sidespin serve', 2.5, 4, 'back', -35, 0, 66, SHORT_SERVE_BAND),
+    mk('preset_long_side', 'Long sidespin serve', 3, 5, 'back', -45, 0, 60, LONG_SERVE_BAND),
+    // The rally presets sit on the factory library's own arcs (drive 30, loop
+    // 20, the two pushes 30/35) and are anchored on drop 0, so their BH /
+    // Center / FH axis is really -5 / 0 / +5. Anchored on -5 the placement
+    // labelled "FH" sat on the centre line (F5). The old 55 and 60 heights
+    // with +-20 depth axes reaching 75/80 are the arcs the same release
+    // removed from the factory library because they floated high.
+    mk('preset_heavy_push', 'Heavy backspin push', 1.5, 4, 'back', 35, 0, 45, rallyBand(35)),
+    mk('preset_safe_push', 'Safe push', 1.5, 1, 'top', 30, 0, 40, rallyBand(30)),
+    mk('preset_fast_drive', 'Fast drive', 5, 3, 'top', 30, 0, 72, rallyBand(30)),
     // 'top', not 'back'. The name has always said Topspin and a loop IS a
     // topspin ball; stored as backspin it both played the wrong rotation and
     // made the matcher treat it as a backspin preset, so a backspin serve
     // matched it over the sidespin serve the sentence actually meant.
-    mk('preset_loop', 'Topspin loop', 4, 3.5, 'top', 60, -5, 60)
+    mk('preset_loop', 'Topspin loop', 4, 3.5, 'top', 20, 0, 60, rallyBand(20))
 ];
 
 /**
- * The four serve presets as they shipped before the negative-height fix.
+ * Every built-in preset as it has shipped at some point, as a signature.
  *
  * A stored library is a full copy of the defaults and `loadPresets()` does not
- * overwrite it, so an existing install would keep the old positive-height
- * serves forever. These signatures are deliberately exact: a preset that
- * still matches every value is one nobody edited, so replacing it is safe. A
- * preset the user moved, retuned or renamed is left alone - their edits win.
+ * overwrite it, so an existing install keeps whatever shipped the day it first
+ * ran. These signatures are deliberately exact: a preset that still matches
+ * every value is one nobody edited, so replacing it is safe. A preset the user
+ * moved, retuned or renamed is left alone - their edits win.
  *
- * The short serve has two accepted heights because the first report of the
- * problem changed only the base height (30 -> -30) and left the positive depth
- * axis behind. That is still the unmodified old recipe.
+ * An id may hold more than one signature, because a recipe can have shipped in
+ * more than one shape and each of those was still "nobody has touched this":
+ *
+ *   - the four serves before the negative-height fix (positive heights, and
+ *     `type: 'top'` for the two "under" ones);
+ *   - the serve-band build that followed it, which flipped the sign but kept
+ *     the positive-height pace and gave all four the same -35/-40/-45 axis;
+ *   - `preset_loop` as a BACKSPIN ball. That is F1 from the drills review: the
+ *     type was corrected to 'top' in the code, but the migration only knew
+ *     about the serves, so every existing install carried "Topspin loop" as
+ *     backspin forever - and an export/import put it back on a fresh one.
+ *
+ * `preset_short_under` has two accepted pre-fix heights because the first
+ * report of the problem changed only the base height (30 -> -30) and left the
+ * positive depth axis behind. That is still the unmodified old recipe.
  */
-const LEGACY_SERVES = {
-    preset_short_under: { speed: 4, spin: 1.5, type: 'top', bpm: 60, heights: [30, -30], depths: [10, 30, 50], drops: [-5, 0, 5] },
-    preset_long_under: { speed: 5, spin: 1, type: 'top', bpm: 60, heights: [55], depths: [35, 55, 75], drops: [-5, 0, 5] },
-    preset_short_side: { speed: 5, spin: 3, type: 'back', bpm: 66, heights: [25], depths: [5, 25, 45], drops: [-5, 0, 5] },
-    preset_long_side: { speed: 6, spin: 3.5, type: 'back', bpm: 60, heights: [55], depths: [35, 55, 75], drops: [-5, 0, 5] }
+const LEGACY_PRESETS = {
+    preset_short_under: [
+        { speed: 4, spin: 1.5, type: 'top', bpm: 60, heights: [30, -30], depths: [10, 30, 50], drops: [-5, 0, 5] },
+        { speed: 4, spin: 1.5, type: 'back', bpm: 60, heights: [-35], depths: [-35, -40, -45], drops: [-5, 0, 5] }
+    ],
+    preset_long_under: [
+        { speed: 5, spin: 1, type: 'top', bpm: 60, heights: [55], depths: [35, 55, 75], drops: [-5, 0, 5] },
+        { speed: 5, spin: 1, type: 'back', bpm: 60, heights: [-45], depths: [-35, -40, -45], drops: [-5, 0, 5] }
+    ],
+    preset_short_side: [
+        { speed: 5, spin: 3, type: 'back', bpm: 66, heights: [25], depths: [5, 25, 45], drops: [-5, 0, 5] },
+        { speed: 5, spin: 3, type: 'back', bpm: 66, heights: [-35], depths: [-35, -40, -45], drops: [-5, 0, 5] }
+    ],
+    preset_long_side: [
+        { speed: 6, spin: 3.5, type: 'back', bpm: 60, heights: [55], depths: [35, 55, 75], drops: [-5, 0, 5] },
+        { speed: 6, spin: 3.5, type: 'back', bpm: 60, heights: [-45], depths: [-35, -40, -45], drops: [-5, 0, 5] }
+    ],
+    // The rally presets only ever shipped once each, at the high arcs and on
+    // the -5 anchor that put "FH" on the centre line.
+    preset_heavy_push: [
+        { speed: 1.5, spin: 4, type: 'back', bpm: 45, heights: [45], depths: [25, 45, 65], drops: [-10, -5, 0] }
+    ],
+    preset_safe_push: [
+        { speed: 1.5, spin: 1, type: 'top', bpm: 40, heights: [40], depths: [20, 40, 60], drops: [-10, -5, 0] }
+    ],
+    preset_fast_drive: [
+        { speed: 5, spin: 3, type: 'top', bpm: 72, heights: [55], depths: [35, 55, 75], drops: [-10, -5, 0] }
+    ],
+    preset_loop: [
+        { speed: 4, spin: 3.5, type: 'back', bpm: 60, heights: [60], depths: [40, 60, 80], drops: [-10, -5, 0] },
+        { speed: 4, spin: 3.5, type: 'top', bpm: 60, heights: [60], depths: [40, 60, 80], drops: [-10, -5, 0] }
+    ]
 };
 
 const sameNumbers = (a, b) => Array.isArray(a)
@@ -125,7 +223,7 @@ const sameNumbers = (a, b) => Array.isArray(a)
     && a.length === b.length
     && a.every((v, i) => Number(v) === Number(b[i]));
 
-function matchesLegacyServe(preset, sig) {
+function matchesLegacySignature(preset, sig) {
     return preset
         && Number(preset.speed) === sig.speed
         && Number(preset.spin) === sig.spin
@@ -137,16 +235,16 @@ function matchesLegacyServe(preset, sig) {
 }
 
 /**
- * Refresh the unmodified built-in serves in a stored library. Returns how many
- * were updated, so callers can decide whether to write the store back.
+ * Refresh the unmodified built-ins in a stored library. Returns how many were
+ * updated, so callers can decide whether to write the store back.
  * Names are preserved: a renamed built-in is still the same recipe.
  */
-export function migrateLegacyServes(list = getPresets()) {
+export function migrateLegacyPresets(list = getPresets()) {
     let changed = 0;
     for (const preset of list) {
         if (!preset || !preset.builtIn) continue;
-        const sig = LEGACY_SERVES[preset.id];
-        if (!sig || !matchesLegacyServe(preset, sig)) continue;
+        const signatures = LEGACY_PRESETS[preset.id];
+        if (!signatures || !signatures.some(sig => matchesLegacySignature(preset, sig))) continue;
 
         const next = DEFAULT_PRESETS.find(p => p.id === preset.id);
         if (!next) continue;
@@ -261,7 +359,7 @@ export function loadPresets() {
 
     const clean = parsed.map(normalizePreset).filter(Boolean);
     presets = clean.length ? clean : DEFAULT_PRESETS.map(clonePreset);
-    migrateLegacyServes(presets);
+    migrateLegacyPresets(presets);
     savePresetsToStorage();
 }
 
@@ -406,6 +504,32 @@ export function describePreset(preset) {
     });
 }
 
+/**
+ * The name to SHOW for a preset. Display only, never storage.
+ *
+ * The stored name is user data: it is what the exports carry, what the name
+ * field edits and what the assistant matches on, so it stays exactly as the
+ * library has it. The eight shipped presets are named in English, which reads
+ * as half-translated chrome in an otherwise Spanish sheet, so a built-in that
+ * still carries its shipped name is labelled from the dictionary - the same
+ * "translate the label, not the record" rule as `axisLabel()` and
+ * `drillDisplayName()`.
+ *
+ * A renamed built-in falls through to the user's name, because the name no
+ * longer matches what shipped. Comparing against the CURRENT default also
+ * means an install that stored the English defaults from an older build still
+ * shows English until the next migration or rename - acceptable, and the same
+ * limitation the signature migration has.
+ *
+ * @param {{id: string, name: string, builtIn?: boolean}} preset
+ */
+export function presetDisplayName(preset) {
+    if (!preset) return '';
+    const shipped = DEFAULT_PRESETS.find(d => d.id === preset.id);
+    const untouched = !!preset.builtIn && !!shipped && preset.name === shipped.name;
+    return untouched ? t(`preset.builtin.${preset.id}`) : preset.name;
+}
+
 // --- IMPORT / EXPORT --------------------------------------------------------
 // Kept deliberately separate from the drill CSV in state.js, whose format is
 // shared with other apps and must not change.
@@ -529,9 +653,10 @@ export function mergePresets(incoming) {
     }
 
     // An old export of the shipped library would otherwise put the
-    // positive-height serves back. Only untouched built-ins are refreshed -
-    // a preset the user edited is not matched by the signature.
-    migrateLegacyServes(list);
+    // positive-height serves, the high preset arcs or the backspin
+    // "Topspin loop" back. Only untouched built-ins are refreshed - a preset
+    // the user edited is not matched by the signature.
+    migrateLegacyPresets(list);
 
     savePresetsToStorage();
     return { added, updated };

@@ -3,7 +3,7 @@ import {
     B, LIMITS, calculateRPMs, reverseCalculate, makeBall, normalizeBall,
     bpmToFreq, freqToBpm, maxSpinFor, maxScatterFor, isMultiVariant, applyStarLevel
 } from './ball.js';
-import { MAX_STEPS_PER_DRILL, getPresetById, buildVariantStep, buildSequenceSteps, buildSingleBall } from './presets.js';
+import { MAX_STEPS_PER_DRILL, getPresetById, buildVariantStep, buildSequenceSteps, buildSingleBall, presetDisplayName } from './presets.js';
 import { sendPacket, packBall, bleState } from './bluetooth.js';
 import { showToast, clamp, toggleBodyScroll, drillKeyName } from './utils.js';
 import { t, drillDisplayName } from './i18n.js';
@@ -150,7 +150,13 @@ export function insertPresetIntoDrill(presetId, mode = 'single') {
     steps.forEach(step => tempDrillData.push(step));
 
     renderEditor();
-    showToast(t('toast.ballsAdded', { n: steps.length, name: preset.name }));
+    // Three modes, three different shapes, so one "+N balls" line described
+    // two of them wrongly: variants is ONE step holding N variants (the runner
+    // picks one at random per repetition), not N balls in a row.
+    const name = presetDisplayName(preset);
+    if (mode === 'variants') showToast(t('toast.variantsAdded', { n: steps[0].length, name }));
+    else if (mode === 'sequence') showToast(t('toast.stepsAdded', { n: steps.length, name }));
+    else showToast(t('toast.ballsAdded', { n: steps.length, name }));
     return steps.length;
 }
 

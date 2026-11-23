@@ -305,10 +305,37 @@ test('the active flag is 1, never undefined', () => {
 
 // --- the matcher ------------------------------------------------------------
 
-test('matching finds the shipped preset a sentence means', () => {
-    const m = M.matchPreset(T.parseUtterance('saque corto a la derecha').intents[0], library);
-    assert.ok(m, JSON.stringify(M.rankPresets(T.parseUtterance('saque corto a la derecha').intents[0], library)));
-    assert.equal(m.preset.id, 'preset_short_under');
+test('a short serve finds a short serve preset, never a rally ball', () => {
+    // The retune moved the serves onto the validated two-bounce recipe
+    // (short_under 2/5, short_side 2.5/4). Both are backspin serves with a
+    // Short depth and a negative height; the sidespin one sits nearer the
+    // role's nominal speed of 4.5, so it is the one that wins now. Before the
+    // retune the two scored identically and the ORDER of the library decided,
+    // which is why this expected `preset_short_under`. What has not moved is
+    // the half of the library: a serve sentence selects a serve preset.
+    const intent = T.parseUtterance('saque corto a la derecha').intents[0];
+    const m = M.matchPreset(intent, library);
+    assert.ok(m, JSON.stringify(M.rankPresets(intent, library)));
+    assert.equal(m.preset.id, 'preset_short_side', JSON.stringify(m.preset));
+    assert.ok(M.isServePreset(m.preset), 'a two-bounce serve');
+    assert.ok(m.preset.depths.some(d => d.label === 'Short'), 'and it claims the depth word');
+});
+
+test('a rally ball is never offered for a serve', () => {
+    // The mirror of "a two-bounce serve is never offered as a rally stroke".
+    // While the serves were fast this hole was invisible; once their speed is
+    // the validated 2-3, a 5-speed drive is closer to the role's nominal 4.5
+    // and carries a Short depth label too, so "saque corto" selected a Fast
+    // drive and the readout named it.
+    for (const said of ['saque corto a la derecha', 'saque largo al reves', 'saque cortado corto al reves']) {
+        const intent = T.parseUtterance(said).intents[0];
+        const ranked = M.rankPresets(intent, library, 20);
+        assert.ok(ranked.length, `${said}: serve presets remain`);
+        const rally = ranked.filter(r => !M.isServePreset(library.find(p => p.id === r.id)));
+        assert.deepEqual(rally.map(r => r.id), [], `${said} ranking`);
+        const plan = C.buildPlan({ intents: [intent], presets: library });
+        assert.ok(plan.steps[0][0][B.HEIGHT] < 0, `${said} -> ${plan.steps[0][0][B.HEIGHT]}`);
+    }
 });
 
 test('matching is geometric, not by name', () => {

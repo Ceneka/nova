@@ -242,7 +242,8 @@ test('an existing library refreshes untouched built-in serves, never edits', () 
     const short = P.getPresetById('preset_short_under');
     assert.equal(short.name, 'My short serve', 'a renamed built-in keeps its name');
     assert.equal(short.type, 'back');
-    assert.deepEqual(short.depths.map(d => d.height), [-35, -40, -45]);
+    assert.equal(short.speed, 2, 'and gets the validated two-bounce pace');
+    assert.deepEqual(short.depths.map(d => d.height), [-35, -37], 'and the short half of the band');
 
     const long = P.getPresetById('preset_long_under');
     assert.equal(long.speed, 9, 'a hand-edited built-in is left alone');
@@ -263,7 +264,125 @@ test('an old preset export cannot put the positive serves back', () => {
     P.mergePresets([oldShort]);
     const p = P.getPresetById('preset_short_under');
     assert.equal(p.type, 'back');
-    assert.deepEqual(p.depths.map(d => d.height), [-35, -40, -45]);
+    assert.deepEqual(p.depths.map(d => d.height), [-35, -37]);
+});
+
+test('the stored backspin Topspin loop recovers its topspin', () => {
+    // F1: `preset_loop.type` was corrected to 'top' in the shipped library, but
+    // the migration only knew about the serves. Every install that predated the
+    // fix - and every old export - kept a backspin ball under a name that says
+    // Topspin, and the matcher scored it as a backspin preset.
+    const legacyLoop = preset({
+        id: 'preset_loop', name: 'Topspin loop', builtIn: true,
+        speed: 4, spin: 3.5, type: 'back', height: 60, bpm: 60,
+        placements: [{ label: 'BH', drop: -10 }, { label: 'Center', drop: -5 }, { label: 'FH', drop: 0 }],
+        depths: [{ label: 'Short', height: 40 }, { label: 'Mid', height: 60 }, { label: 'Long', height: 80 }]
+    });
+
+    store.set('nova_ball_presets', JSON.stringify([legacyLoop]));
+    P.loadPresets();
+    const stored = P.getPresetById('preset_loop');
+    assert.equal(stored.type, 'top', 'a stored legacy loop is repaired on load');
+    assert.deepEqual(stored.depths.map(d => d.height), [10, 20, 30], 'and moved onto the factory loop arc');
+
+    // ...and the same recipe arriving as an import, which is how the user's own
+    // export would put it back.
+    P.setPresets(P.DEFAULT_PRESETS.map(P.clonePreset));
+    P.mergePresets([legacyLoop]);
+    assert.equal(P.getPresetById('preset_loop').type, 'top', 'an imported legacy loop is repaired too');
+});
+
+test('an existing install refreshes untouched rally defaults, never an edited one', () => {
+    const oldDrive = preset({
+        id: 'preset_fast_drive', name: 'Fast drive', builtIn: true,
+        speed: 5, spin: 3, type: 'top', height: 55, bpm: 72,
+        placements: [{ label: 'BH', drop: -10 }, { label: 'Center', drop: -5 }, { label: 'FH', drop: 0 }],
+        depths: [{ label: 'Short', height: 35 }, { label: 'Mid', height: 55 }, { label: 'Long', height: 75 }]
+    });
+    // Same recipe, but the user moved the height: their edit must win.
+    const tunedLoop = preset({
+        id: 'preset_loop', name: 'Topspin loop', builtIn: true,
+        speed: 4, spin: 3.5, type: 'top', height: 42, bpm: 60,
+        placements: [{ label: 'BH', drop: -10 }, { label: 'Center', drop: -5 }, { label: 'FH', drop: 0 }],
+        depths: [{ label: 'Short', height: 22 }, { label: 'Mid', height: 42 }, { label: 'Long', height: 62 }]
+    });
+
+    store.set('nova_ball_presets', JSON.stringify([oldDrive, tunedLoop]));
+    P.loadPresets();
+
+    const drive = P.getPresetById('preset_fast_drive');
+    assert.equal(drive.height, 30, 'an untouched high-arc drive is refreshed');
+    assert.deepEqual(drive.depths.map(d => d.height), [20, 30, 40]);
+    assert.deepEqual(drive.placements.map(p => p.drop), [-5, 0, 5], 'and its FH is really the forehand');
+
+    assert.equal(P.getPresetById('preset_loop').height, 42, 'a preset the user tuned is untouched');
+});
+
+test('the shipped rally presets sit on the factory arcs, anchored on centre', () => {
+    const arcs = {
+        preset_fast_drive: [30, [20, 30, 40]],
+        preset_loop: [20, [10, 20, 30]],
+        preset_heavy_push: [35, [25, 35, 45]],
+        preset_safe_push: [30, [20, 30, 40]]
+    };
+    for (const [id, [height, depths]] of Object.entries(arcs)) {
+        const p = P.DEFAULT_PRESETS.find(x => x.id === id);
+        assert.equal(p.height, height, `${id} base height`);
+        assert.deepEqual(p.depths.map(d => d.height), depths, `${id} depth axis`);
+        // Anchored on 0: "FH" at +5 is the forehand (F5). Anchored on -5 the
+        // whole set shifted a column and "FH" landed on the centre line.
+        assert.equal(p.drop, 0, `${id} base drop`);
+        assert.deepEqual(p.placements.map(pl => pl.drop), [-5, 0, 5], `${id} placements`);
+    }
+});
+
+test('the two serve bands are disjoint and each claims its own depth words', () => {
+    // P6: short and long used to expand to the SAME -35/-40/-45, so the two
+    // presets were the same three balls at different speeds. Each band is now
+    // the half its name claims, and it carries only the depth words it can
+    // honestly answer - the matcher scores a serve against the LABEL.
+    const short = P.DEFAULT_PRESETS.find(p => p.id === 'preset_short_under');
+    const long = P.DEFAULT_PRESETS.find(p => p.id === 'preset_long_under');
+
+    assert.deepEqual(short.depths.map(d => d.height), [-35, -37]);
+    assert.deepEqual(long.depths.map(d => d.height), [-43, -45]);
+    assert.deepEqual(short.depths.map(d => d.label), ['Short', 'Mid']);
+    assert.deepEqual(long.depths.map(d => d.label), ['Mid', 'Long']);
+
+    const shortHeights = P.buildPresetBalls(P.normalizePreset(short)).map(b => b[B.HEIGHT]);
+    const longHeights = P.buildPresetBalls(P.normalizePreset(long)).map(b => b[B.HEIGHT]);
+    assert.ok(shortHeights.every(h => h > -41), 'the short preset contains no long serve');
+    assert.ok(longHeights.every(h => h < -41), 'the long preset contains no short serve');
+    assert.equal(shortHeights.length, 6, '3 placements x 2 depths');
+});
+
+test('presetDisplayName translates the label, never the stored name', () => {
+    // English is the default language in this suite, so the dictionary value
+    // for a shipped preset IS its shipped name - the point here is that a
+    // rename falls through and a custom preset is never relabelled.
+    const shipped = P.DEFAULT_PRESETS.find(p => p.id === 'preset_short_under');
+    assert.equal(P.presetDisplayName(shipped), 'Short under serve');
+
+    const renamed = { ...shipped, name: 'Mi saque cortito' };
+    assert.equal(P.presetDisplayName(renamed), 'Mi saque cortito');
+
+    const custom = { ...shipped, id: 'preset_mine', name: 'Mío', builtIn: false };
+    assert.equal(P.presetDisplayName(custom), 'Mío');
+
+    // The record itself is untouched by any of this: the helper is a label,
+    // never a rename.
+    assert.equal(shipped.name, 'Short under serve');
+    assert.equal(P.clonePreset(shipped).name, 'Short under serve');
+});
+
+test('every shipped preset id has a display name in both languages', async () => {
+    const { es } = await import('../v2/js/locales/es.js');
+    const { en } = await import('../v2/js/locales/en.js');
+    for (const p of P.DEFAULT_PRESETS) {
+        assert.equal(en.preset.builtin[p.id], p.name, `${p.id} keeps its English name`);
+        assert.ok(es.preset.builtin[p.id] && es.preset.builtin[p.id] !== p.name,
+            `${p.id} has a Spanish label`);
+    }
 });
 
 test('merge skips name clashes and refreshes built-ins', () => {
@@ -366,7 +485,10 @@ test('the shipped library expands to something sane', () => {
             `${p.name} is already within the spin limit`);
 
         const balls = P.buildPresetBalls(clean);
-        assert.equal(balls.length, 9, `${p.name} yields 3x3`);
+        // Every shipped preset still varies on both axes; a serve claims two
+        // depths (its own half of the band) and everything else three.
+        const depths = p.depths.length;
+        assert.equal(balls.length, 3 * depths, `${p.name} yields 3 x ${depths}`);
         for (const b of balls) {
             assert.ok(b[B.HEIGHT] >= -50 && b[B.HEIGHT] <= 100, `${p.name} height in range`);
             assert.ok(b[B.DROP] >= -10 && b[B.DROP] <= 10, `${p.name} drop in range`);

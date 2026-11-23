@@ -227,6 +227,12 @@ export const en = {
             one: '{n} ball',
             other: '{n} balls'
         },
+        // A preset's cross-product. "9 balls" read as "nine runs of this ball",
+        // which is the opposite of what a variant step does.
+        countCombinations: {
+            one: '{n} combination',
+            other: '{n} combinations'
+        },
     },
 
     // --- presetUi.js + presets.js: the preset sheet and editor. ---
@@ -241,19 +247,44 @@ export const en = {
         depthHint: 'How far the ball carries. Use this to go short / mid / long off the same serve.',
         addDepth: '+ Add depth',
         useStandardDepths: 'Use Short / Mid / Long',
-        addBall: '+ Ball',
-        variants: 'Variants',
-        sequence: 'Sequence',
+        useServeDepths: 'Use serve short / mid / long',
+        overrideDrop: 'The base drop only reaches “+ Ball”: the placement axis below decides the rest.',
+        overrideHeight: 'The base height only reaches “+ Ball”: the depth axis below decides the rest.',
+        // Each insert button states the shape it produces. Three buttons with
+        // one "9 balls" line above them read as three ways to add nine balls.
+        addBallOne: '+ Ball · 1',
+        addVariants: 'Variants · 1 step, {n} random',
+        addSequence: {
+            one: 'Sequence · {n} step',
+            other: 'Sequence · {n} steps'
+        },
         empty: 'No presets yet.<br> Create one here, or save any ball from the drill editor as a preset.',
         titleOpenDrill: 'Open a drill to add presets',
         titleDrillFull: 'Drill is full ({max} balls)',
+        bannerOpenDrill: 'Open a drill to add presets.',
+        bannerFull: 'This drill is full ({max} balls). Remove one to make room.',
+        bannerRoom: 'Only {n} steps left in this drill: the longer sequences do not fit.',
         editTitle: 'Edit preset',
         spot: 'Spot {n}',
         depthLabel: 'Depth {n}',
         addsOneBall: 'Adds 1 ball',
         addsBalls: 'Adds {n} balls ({placements} placements x {depths} depths)',
         describe: 'Speed {speed} · Spin {spin} · {type} · {bpm} bpm',
-        newName: 'New preset'
+        newName: 'New preset',
+        // Display names for an untouched built-in, exactly like the factory
+        // drill labels: the STORED name is English (see presetDisplayName) and
+        // only the label on a card moves. Listed by id, so a rename or a
+        // retune the user made keeps their own name.
+        builtin: {
+            preset_short_under: 'Short under serve',
+            preset_long_under: 'Long under serve',
+            preset_short_side: 'Short sidespin serve',
+            preset_long_side: 'Long sidespin serve',
+            preset_heavy_push: 'Heavy backspin push',
+            preset_safe_push: 'Safe push',
+            preset_fast_drive: 'Fast drive',
+            preset_loop: 'Topspin loop'
+        }
     },
 
     // --- i18n.js: the built-in preset axis labels. Translated at render time
@@ -599,6 +630,17 @@ export const en = {
         ballsAdded: {
             one: '+{n} ball from “{name}”',
             other: '+{n} balls from “{name}”'
+        },
+        // One step per combination, in order.
+        stepsAdded: {
+            one: '{n} step from “{name}”',
+            other: '{n} steps from “{name}”'
+        },
+        // ONE step holding every combination; the runner picks one at random
+        // on each repetition. The old "+1 ball" for this was simply wrong.
+        variantsAdded: {
+            one: '1 step with {n} variant from “{name}”',
+            other: '1 step with {n} variants from “{name}”'
         },
         scatterLimit: 'Limit is {n} for this Drop position',
         cannotDeleteLastBall: 'Cannot delete last ball',

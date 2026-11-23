@@ -77,6 +77,23 @@ export function isServePreset(preset) {
 }
 
 /**
+ * Is this preset in the right half of the library for this intent?
+ *
+ * Two-bounce serves and rally balls are different objects, and the rule has to
+ * hold in BOTH directions. Refusing a serve preset for a rally stroke was
+ * always here; the mirror was missing, and it was invisible while the shipped
+ * serves were fast: a "saque corto" scored against a Fast drive on speed and a
+ * Short depth label and lost only by the ordering of the library. Once the
+ * serves moved onto the validated two-bounce recipe (speed 2-3 against the
+ * role's nominal 4.5) a rally preset beat them on the intensity term, so a
+ * serve sentence selected a drive - the ball still came out with the serve's
+ * height, but with a drive's pace and a drive's name on the readout.
+ */
+function inRolePool(intent, preset) {
+    return intent.role === 'serve' ? isServePreset(preset) : !isServePreset(preset);
+}
+
+/**
  * How far the preset's spin is from the rotation that was asked for.
  *
  * "cortado" asks for backspin, and backspin is a ball with some on it - so
@@ -183,10 +200,9 @@ export function matchPreset(intent, presets, { threshold = MATCH_THRESHOLD } = {
     let best = null;
     for (const preset of presets) {
         if (!preset || typeof preset !== 'object') continue;
-        // A two-bounce serve is not a candidate for a rally stroke. The
-        // compiler would otherwise inherit its negative height and play a
-        // serve as a drive; a fallback ball with the right sign is better.
-        if (intent.role !== 'serve' && isServePreset(preset)) continue;
+        // A two-bounce serve is not a candidate for a rally stroke, and a
+        // rally ball is not a candidate for a serve. See inRolePool().
+        if (!inRolePool(intent, preset)) continue;
         const { score, parts, relevant } = scorePreset(intent, preset);
         if (!best || score < best.score) best = { preset, score, parts, relevant };
     }
@@ -203,7 +219,7 @@ export function rankPresets(intent, presets, limit = 5) {
     if (!intent || !Array.isArray(presets)) return [];
     return presets
         .filter(p => p && typeof p === 'object')
-        .filter(p => intent.role === 'serve' || !isServePreset(p))
+        .filter(p => inRolePool(intent, p))
         .map(preset => ({ preset, ...scorePreset(intent, preset) }))
         .sort((a, b) => a.score - b.score)
         .slice(0, limit)
