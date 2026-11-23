@@ -168,6 +168,14 @@ export const DEFAULT_PRESETS = [
  * every value is one nobody edited, so replacing it is safe. A preset the user
  * moved, retuned or renamed is left alone - their edits win.
  *
+ * **The axis labels are part of the signature.** They are stored user data
+ * (the preset editor writes one on every keystroke, and only the read-only
+ * chips translate them), so a preset whose axis says "Rev. / Centro / Der." is
+ * somebody's edit even when every number is still the old recipe. Matching on
+ * numbers alone replaced "Corto / Medio / Largo" with BH / Center / FH and the
+ * old height along with them - the rename is the one thing the migration was
+ * supposed to preserve, so a mismatch here wins over the recipe fix.
+ *
  * An id may hold more than one signature, because a recipe can have shipped in
  * more than one shape and each of those was still "nobody has touched this":
  *
@@ -184,37 +192,42 @@ export const DEFAULT_PRESETS = [
  * report of the problem changed only the base height (30 -> -30) and left the
  * positive depth axis behind. That is still the unmodified old recipe.
  */
+const PLACEMENT_LABELS = ['BH', 'Center', 'FH'];
+// Every legacy signature below shipped with the three rally depth labels; the
+// two-entry serve bands are the CURRENT shapes, which are never migrated.
+const RALLY_LABELS = rallyBand(0).map(d => d.label);             // Short, Mid, Long
+
 const LEGACY_PRESETS = {
     preset_short_under: [
-        { speed: 4, spin: 1.5, type: 'top', bpm: 60, heights: [30, -30], depths: [10, 30, 50], drops: [-5, 0, 5] },
-        { speed: 4, spin: 1.5, type: 'back', bpm: 60, heights: [-35], depths: [-35, -40, -45], drops: [-5, 0, 5] }
+        { speed: 4, spin: 1.5, type: 'top', bpm: 60, heights: [30, -30], depths: [10, 30, 50], drops: [-5, 0, 5], depthLabels: RALLY_LABELS },
+        { speed: 4, spin: 1.5, type: 'back', bpm: 60, heights: [-35], depths: [-35, -40, -45], drops: [-5, 0, 5], depthLabels: RALLY_LABELS }
     ],
     preset_long_under: [
-        { speed: 5, spin: 1, type: 'top', bpm: 60, heights: [55], depths: [35, 55, 75], drops: [-5, 0, 5] },
-        { speed: 5, spin: 1, type: 'back', bpm: 60, heights: [-45], depths: [-35, -40, -45], drops: [-5, 0, 5] }
+        { speed: 5, spin: 1, type: 'top', bpm: 60, heights: [55], depths: [35, 55, 75], drops: [-5, 0, 5], depthLabels: RALLY_LABELS },
+        { speed: 5, spin: 1, type: 'back', bpm: 60, heights: [-45], depths: [-35, -40, -45], drops: [-5, 0, 5], depthLabels: RALLY_LABELS }
     ],
     preset_short_side: [
-        { speed: 5, spin: 3, type: 'back', bpm: 66, heights: [25], depths: [5, 25, 45], drops: [-5, 0, 5] },
-        { speed: 5, spin: 3, type: 'back', bpm: 66, heights: [-35], depths: [-35, -40, -45], drops: [-5, 0, 5] }
+        { speed: 5, spin: 3, type: 'back', bpm: 66, heights: [25], depths: [5, 25, 45], drops: [-5, 0, 5], depthLabels: RALLY_LABELS },
+        { speed: 5, spin: 3, type: 'back', bpm: 66, heights: [-35], depths: [-35, -40, -45], drops: [-5, 0, 5], depthLabels: RALLY_LABELS }
     ],
     preset_long_side: [
-        { speed: 6, spin: 3.5, type: 'back', bpm: 60, heights: [55], depths: [35, 55, 75], drops: [-5, 0, 5] },
-        { speed: 6, spin: 3.5, type: 'back', bpm: 60, heights: [-45], depths: [-35, -40, -45], drops: [-5, 0, 5] }
+        { speed: 6, spin: 3.5, type: 'back', bpm: 60, heights: [55], depths: [35, 55, 75], drops: [-5, 0, 5], depthLabels: RALLY_LABELS },
+        { speed: 6, spin: 3.5, type: 'back', bpm: 60, heights: [-45], depths: [-35, -40, -45], drops: [-5, 0, 5], depthLabels: RALLY_LABELS }
     ],
     // The rally presets only ever shipped once each, at the high arcs and on
     // the -5 anchor that put "FH" on the centre line.
     preset_heavy_push: [
-        { speed: 1.5, spin: 4, type: 'back', bpm: 45, heights: [45], depths: [25, 45, 65], drops: [-10, -5, 0] }
+        { speed: 1.5, spin: 4, type: 'back', bpm: 45, heights: [45], depths: [25, 45, 65], drops: [-10, -5, 0], depthLabels: RALLY_LABELS }
     ],
     preset_safe_push: [
-        { speed: 1.5, spin: 1, type: 'top', bpm: 40, heights: [40], depths: [20, 40, 60], drops: [-10, -5, 0] }
+        { speed: 1.5, spin: 1, type: 'top', bpm: 40, heights: [40], depths: [20, 40, 60], drops: [-10, -5, 0], depthLabels: RALLY_LABELS }
     ],
     preset_fast_drive: [
-        { speed: 5, spin: 3, type: 'top', bpm: 72, heights: [55], depths: [35, 55, 75], drops: [-10, -5, 0] }
+        { speed: 5, spin: 3, type: 'top', bpm: 72, heights: [55], depths: [35, 55, 75], drops: [-10, -5, 0], depthLabels: RALLY_LABELS }
     ],
     preset_loop: [
-        { speed: 4, spin: 3.5, type: 'back', bpm: 60, heights: [60], depths: [40, 60, 80], drops: [-10, -5, 0] },
-        { speed: 4, spin: 3.5, type: 'top', bpm: 60, heights: [60], depths: [40, 60, 80], drops: [-10, -5, 0] }
+        { speed: 4, spin: 3.5, type: 'back', bpm: 60, heights: [60], depths: [40, 60, 80], drops: [-10, -5, 0], depthLabels: RALLY_LABELS },
+        { speed: 4, spin: 3.5, type: 'top', bpm: 60, heights: [60], depths: [40, 60, 80], drops: [-10, -5, 0], depthLabels: RALLY_LABELS }
     ]
 };
 
@@ -222,6 +235,11 @@ const sameNumbers = (a, b) => Array.isArray(a)
     && Array.isArray(b)
     && a.length === b.length
     && a.every((v, i) => Number(v) === Number(b[i]));
+
+/** The labels an axis shipped with. A renamed one is user data, not a recipe. */
+const sameLabels = (axis, expected) => Array.isArray(axis)
+    && axis.length === expected.length
+    && axis.every((entry, i) => entry && String(entry.label) === expected[i]);
 
 function matchesLegacySignature(preset, sig) {
     return preset
@@ -231,7 +249,9 @@ function matchesLegacySignature(preset, sig) {
         && Number(preset.bpm) === sig.bpm
         && sig.heights.includes(Number(preset.height))
         && sameNumbers((preset.depths || []).map(d => d.height), sig.depths)
-        && sameNumbers((preset.placements || []).map(p => p.drop), sig.drops);
+        && sameNumbers((preset.placements || []).map(p => p.drop), sig.drops)
+        && sameLabels(preset.placements, PLACEMENT_LABELS)
+        && sameLabels(preset.depths, sig.depthLabels);
 }
 
 /**

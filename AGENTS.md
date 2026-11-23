@@ -240,6 +240,12 @@ replaces a built-in only when it is byte-identical to a signature in
 than one shape (the positive-height serves, the first serve band, the backspin
 "Topspin loop", the high rally arcs). A preset the user retuned is never
 matched, and names are preserved because a rename is not a retune.
+**The axis labels are part of the signature, not a detail it preserves.** They
+are stored user data: the preset editor writes one on every keystroke and only
+the read-only chips translate them. Matching on numbers alone replaced a
+built-in whose only edit was "Rev. / Centro / Der." — labels, height and recipe
+— with the shipped default, so a renamed axis now disqualifies the preset from
+migration and the labels win over the recipe fix.
 `preset_loop` is in that table for a reason: its `type` was corrected to `top`
 in `DEFAULT_PRESETS` while the migration only knew about serves, so every
 existing install — and every old export — still played backspin for a preset
@@ -514,6 +520,15 @@ Rules that have bitten people before:
   subtractions, so a 23- or 25-hour DST day neither creates a gap nor counts a
   day twice. Today without training does not break yesterday's run; the streak
   is lost once a whole day has gone by.
+- **A bucket is a local midnight, built with `setDate`, not `today - i * 86400000`.**
+  A local day is 23 or 25 hours long across a DST change, so subtracting fixed
+  milliseconds from midnight landed at 23:00 the day before in spring (14 March
+  had no day number at all; every bar before it printed a day early) and at
+  01:00 in autumn (a session in the first hour of the oldest day fell before
+  `first` and was dropped, costing a day of streak). `getDailySeries(days, now)`,
+  `getWeekTotals(days, now)` and `getStreak(days, now)` take an injectable clock
+  so `tests/stats.test.mjs` can stand on both transitions under
+  `TZ=America/New_York` without moving the real one.
 - `MAX_SESSIONS` (500) is ~100 KB, deliberately a fraction of the ~5 MB
   budget that has to stay free for drills and presets.
 
@@ -768,7 +783,10 @@ ball. `openDrill()` borrows the same scratch copy the assistant's panel makes an
 through `openDrill()`) never had the bug. The editor titles an `ai_` key with the
 record's own name; the key is a clock stamp and must never be shown. Saving from
 there writes back through `updateAiDrillSteps()` and nowhere else, so an edited
-AI drill stays out of `custom_drills` and out of the shared CSV. The play disc on
+AI drill stays out of `custom_drills` and out of the shared CSV. `saveDrillChanges()`
+refuses, says so and closes when `currentDrills[key]` is missing rather than
+throwing on `currentDrills[key].random` - the scratch copy is the one thing that
+can be gone and it used to fail with no toast at all. The play disc on
 that row is `handleDrillClick()`, the same one every other row has: connected it
 plays, disconnected it connects first instead of answering "not connected".
 
@@ -1087,6 +1105,14 @@ on, so the drill overruns its own timer while nobody is looking.
 
 Rules that have bitten people before:
 
+- **A test that swaps the fake `navigator.wakeLock` must let the real request
+  settle first.** `acquireScreenLock()` shares ONE in-flight request, so a real
+  `request('screen')` started by an earlier `openAiView()` (about a second of
+  virtual time) was still pending when the suite installed the fake: the next
+  open returned the old promise, the fake's `request` was never called, and
+  `held` was false at the assertion. It failed roughly once in ten runs.
+  `tests/integration.html` awaits `LOCK.acquireScreenLock()` and then
+  `LOCK.releaseScreenLock()` before defining the fake - no sleep, no guessing.
 - **Arming is a tap, and the state is visible in words.** One tap means "the
   microphone is open from now on"; tapping again closes it. Anything that makes
   you re-trigger the wake word by hand is not a wake word. An armed mic that is
@@ -1693,6 +1719,21 @@ Rules that have bitten people before:
   Delete and the tests use. Deleting a ball is the opposite trade — immediate,
   with a `Bola eliminada · Deshacer` toast (`showToast(text, { label, onClick })`,
   the only action the toast carries).
+- **The Undo belongs to the drill it was deleted from.** The toast outlives the
+  editor, and `tempDrillData` is a module variable every `openEditor()` replaces:
+  the closure used to splice into whatever drill was open when it was tapped, so
+  delete → close → open a factory drill → Undo inserted the ball into that
+  factory drill. It captures the key and the array, refuses unless both are
+  still the same, and `closeEditor()` removes the action entirely (the text
+  stays - the ball really was deleted).
+- **Save never throws on a record that is gone.** `currentDrills` is the
+  editor's whole model, so a key with no record means the drill no longer
+  exists; `saveDrillChanges()` says so and closes instead of dying on
+  `currentDrills[key].random` with no toast.
+- **A rename dispatches `drill-renamed` `{from, to}`.** The key is storage and a
+  rename mints a new one, so anything holding the old key has to be told; the
+  favourite is the only thing that does. `drills-updated` carries
+  `{removed: key}` on a delete for the same reason.
 
 The modal footer is still four controls because they are four different jobs,
 but only Save is filled; Delete is a borderless red glyph and Test drill is an
@@ -1725,6 +1766,18 @@ favourites view.
 - **Unknown keys are skipped when rendering, never deleted on read.** The drill
   can come back (a restore, a re-import), and a list that prunes itself cannot
   survive one. Keys are compared, never interpolated into a selector.
+- **A rename moves the favourite; a delete retires it.** Both events come from
+  `editor.js` (`drill-renamed` and `drills-updated` with `{removed}`) because
+  this module cannot import the editor. Without the first, the star stayed on
+  the dead key: the renamed drill was missing from the Favourites view while its
+  editor showed a lit star, and tapping it wrote the ghost back. A key that no
+  longer resolves is still kept for a restore - only an explicit delete prunes.
+- **The star re-resolves on `drills-updated`.** The editor title is the only
+  handle this module has on the open drill, and a rename changes it.
+- **The 201st favourite is refused, not stored and trimmed on reload.** `read()`
+  caps at `MAX` (200) in insertion order, so accepting one more meant the newest
+  was the one that disappeared next time - after a toast said it was added.
+  `toggleFavourite()` returns `null` and the caller explains the limit.
 - **The editor does not know the star exists.** `favourites.js` resolves the
   open drill from the title the editor already renders (`drillDisplayName(key)`,
   or the custom name) using the `drill-editor-state` event, and hides the star
@@ -1974,7 +2027,8 @@ load-bearing rather than taste:
   `factoryReset()` wipes all of them (it calls `localStorage.clear()`; the key
   list here is documentation, not a second implementation).
   `nova_api_base` is developer-only — there is no UI that writes it.
-  `nova_training_prefs` is local-only on purpose — see "The run screen".
+  `nova_training_prefs` is local-only on purpose — see "The run screen" — and is
+  in `LOCAL_ONLY_KEYS` and pinned by `tests/account.test.mjs`, like the square.
 - **Styling**: CSS custom properties (`--primary`, `--surface`, `--danger`,
   …) so all four themes work for free. Never hardcode a colour in JS — see
   Design for the tokens and the rules behind them.
@@ -2323,6 +2377,22 @@ that presented as "nothing happens, click Connect again":
 `setConnectTimeouts()` exists so the watchdogs can be tested without a 10s
 wait, and `setAdvertiseWait()` for the same reason - the reconnect path must not
 add a second to every Connect. Do not remove either as "test-only cruft".
+
+**The teardown flag is consumed where the EVENT arrives, not at the call site.**
+`gattserverdisconnected` is delivered from a queued task (the spec fires it
+after `disconnect()` returns), so `dropLink()`/`disconnectDevice()` only ever
+SET `teardownExpected`, and `onDisconnect()` reads it into a local and clears
+it. Resetting it synchronously made every teardown look unexpected: a failed
+connect announced `robot-link-lost`, replaced the handshake explanation with
+"Disconnected" in the one toast, and left the status row without its error.
+The expected branch also only reports "Disconnected" from `ready` - a failure
+that has already set `error` keeps it, because the queued event arrives after
+`failConnect()` finished talking. Set the flag only when a `disconnect()` is
+actually called; otherwise it leaks into the next session's real drop.
+
+The fake takes `asyncDisconnect: true`, which fires the event on a later task
+like real Chrome. The suite's default stays synchronous so the older checks
+read as they always did, and the teardown block runs both timings.
 
 **`sendPacket()` queues writes on one promise chain, and a rejected link poisons
 it.** A packet that was queued for a link that has already gone leaves

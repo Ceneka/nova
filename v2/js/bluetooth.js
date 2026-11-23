@@ -172,13 +172,22 @@ function describeConnectError(e) {
 /** Put the radio and the module state back without telling the user anything. */
 function dropLink() {
     clearWatchdog();
-    teardownExpected = true;
+    // The flag is set only when a disconnect is actually requested, and it is
+    // consumed where the EVENT arrives (onDisconnect), never here.
+    // `gattserverdisconnected` is delivered from a queued task - the Web
+    // Bluetooth spec fires it after `disconnect()` returns - so clearing it
+    // synchronously made every teardown look unexpected: a failed connect
+    // announced `robot-link-lost` and replaced its own explanation with
+    // "Disconnected".
     try {
         if (bleState.device && bleState.device.gatt && bleState.device.gatt.connected) {
+            teardownExpected = true;
             bleState.device.gatt.disconnect();
         }
-    } catch { /* the link was already gone */ }
-    teardownExpected = false;
+    } catch {
+        // The link was already gone, so no event is coming to consume it.
+        teardownExpected = false;
+    }
 
     bleState.device = null;
     bleState.writeChar = null;
@@ -303,18 +312,24 @@ export async function connectDevice() {
 }
 
 export function disconnectDevice() {
-    teardownExpected = true;
+    // Set just before the disconnect() that will fire the event; onDisconnect()
+    // is what clears it, because that event is a later task.
     try {
         if (bleState.device && bleState.device.gatt && bleState.device.gatt.connected) {
+            teardownExpected = true;
             bleState.device.gatt.disconnect();
         }
-    } finally {
+    } catch {
         teardownExpected = false;
     }
 }
 
 function onDisconnect() {
     clearWatchdog();
+    // Consume the flag HERE, not at the call sites: this event is delivered
+    // from a queued task, so a synchronous reset meant it was never seen.
+    const expected = teardownExpected;
+    teardownExpected = false;
     // Every path that ends a connection funnels through here, including an
     // unexpected drop, so this is the one place the session has to be sealed.
     // It is a no-op when no session was ever opened (a failed connect).
@@ -323,8 +338,14 @@ function onDisconnect() {
     bleState.writeChar = null;
     bleState.handshakeState = 'disconnected';
 
-    if (teardownExpected) {
-        setPhase('disconnected', t('status.disconnected'));
+    if (expected) {
+        // A teardown we started. It is a plain "Disconnected" only when there
+        // was a live link to tear down; a failed connect has already put its
+        // own explanation on screen, and rewriting the phase here (with the
+        // one shared toast) replaced "the robot did not finish authorising"
+        // with "Disconnected", which is what sent users tapping Connect again
+        // with nothing to act on.
+        if (bleState.phase === 'ready') setPhase('disconnected', t('status.disconnected'));
         return;
     }
 

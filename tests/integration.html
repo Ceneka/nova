@@ -318,7 +318,7 @@ import { B, normalizeBall, makeBall, freqToBpm, applyStarLevel } from '../../v2/
 import { getRobotPosition, setRobotPosition, forgetRobotPosition, normalizePosition, migrateLegacyPosition, applyRobotPosition, positionRow, positionCol, STORAGE_KEY, LEGACY_STORAGE_KEY } from '../../v2/js/robotPosition.js';
 import { asciiSlug, drillKeyName } from '../../v2/js/utils.js';
 import { DEFAULT_DRILLS, CATEGORIES, MSG_DONE } from '../../v2/js/constants.js';
-import { bleState, connectDevice, setConnectTimeouts, setAdvertiseWait, packBall } from '../../v2/js/bluetooth.js';
+import { bleState, connectDevice, disconnectDevice, setConnectTimeouts, setAdvertiseWait, packBall } from '../../v2/js/bluetooth.js';
 import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary, switchTab, toggleMenu, handleDrillClick, getPendingDrill, setPendingStartTimeout, cancelPendingDrill, setFavouritesView, isFavouritesView, renderFavouritesList } from '../../v2/js/ui.js';
 import * as FAV from '../../v2/js/favourites.js';
 import { isDrillRunning, stopRun as stopRunner } from '../../v2/js/runner.js';
@@ -3610,6 +3610,16 @@ const defineWakeLock = (value) => {
     if (value === undefined) delete navigator.wakeLock;   // back to the prototype's
     else Object.defineProperty(navigator, 'wakeLock', { configurable: true, value });
 };
+// The tests above opened the panel with the REAL api in place, and a real
+// `request('screen')` takes about a second (virtual time) to settle. Swapping
+// the fake in while that request is still in flight was the flake: the module
+// shares ONE in-flight request, so the next open returned the old promise, the
+// fake's `request` was never called, and `held` was still false when the
+// assertion below ran. `acquireScreenLock()` hands back that shared promise, so
+// awaiting it here is how the test waits for the real API to settle - then the
+// hold is dropped and the fake starts from a clean slate. No sleep, no guess.
+await LOCK.acquireScreenLock();
+LOCK.releaseScreenLock();
 // `wakeLock` lives on Navigator.prototype, so there is no own descriptor to
 // save: defining an OWN property shadows it, and deleting the own property
 // puts the real one back. That is the whole save/restore.
@@ -3762,7 +3772,13 @@ function installFakeRobot({ replyToHandshake = true, serialOnSubscribe = true,
                             dropWriteChannel = false, gattError = null,
                             pickerError = null, pickerHangs = false,
                             replyToDrill = false, id = 'nova-test-id',
-                            getDevices = null, advertise = null } = {}) {
+                            getDevices = null, advertise = null,
+                            // Real Chrome delivers `gattserverdisconnected` from
+                            // a QUEUED task, not inside disconnect(). The default
+                            // keeps the old synchronous shape so existing checks
+                            // stay as they were; the teardown checks use the
+                            // async one, which is the timing that found the bug.
+                            asyncDisconnect = false } = {}) {
     const notifyHandlers = [];
     const fire = (bytes) => notifyHandlers.forEach(h => h({ target: { value: new DataView(bytes) } }));
     // Every packet the app writes, so a test can prove that a repeated run
@@ -3820,7 +3836,11 @@ function installFakeRobot({ replyToHandshake = true, serialOnSubscribe = true,
                 device.gatt.connected = true;
                 return { getPrimaryService: async () => ({ getCharacteristics: async () => chars }) };
             },
-            disconnect: () => { device.gatt.connected = false; (handlers.gattserverdisconnected || []).forEach(f => f()); }
+            disconnect: () => {
+                device.gatt.connected = false;
+                const fire = () => (handlers.gattserverdisconnected || []).forEach(f => f());
+                if (asyncDisconnect) setTimeout(fire, 0); else fire();
+            }
         }
     };
     if (advertise) {
@@ -3897,6 +3917,69 @@ ok('the button offers a retry', btnConnect.textContent === 'Retry', btnConnect.t
 ok('the button is clickable again', btnConnect.disabled === false);
 ok('isConnected stayed false throughout', bleState.isConnected === false);
 setConnectTimeouts(12000, 10000);
+
+// --- a failed connect says WHY, even after the async GATT event ------------
+//
+// Real Chrome delivers `gattserverdisconnected` from a QUEUED task, not inside
+// disconnect(). The flag that says "we asked for this teardown" used to be
+// reset synchronously at the call site, so the event always looked unexpected:
+// "Disconnected" replaced the handshake explanation in the one shared toast,
+// the status row lost its error state, and a failed connect announced
+// `robot-link-lost` as if a live drill had dropped.
+{
+    resetBle();
+    setConnectTimeouts(4000, 200);
+    installFakeRobot({ replyToHandshake: false, asyncDisconnect: true });
+    let lostDuringFail = 0;
+    const countLost = () => { lostDuringFail++; };
+    document.addEventListener('robot-link-lost', countLost);
+    await connectDevice();
+    await sleep(400);
+    document.removeEventListener('robot-link-lost', countLost);
+
+    eq('a handshake timeout still lands in the error state (async event)', bleState.phase, 'error');
+    ok('the status row keeps the failure, not "Disconnected"',
+       statusText.textContent === 'Connection failed', statusText.textContent);
+    ok('and the toast keeps the real explanation',
+       document.getElementById('toast').textContent === t('ble.noAuthorise'),
+       document.getElementById('toast').textContent);
+    eq('a failed connect does not announce a lost link', lostDuringFail, 0);
+    ok('the button still offers a retry', btnConnect.textContent === 'Retry', btnConnect.textContent);
+
+    // A deliberate Disconnect with the same timing is a teardown, not a loss.
+    resetBle();
+    installFakeRobot({ asyncDisconnect: true });
+    await connectDevice();
+    await sleep(40);
+    eq('the robot is ready before the deliberate disconnect', bleState.phase, 'ready');
+    let lostOnDisconnect = 0;
+    const countLost2 = () => { lostOnDisconnect++; };
+    document.addEventListener('robot-link-lost', countLost2);
+    disconnectDevice();
+    await sleep(40);
+    document.removeEventListener('robot-link-lost', countLost2);
+    eq('a deliberate Disconnect is reported as disconnected', bleState.phase, 'disconnected');
+    eq('and is not announced as a lost link', lostOnDisconnect, 0);
+
+    // ...but the robot actually going away still is. Consuming the flag must
+    // not swallow the one event runner.js needs.
+    resetBle();
+    const dropRobot = installFakeRobot({ asyncDisconnect: true });
+    await connectDevice();
+    await sleep(40);
+    eq('ready again for the unexpected drop', bleState.phase, 'ready');
+    let lostUnexpected = 0;
+    const countLost3 = () => { lostUnexpected++; };
+    document.addEventListener('robot-link-lost', countLost3);
+    dropRobot.gatt.disconnect();
+    await sleep(40);
+    document.removeEventListener('robot-link-lost', countLost3);
+    eq('an unexpected drop still announces itself', lostUnexpected, 1);
+    eq('and the phase goes to disconnected', bleState.phase, 'disconnected');
+
+    resetBle();
+    setConnectTimeouts(12000, 10000);
+}
 
 // --- dismissing the picker is not an error
 resetBle();
@@ -4435,6 +4518,104 @@ ok('every row is born in the offline state',
     eq('and the label goes back to the section name',
        document.getElementById('label-drill-selection').textContent, t('label.drillSelection'));
 
+    localStorage.removeItem('nova_favourites');
+    renderDrillButtons();
+}
+
+/* ---- 20f2b. the editor's Undo, rename and Save stay inside their drill ---- */
+//
+// Three bugs the reviews reproduced by hand, all of them "the editor writes
+// into whatever drill is open NOW":
+//   - the deleted-ball Undo spliced into `tempDrillData` after the editor had
+//     been closed and another drill opened (a factory one in the repro);
+//   - a rename minted a new key and left the favourite on the dead one;
+//   - Save threw on `currentDrills[key].random` when the record was gone.
+{
+    localStorage.removeItem('nova_favourites');
+    const ballA = makeBall({ speed: 4, spin: 2, type: 'top', height: 40, drop: 3, bpm: 60, reps: 2 });
+    const ballB = makeBall({ speed: 5, spin: 3, type: 'back', height: 30, drop: -3, bpm: 66, reps: 3 });
+    const key = `cust_A_Undo_Owner_${Date.now()}`;
+    userCustomDrills['custom-a'].push({ name: 'Undo Owner', key });
+    currentDrills[key] = { 1: [[ballA], [ballB]], 2: [], 3: [], random: false };
+    localStorage.setItem('custom_data', JSON.stringify(userCustomDrills));
+    renderDrillButtons();
+
+    const groupCount = () => document.querySelectorAll('#editor-body .ball-group').length;
+    const undoBtn = () => document.querySelector('#toast .toast-action');
+
+    // The legitimate case still works: delete, tap Undo, ball is back.
+    openEditor(key);
+    eq('the drill opens with its two balls', groupCount(), 2);
+    window.handleDeleteBall(1, 0);
+    eq('deleting the second ball leaves one', groupCount(), 1);
+    ok('and the toast offers Undo', !!undoBtn() && undoBtn().textContent === t('action.undo'));
+    undoBtn().click();
+    eq('Undo puts it back', groupCount(), 2);
+    ok('and the step is the one that was removed', (() => {
+        const last = document.querySelectorAll('#editor-body .ball-group .option-card')[1];
+        return Number(last.querySelector('input[type=number]').value) === 5;
+    })());
+
+    // Now the bug: delete a ball, close (discarding), open another drill, and
+    // the toast's action must not be able to touch it.
+    window.handleDeleteBall(1, 0);
+    const staleAction = undoBtn();
+    ok('there is an action to go stale', !!staleAction);
+    closeEditor();
+    ok('closing the editor removes the Undo action', !undoBtn(),
+       'the toast outlives the editor, so a stale action could only splice into another drill');
+    openEditor('drive(f)');
+    const factoryBefore = JSON.stringify(currentDrills['drive(f)']);
+    const factoryGroups = groupCount();
+    staleAction.click();          // a detached button still runs its handler
+    eq('a stale Undo does not add a ball to the drill open now', groupCount(), factoryGroups);
+    eq('and the factory drill is untouched', JSON.stringify(currentDrills['drive(f)']), factoryBefore);
+    closeEditor();
+
+    // A rename moves the favourite with the drill, and the star follows.
+    openEditor(key);
+    window.toggleFavouriteForOpenDrill();
+    ok('the drill is starred', FAV.isFavourite(key));
+    const realPrompt = window.prompt;
+    window.prompt = () => 'Undo Owner Renamed';
+    try { window.handleRenameDrill(); } finally { window.prompt = realPrompt; }
+    const renamed = userCustomDrills['custom-a'].find(d => d.name === 'Undo Owner Renamed');
+    ok('the rename minted a new key', !!renamed && renamed.key !== key, renamed?.key);
+    ok('the favourite moved with the drill',
+       FAV.isFavourite(renamed.key) && !FAV.isFavourite(key), JSON.stringify(FAV.getFavourites()));
+    eq('and the star still says it is one', document.getElementById('editor-fav-glyph').textContent, '★');
+    window.toggleFavouriteForOpenDrill();
+    ok('tapping the star again removes the renamed drill, not the ghost key',
+       !FAV.isFavourite(renamed.key) && FAV.getFavourites().length === 0,
+       JSON.stringify(FAV.getFavourites()));
+
+    // Deleting the drill retires its favourite instead of leaving a dead key.
+    window.toggleFavouriteForOpenDrill();
+    ok('starred again for the delete check', FAV.isFavourite(renamed.key));
+    const realConfirm = window.confirm;
+    window.confirm = () => true;
+    try { window.handleDeleteDrill(); } finally { window.confirm = realConfirm; }
+    ok('deleting the drill removes it from favourites',
+       FAV.getFavourites().length === 0, JSON.stringify(FAV.getFavourites()));
+
+    // Save with the record gone: no TypeError, a toast, and the editor closes.
+    const ghostKey = `cust_A_Ghost_${Date.now()}`;
+    userCustomDrills['custom-a'].push({ name: 'Ghost', key: ghostKey });
+    currentDrills[ghostKey] = { 1: [[makeBall({ speed: 5, spin: 2, type: 'top', height: 50, drop: 0, bpm: 60, reps: 1 })]], 2: [], 3: [], random: false };
+    openEditor(ghostKey);
+    delete currentDrills[ghostKey];
+    let saveError = null;
+    try { saveDrillChanges(); } catch (e) { saveError = e; }
+    ok('saving a drill whose record vanished does not throw', !saveError, saveError && saveError.message);
+    ok('it says the drill no longer exists', /no longer exists/i.test(document.getElementById('toast').textContent),
+       document.getElementById('toast').textContent);
+    ok('and closes the editor instead of leaving a dead one open',
+       !document.getElementById('editor-modal').classList.contains('open'));
+
+    // Tidy up so later checks see the drill sets they expect.
+    userCustomDrills['custom-a'] = userCustomDrills['custom-a'].filter(d => d.key !== ghostKey && d.key !== renamed?.key);
+    delete currentDrills[ghostKey];
+    localStorage.setItem('custom_data', JSON.stringify(userCustomDrills));
     localStorage.removeItem('nova_favourites');
     renderDrillButtons();
 }

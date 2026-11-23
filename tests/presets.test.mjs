@@ -318,6 +318,39 @@ test('an existing install refreshes untouched rally defaults, never an edited on
     assert.equal(P.getPresetById('preset_loop').height, 42, 'a preset the user tuned is untouched');
 });
 
+test('a preset whose axis labels were renamed is user-edited, never migrated', () => {
+    // Labels are stored user data: the preset editor writes one on every
+    // keystroke, and only the read-only chips translate them. The signature
+    // compared numbers alone, so a built-in whose only edit was "Rev. / Centro
+    // / Der." was replaced wholesale - its labels, its height and its recipe.
+    const renamed = preset({
+        id: 'preset_long_under', name: 'Long under serve', builtIn: true,
+        speed: 5, spin: 1, type: 'top', height: 55, bpm: 60,
+        placements: [{ label: 'Rev.', drop: -5 }, { label: 'Centro', drop: 0 }, { label: 'Der.', drop: 5 }],
+        depths: [{ label: 'Corto', height: 35 }, { label: 'Medio', height: 55 }, { label: 'Largo', height: 75 }]
+    });
+
+    store.set('nova_ball_presets', JSON.stringify([renamed]));
+    P.loadPresets();
+
+    const kept = P.getPresetById('preset_long_under');
+    assert.deepEqual(kept.placements.map(p => p.label), ['Rev.', 'Centro', 'Der.'],
+        'the renamed placement labels survive');
+    assert.deepEqual(kept.depths.map(d => d.label), ['Corto', 'Medio', 'Largo'],
+        'and the renamed depth labels');
+    assert.equal(kept.height, 55, 'and the recipe they belong to is left alone');
+    assert.equal(kept.type, 'top', 'including the old rotation');
+
+    // The same recipe arriving as an import follows the same rule: it replaces
+    // the stored copy, and the migration must not then overwrite it.
+    const copied = JSON.parse(JSON.stringify(renamed));
+    P.setPresets(P.DEFAULT_PRESETS.map(P.clonePreset));
+    P.mergePresets([copied]);
+    const viaMerge = P.getPresetById('preset_long_under');
+    assert.deepEqual(viaMerge.placements.map(p => p.label), ['Rev.', 'Centro', 'Der.']);
+    assert.deepEqual(viaMerge.depths.map(d => d.label), ['Corto', 'Medio', 'Largo']);
+});
+
 test('the shipped rally presets sit on the factory arcs, anchored on centre', () => {
     const arcs = {
         preset_fast_drive: [30, [20, 30, 40]],

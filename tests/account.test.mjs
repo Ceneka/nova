@@ -182,11 +182,15 @@ test('the table-specific setup keys never travel', () => {
     reset();
     local.setItem('nova_robot_square', '7');
     local.setItem('nova_run_setup', JSON.stringify({ stars: 2, mode: 'time' }));
+    // Cues and vibration describe this phone, not the training.
+    local.setItem('nova_training_prefs', JSON.stringify({ sound: true, vibrate: false }));
 
     const bundle = collectBundle();
 
     assert.equal(bundle.nova_robot_square, undefined);
     assert.equal(bundle.nova_run_setup, undefined);
+    assert.equal(bundle.nova_training_prefs, undefined);
+    assert.ok(LOCAL_ONLY_KEYS.includes('nova_training_prefs'));
 });
 
 // --- stored session shape ----------------------------------------------------

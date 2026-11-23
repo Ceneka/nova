@@ -110,7 +110,12 @@ export function isFavourite(key) {
 
 /**
  * Star or unstar one drill. Returns the new state (true = it is a favourite
- * now), or null when there was no usable key.
+ * now), or null when there was no usable key - or the list is full.
+ *
+ * A full list is refused HERE rather than accepted and trimmed on the next
+ * read: `read()` truncates at MAX in insertion order, so the newest favourite
+ * was the one that disappeared on reload, after the toast had said it was
+ * added.
  */
 export function toggleFavourite(key) {
     const clean = typeof key === 'string' ? key.trim() : '';
@@ -118,12 +123,18 @@ export function toggleFavourite(key) {
 
     const list = read();
     const at = list.indexOf(clean);
-    if (at === -1) list.push(clean);
-    else list.splice(at, 1);
+    if (at !== -1) list.splice(at, 1);
+    else if (list.length >= MAX) return null;
+    else list.push(clean);
 
     write(list);
     announce();
     return at === -1;
+}
+
+/** Whether one more favourite would be refused. */
+export function isFavouritesFull() {
+    return read().length >= MAX;
 }
 
 export function removeFavourite(key) {
@@ -145,6 +156,8 @@ export function removeFavourite(key) {
    ========================================================================== */
 
 let openKey = null;
+/** Whether the editor is open, so `drills-updated` knows the star is on screen. */
+let editorOpen = false;
 
 /**
  * Which drill the editor has open.
@@ -206,12 +219,45 @@ function paintEditorStar() {
 if (hasDocument()) {
     document.addEventListener('drill-editor-state', (e) => {
         const open = !!(e.detail && e.detail.open);
+        editorOpen = open;
         openKey = open ? editorKeyFromTitle() : null;
         if (!open) {
             const btn = document.getElementById('btn-editor-favourite');
             if (btn) btn.hidden = true;
             return;
         }
+        paintEditorStar();
+    });
+
+    // A rename mints a NEW key, and a favourite is a key. Without this the star
+    // went on pointing at the dead one: the renamed drill was missing from the
+    // Favourites view while its editor showed a lit star, and tapping that star
+    // wrote the ghost key back. The event exists because the editor cannot call
+    // into this module (it is imported from main.js, and the editor already
+    // reaches it through the DOM).
+    document.addEventListener('drill-renamed', (e) => {
+        const from = e.detail && e.detail.from;
+        const to = e.detail && e.detail.to;
+        if (!from || !to || from === to) return;
+        if (isFavourite(from)) {
+            removeFavourite(from);
+            if (!isFavourite(to)) toggleFavourite(to);
+        }
+        if (editorOpen) { openKey = to; paintEditorStar(); }
+    });
+
+    // `drills-updated` fires after a save, a delete, a rename and an import.
+    //  - `detail.removed` is a drill the user just deleted: its favourite is
+    //    retired with it.
+    //  - otherwise the editor is open on a drill whose title or key may have
+    //    moved, so re-resolve the star. A key with no drill behind it is
+    //    deliberately NOT pruned on read: a restore or a re-import can bring
+    //    the drill back, and a list that prunes itself cannot survive one.
+    document.addEventListener('drills-updated', (e) => {
+        const removed = e.detail && e.detail.removed;
+        if (removed) removeFavourite(removed);
+        if (!editorOpen) return;
+        openKey = editorKeyFromTitle();
         paintEditorStar();
     });
 
@@ -226,6 +272,7 @@ if (hasDocument()) {
         const now = toggleFavourite(openKey);
         paintEditorStar();
         if (now !== null) showToast(now ? t('toast.favouriteAdded') : t('toast.favouriteRemoved'));
+        else if (isFavouritesFull()) showToast(t('toast.favouritesFull', { max: MAX }));
         return now;
     };
 }
