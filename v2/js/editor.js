@@ -198,6 +198,15 @@ const ICON_VARIANT = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y=
 /**
  * One number with its label, its range hint and a − / + pair.
  *
+ * The card is a <label>, so a tap anywhere on it focuses the field natively -
+ * it used to be a div[onclick], which meant the same tap was invisible to the
+ * keyboard and to a screen reader. The card is not a second tab stop: the
+ * number is the control, and that is where the focus goes.
+ *
+ * The input carries an explicit aria-label because the card's text also holds
+ * the range hint and two glyph buttons, none of which belong in the field's
+ * name.
+ *
  * The steppers are <button>s, never extra <input>s: the suite indexes
  * `.editor-field input` by position (2 = height, 3 = drop), and that order is
  * the order coaches read. They clamp through min/max on the input itself, so
@@ -209,25 +218,26 @@ function editorField(o) {
     const hint = o.hint === undefined ? '' :
         `<span class="range-hint"${o.hintId ? ` id="${o.hintId}"` : ''}>${o.hint}</span>`;
     return `
-        <div class="editor-field" onclick="window.handleFieldTap(event, '${id}')">
-            <div class="field-header">
-                <label for="${id}">${o.label}</label>
+        <label class="editor-field" for="${id}">
+            <span class="field-header">
+                <span class="field-label">${o.label}</span>
                 ${hint}
-            </div>
-            <div class="field-line">
+            </span>
+            <span class="field-line">
                 <input type="number" inputmode="decimal" id="${id}" value="${o.value}"
+                       aria-label="${o.label}"
                        step="${o.step}" min="${o.min}" max="${o.max}"
                        ${o.event}="window.handleEditorInput(${o.stepIndex}, ${o.optIndex}, ${o.param}, this.value, this)">
-            </div>
-            <div class="field-steps">
+            </span>
+            <span class="field-steps">
                 <button type="button" class="field-step" data-dir="-1"
                         aria-label="${t('a11y.decrease', { name: o.label })}"
                         onclick="window.handleFieldStep(${o.stepIndex}, ${o.optIndex}, ${o.param}, -1)">&minus;</button>
                 <button type="button" class="field-step" data-dir="1"
                         aria-label="${t('a11y.increase', { name: o.label })}"
                         onclick="window.handleFieldStep(${o.stepIndex}, ${o.optIndex}, ${o.param}, 1)">+</button>
-            </div>
-        </div>`;
+            </span>
+        </label>`;
 }
 
 // Which DOM id key belongs to which ball-array slot. Used by the stepper to
@@ -307,7 +317,7 @@ function renderEditor(focusStep = null) {
         if (stepIndex > 0) {
             const swapDiv = document.createElement('div');
             swapDiv.className = 'swap-zone';
-            swapDiv.innerHTML = `<button class="btn-swap" onclick="window.handleSwapSteps(${stepIndex - 1}, ${stepIndex})" title="${t('a11y.dragToReorder')}">⇅</button>`;
+            swapDiv.innerHTML = `<button class="btn-swap" onclick="window.handleSwapSteps(${stepIndex - 1}, ${stepIndex})" title="${t('a11y.dragToReorder')}" aria-label="${t('a11y.dragToReorder')}">⇅</button>`;
             modalBody.appendChild(swapDiv);
         }
 
@@ -454,9 +464,10 @@ function renderEditor(focusStep = null) {
     addZone.style.margin = "-10px 0 6px 0";
     addZone.innerHTML = `
         <button class="btn-swap"
-                style="color:var(--primary); border-color:var(--primary); width:32px; height:32px;"
+                style="color:var(--primary); border-color:var(--primary);"
                 onclick="window.handleAddSequenceStep(${tempDrillData.length - 1})"
-                title="${t('editor.duplicateLastBall')}">
+                title="${t('editor.duplicateLastBall')}"
+                aria-label="${t('editor.duplicateLastBall')}">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="12" y1="5" x2="12" y2="19"></line>
                 <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -613,17 +624,6 @@ export function stepsForTest(steps, shuffle = false) {
 document.addEventListener('locale-changed', () => {
     if (tempDrillData) renderEditor();
 });
-
-// The card is a tap target, not just the 32px input inside it. About half of
-// a ball field was dead space: tapping the label or the padding did nothing.
-// Anything interactive keeps its own behaviour - the − / + buttons, the input,
-// and a <label for> (which focuses the input natively).
-window.handleFieldTap = (event, id) => {
-    const target = event.target;
-    if (target && target.closest && target.closest('input, button, select, textarea, label')) return;
-    const input = document.getElementById(id);
-    if (input) input.focus();
-};
 
 /**
  * One press of a field's − or +. The step, the floor and the ceiling come from
@@ -958,7 +958,22 @@ function updateTitleDisplay(key) {
     const container = document.querySelector('#editor-modal .title-container');
 
     if(nameEl) nameEl.textContent = displayName;
-    
+
+    if (container) {
+        // The control is a <button>, and its name has to say what tapping it
+        // does without losing the visible name: "Renombrar Mi drill" contains
+        // "Mi drill", which is what a voice-control user says.
+        container.disabled = !isCustom;
+        if (isCustom) {
+            const label = t('a11y.renameDrillName', { name: displayName });
+            container.setAttribute('aria-label', label);
+            container.title = label;
+        } else {
+            container.setAttribute('aria-label', displayName);
+            container.removeAttribute('title');
+        }
+    }
+
     if(isCustom) {
         if(iconEl) iconEl.style.display = 'inline-block';
         if(container) {

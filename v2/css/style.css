@@ -101,6 +101,15 @@
     --text: #f1f3f3;          /* hsl(160 8% 95%) */
     --text-light: #7e918d;    /* hsl(168 8% 53%) - 5.0:1 on --surface */
     --border: #263036;        /* hairline; hsl(204 18% 18%) */
+    /* The boundary of a control whose outline IS the affordance: an input, a
+       grid square, a star, a toggle track. --border is a divider and reads as
+       1.24:1 on --surface, which is invisible for anything you are meant to
+       aim at. This is 3.15:1 on --surface, 3.38:1 on --card-bg and 3.44:1 on
+       --input-bg - WCAG 1.4.11's 3:1, against every surface a control sits on.
+       Theme-independent, like the rest of the neutrals. Do not use it for
+       labelled buttons: their text names them, and a 3:1 outline on all of
+       them would turn the app into a wireframe. */
+    --control-line: #5e6e75;
     --header-bg: rgba(11, 16, 19, 0.82);
     --menu-bg: rgba(24, 31, 35, 0.97);
     --shadow: rgba(0, 0, 0, 0.5);
@@ -114,7 +123,8 @@
     --danger-dim: rgba(229, 72, 77, 0.14);
     --spin-top: #f2a33c;      /* topspin, and only topspin, is amber */
     --spin-back: #3fa9f5;     /* backspin is blue, in every theme */
-    --switch-off: #2b383e;    /* a toggle that is off */
+    --switch-off: var(--control-line); /* a toggle that is off: the track is the
+                                  only thing that says there is a control */
     --hover: rgba(255, 255, 255, 0.05);
     --log-bg: #0d1214;
 
@@ -210,6 +220,19 @@ body {
     border-radius: 4px;
 }
 
+/* Fields show where the typing goes whatever focused them. Chrome's
+   :focus-visible heuristic always matches a text input but NOT a number one,
+   and nearly every field in this app is `type="number"` - so on a mouse or a
+   finger the caret used to be the only indication, and before this the only
+   indication at all. */
+input:focus,
+select:focus,
+textarea:focus {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
 /* --- HEADER --- */
 /* Sticky with a blurred backdrop, the way the rest of the site holds its nav
    in place. It is inside .container, so it sticks to the top of the document
@@ -252,6 +275,12 @@ header h1 .brand-link {
     color: inherit;
     text-decoration: none;
     cursor: pointer;
+    /* A link is a control: 22px of text is 2px under the 24px floor WCAG 2.5.8
+       asks for. The 1px of padding each side costs 2px of header height and
+       the negative margin keeps the name exactly where it was. */
+    display: inline-block;
+    padding: 1px 0;
+    margin: -1px 0;
 }
 /* The narrow form of the name. Below the breakpoint the short one is shown and
    the long one leaves the box entirely - `display: none`, not a smaller font,
@@ -609,7 +638,7 @@ button.theme-item:focus-visible { outline: 2px solid var(--primary); outline-off
 
 .control-pill {
     background: var(--input-bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     border-radius: 10px;
     padding: 9px 10px;
     flex: 1;
@@ -652,14 +681,17 @@ input[type="number"] {
 }
 input[type="number"]::-webkit-outer-spin-button,
 input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-input[type="number"]:focus { outline: none; }
+/* No `outline: none` on focus anywhere in this file. It used to be here, and on
+   five other field rules, and it was the reason Tab moved through Count and
+   Pause with nothing but a caret to show for it. The global `:focus-visible`
+   rule at the top of GLOBAL is the ring, and it applies to every field. */
 input[type="number"]:disabled { opacity: 0.5; cursor: not-allowed; color: var(--text-light); }
 
 /* --- SEGMENTED SWITCH (mode, spin, language) --- */
 .mode-switch {
     display: flex;
     background: var(--input-bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     border-radius: 9px;
     padding: 3px;
     width: 100%;
@@ -675,6 +707,10 @@ input[type="number"]:disabled { opacity: 0.5; cursor: not-allowed; color: var(--
     border-radius: 6px;
     cursor: pointer;
     color: var(--text-light);
+    /* A transparent border on every option so the selected one can draw a 3:1
+       outline without moving anything: `--primary` is the state, and it has to
+       be legible as a state, not only as a hue. */
+    border: 1px solid transparent;
     /* box-sizing is not global in this file, and 8px of padding either side of
        a 13px line box lands at 29px - under the 32px floor the rest of the app
        holds to. */
@@ -687,16 +723,16 @@ input[type="number"]:disabled { opacity: 0.5; cursor: not-allowed; color: var(--
 }
 .mode-option.active {
     background: var(--accent-fill);
+    border-color: var(--primary);
     color: var(--primary);
 }
 
 /* The run-mode switch is a pair of real buttons now (`<button role="radio">`),
    so the UA's chrome has to be turned off. The category pickers in the download
-   and save-as modals are still divs with the same class, so this targets the
-   element, not the class. 44px because it is tapped with a thumb, one-handed,
-   at a table. */
+   and save-as modals are buttons too. 44px because it is tapped with a thumb,
+   one-handed, at a table. */
 button.mode-option {
-    border: 0;
+    border: 1px solid transparent;
     background: transparent;
     font-family: var(--font-sans);
     min-height: 44px;
@@ -722,7 +758,7 @@ button.mode-option {
        The app is not globally border-box, so without this the 8px padding
        lands outside the min-height and the option comes out 56px tall. */
     box-sizing: border-box;
-    min-height: 40px;
+    min-height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -742,7 +778,7 @@ button.mode-option {
     padding: 0 8px;
     border-radius: 22px;
     background: var(--input-bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -756,7 +792,7 @@ button.mode-option {
 
 .lvl-dot.active {
     background: var(--accent-fill);
-    border-color: var(--accent-line);
+    border-color: var(--primary);
     color: var(--primary);
 }
 
@@ -837,7 +873,7 @@ button.mode-option {
     box-sizing: border-box;
     border-radius: 9px;
     background: var(--input-bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     color: var(--text-light);
     font-family: var(--font-mono);
     font-size: 0.85rem;
@@ -862,7 +898,7 @@ button.mode-option {
 
 .pos-cell.active {
     background: var(--accent-fill);
-    border-color: var(--accent-line);
+    border-color: var(--primary);
     color: var(--primary);
 }
 
@@ -1156,7 +1192,7 @@ button.tab-btn { font-family: inherit; }
 
 .tab-btn.active {
     background: var(--accent-fill);
-    border-color: var(--accent-line);
+    border-color: var(--primary);
     color: var(--primary);
 }
 
@@ -1485,10 +1521,12 @@ button.tab-btn { font-family: inherit; }
 
 .btn-swap {
     background: var(--input-bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     color: var(--text-light);
-    width: 30px;
-    height: 30px;
+    /* 44px: it is the reorder grip AND, at the foot of a sequence, the "+"
+       button a thumb reaches for at the table. */
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -1510,8 +1548,8 @@ button.tab-btn { font-family: inherit; }
    writing an inline cssText, which is what kept the border pinned to one
    theme's colour. */
 .btn-drill-add {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     font-size: 1.2rem;
     color: var(--primary);
     border-color: var(--accent-line);
@@ -1583,9 +1621,25 @@ button.tab-btn { font-family: inherit; }
     justify-content: center;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.25s;
+    /* `visibility` is not decoration here, it is the whole hiding mechanism.
+       Opacity alone leaves every control in a closed modal in the keyboard tab
+       order and in the accessibility tree: Tab landed on invisible buttons and
+       Enter activated them, and every modal's contents were permanently read
+       out on every screen. `visibility: hidden` takes the subtree out of both,
+       and it is the only mechanism that needs no JS, so a modal that is closed
+       by a class removal, by closeEditor(), or by a stray Escape is hidden the
+       same way. The 0.25s delay is what keeps the fade-out: visibility flips
+       to hidden only once the opacity transition has finished. */
+    visibility: hidden;
+    transition: opacity 0.25s, visibility 0s linear 0.25s;
 }
-.modal-overlay.open { opacity: 1; pointer-events: auto; }
+.modal-overlay.open {
+    opacity: 1;
+    pointer-events: auto;
+    visibility: visible;
+    /* No delay on the way IN, or the modal would fade from an invisible box. */
+    transition: opacity 0.25s, visibility 0s linear 0s;
+}
 
 .modal {
     background: var(--surface);
@@ -1673,6 +1727,17 @@ button.tab-btn { font-family: inherit; }
     gap: 8px;
     flex: 1;
     min-width: 0;
+    min-height: 44px;
+    /* A real <button>: renaming a drill was a div[onclick], so the one way to
+       rename a custom drill was with a pointing device. The UA chrome is
+       turned off here; `disabled` (set by editor.js for a factory drill, whose
+       name is not editable) keeps the pointer-events rule it always had. */
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-family: inherit;
+    text-align: left;
+    color: inherit;
     cursor: pointer;
     margin-right: 10px;
 }
@@ -1733,6 +1798,12 @@ button.tab-btn { font-family: inherit; }
     letter-spacing: 0.1em;
     border-bottom: 1px solid var(--border);
     display: flex;
+    /* The scatter field drops to its own line when the ball count, the 44px
+       on/off switch and the word "DISPERSIÓN" no longer fit side by side -
+       at 320px in Spanish they did not, and the switch sat on top of the
+       label. */
+    flex-wrap: wrap;
+    gap: 6px 10px;
     justify-content: space-between;
     align-items: center;
     gap: 10px;
@@ -1766,6 +1837,8 @@ button.tab-btn { font-family: inherit; }
     display: flex;
     align-items: center;
     gap: 6px;
+    /* Right-aligned on its own line too, now that the header can wrap. */
+    margin-left: auto;
     color: var(--text-light);
     font-size: 0.65rem;
     font-weight: 700;
@@ -1774,8 +1847,9 @@ button.tab-btn { font-family: inherit; }
     flex: 0 0 auto;
 }
 .scatter-field input {
-    width: 42px;
-    border: 1px solid var(--border);
+    width: 48px;
+    min-height: 44px;
+    border: 1px solid var(--control-line);
     background: var(--input-bg);
     border-radius: 6px;
     padding: 3px 4px;
@@ -1786,7 +1860,7 @@ button.tab-btn { font-family: inherit; }
     text-align: center;
     -moz-appearance: textfield;
 }
-.scatter-field input:focus { outline: none; border-color: var(--accent-line); color: var(--primary); }
+.scatter-field input:focus { border-color: var(--primary); color: var(--primary); }
 
 /* --- toggles --- */
 .ball-toggle {
@@ -1797,9 +1871,10 @@ button.tab-btn { font-family: inherit; }
     padding: 0;
     border: none;
     background: transparent;
-    /* 32x18 of artwork inside a real 40px tap target, without moving the row */
-    min-height: 40px;
-    margin: -10px 0;
+    /* 32x18 of artwork inside a real 44px tap target, without moving the row */
+    min-width: 44px;
+    min-height: 44px;
+    margin: -12px 0;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -1831,6 +1906,8 @@ button.tab-btn { font-family: inherit; }
     align-items: center;
     gap: 8px;
     cursor: pointer;
+    /* The visible switch is 32x18; the label around it is the target. */
+    min-height: 44px;
 }
 .random-toggle-container .toggle-label {
     font-size: 0.65rem;
@@ -1887,16 +1964,19 @@ button.tab-btn { font-family: inherit; }
     display: flex;
     flex-direction: column;
     background: var(--input-bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     border-radius: 9px;
     padding: 6px 6px 2px;
     min-width: 0;
     transition: border-color 0.15s;
-    /* The whole card is a tap target - handleFieldTap() focuses the input from
-       the label and the padding, which used to be dead space. */
+    /* The whole card is a tap target: it is a <label>, so a tap anywhere on it
+       focuses the number - which used to be an onClick handler, and a
+       div[onclick] is not a control (no tab stop, no role). */
     cursor: text;
 }
-.editor-field:focus-within { border-color: var(--accent-line); }
+/* Focus is the accent, here and on every field: a field can be focused while
+   it is scrolled half off the screen, so the border follows the ring. */
+.editor-field:focus-within { border-color: var(--primary); }
 
 .field-header {
     display: flex;
@@ -1910,7 +1990,8 @@ button.tab-btn { font-family: inherit; }
     gap: 0 4px;
 }
 
-.field-header label {
+.field-header label,
+.field-header .field-label {
     font-size: 0.65rem;
     color: var(--text-light);
     font-weight: 700;
@@ -1923,7 +2004,6 @@ button.tab-btn { font-family: inherit; }
     font-family: var(--font-mono);
     font-size: 0.65rem;
     color: var(--text-light);
-    opacity: 0.8;
     white-space: nowrap;
     margin-left: auto;
 }
@@ -1952,7 +2032,7 @@ button.tab-btn { font-family: inherit; }
     padding: 5px 0 6px;
     -moz-appearance: textfield;
 }
-.editor-field input:focus { outline: none; color: var(--primary); }
+.editor-field input:focus { color: var(--primary); }
 
 /* − and + under the number. Buttons, not inputs: the suite indexes
    `.editor-field input` by position, and a number input's own spinner arrows
@@ -2016,7 +2096,7 @@ button.tab-btn { font-family: inherit; }
 .spin-capsule {
     display: flex;
     background: var(--input-bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     border-radius: 8px;
     padding: 2px;
 }
@@ -2046,7 +2126,7 @@ button.sc-opt {
     /* The suite measures real <button>s against a 32px floor, and the capsule
        is the control a thumb picks a rotation with. */
     box-sizing: border-box;
-    min-height: 36px;
+    min-height: 44px;
 }
 .sc-opt:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
@@ -2149,7 +2229,7 @@ button.sc-opt {
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 42px;
+    min-height: 44px;
     padding: 0 10px;
     border: none;
     border-radius: 8px;
@@ -2183,9 +2263,11 @@ button.sc-opt {
     border: none;
     color: var(--primary);
     cursor: pointer;
-    /* 7px of padding around a 20px glyph is a 34px target. At 5px it came out
-       at 30px, under the 32px floor everything else here is held to. */
-    padding: 7px;
+    /* 12px of padding around a 20px glyph is a 44px target: both of these are
+       tapped with a thumb, in the editor header, one-handed. */
+    min-width: 44px;
+    min-height: 44px;
+    padding: 12px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2208,8 +2290,8 @@ button.sc-opt {
     font-size: 1.15rem;
     line-height: 1;
     color: var(--text-light);
-    min-width: 34px;
-    min-height: 34px;
+    min-width: 44px;
+    min-height: 44px;
 }
 .btn-header-fav[aria-pressed="true"] { color: var(--primary); }
 .btn-header-fav[hidden] { display: none; }
@@ -2229,6 +2311,7 @@ button.sc-opt {
 
 .btn-modal {
     padding: 11px 8px;
+    min-height: 44px;
     border-radius: 8px;
     border: 1px solid transparent;
     background: transparent;
@@ -2609,6 +2692,7 @@ button.sc-opt {
    look the same. */
 .preset-entry {
     width: 100%;
+    min-height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2646,8 +2730,8 @@ button.sc-opt {
     border: none;
     color: var(--text-light);
     cursor: pointer;
-    width: 34px;
-    height: 34px;            /* >=32px touch target */
+    width: 44px;
+    height: 44px;            /* a thumb, not a cursor */
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2677,7 +2761,7 @@ button.sc-opt {
    two alternatives are quiet so the card reads as "Add" first. */
 .btn-preset-add {
     flex: 1;
-    min-height: 36px;
+    min-height: 44px;
     padding: 7px 4px;
     border-radius: 8px;
     border: 1px solid var(--border);
@@ -2735,7 +2819,7 @@ button.sc-opt {
     width: 100%;
     padding: 10px;
     border-radius: 8px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     background: var(--input-bg);
     color: var(--text);
     font-family: inherit;
@@ -2744,7 +2828,7 @@ button.sc-opt {
     text-align: center;
     margin-bottom: 12px;
 }
-.preset-name-input:focus { outline: none; border-color: var(--accent-line); color: var(--primary); }
+.preset-name-input:focus { border-color: var(--primary); color: var(--primary); }
 
 /* One variation axis: a list of label + value rows. */
 .axis-block {
@@ -2761,7 +2845,7 @@ button.sc-opt {
 .axis-row:last-child { margin-bottom: 0; }
 .axis-row input {
     box-sizing: border-box;   /* the app is not globally border-box */
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     background: var(--input-bg);
     color: var(--text);
     border-radius: 7px;
@@ -2770,7 +2854,7 @@ button.sc-opt {
     font-weight: 600;
     text-align: center;
 }
-.axis-row input:focus { outline: none; border-color: var(--accent-line); color: var(--primary); }
+.axis-row input:focus { border-color: var(--primary); color: var(--primary); }
 .axis-row .axis-label-input { flex: 1 1 0; min-width: 0; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
 .axis-row .axis-value-input { width: 64px; min-width: 0; flex: 0 0 64px; font-family: var(--font-mono); font-size: 0.85rem; }
 .axis-del-btn {
@@ -2778,18 +2862,19 @@ button.sc-opt {
     border: none;
     color: var(--text-light);
     cursor: pointer;
-    width: 34px;
-    height: 34px;                                /* >=32px touch target */
+    width: 44px;
+    height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
-    flex: 0 0 34px;                              /* no shrink, no overflow */
+    flex: 0 0 44px;                              /* no shrink, no overflow */
     transition: color 0.2s;
 }
 .axis-del-btn:hover { color: var(--danger-ink); }
 .axis-del-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .btn-axis-add {
     width: 100%;
+    min-height: 44px;
     margin-top: 6px;
     padding: 10px;
     border-radius: 7px;
@@ -2806,6 +2891,7 @@ button.sc-opt {
 .btn-axis-add:hover { border-color: var(--accent-line); color: var(--primary); }
 .axis-standard-btn {
     width: 100%;
+    min-height: 44px;
     margin-top: 6px;
     padding: 10px;
     border-radius: 7px;
@@ -2947,7 +3033,10 @@ button.sc-opt {
     gap: 9px;
     min-height: 54px;
     padding: 12px;
-    border: 1px solid var(--border);
+    /* Four cards whose only idle cue is a 1.33:1 hairline read as four lines of
+       text with a colour chip; the card is the choice, so it gets a control
+       boundary and the chosen one gets the accent. */
+    border: 1px solid var(--control-line);
     border-radius: 10px;
     background: var(--input-bg);
     color: var(--text);
@@ -2960,7 +3049,7 @@ button.sc-opt {
 }
 .theme-card:active { transform: scale(0.98); }
 .theme-card:hover { border-color: var(--accent-line); }
-.theme-card.active { border-color: var(--accent-line); background: var(--accent-fill); color: var(--primary); }
+.theme-card.active { border-color: var(--primary); background: var(--accent-fill); color: var(--primary); }
 .theme-swatch {
     width: 24px;
     height: 24px;
@@ -2990,8 +3079,10 @@ button.sc-opt {
    the padding outside so it does not lengthen the line or shift the text
    either side of it. */
 .settings-foot .foot-link {
-    display: inline-block;
-    padding: 7px 3px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 3px;
     margin: 0 -3px;
     border-radius: 7px;
     color: var(--primary);
@@ -3328,9 +3419,9 @@ button.sc-opt {
 }
 .session-meta .dot { margin: 0 2px; }
 .session-del {
-    flex: 0 0 40px;
-    width: 40px;
-    height: 40px;                 /* >=40px touch target */
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;                 /* a session is deleted by a thumb */
     display: flex;
     align-items: center;
     justify-content: center;
@@ -3707,7 +3798,7 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
     min-width: 0;
     min-height: 44px;
     padding: 11px 13px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     border-radius: 10px;
     background: var(--input-bg);
     color: var(--text);
@@ -3715,8 +3806,7 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
     font-size: 0.86rem;
 }
 .ai-input:focus {
-    outline: none;
-    border-color: var(--accent-line);
+    border-color: var(--primary);
 }
 .ai-icon-btn {
     flex: 0 0 auto;
@@ -3811,14 +3901,14 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
     box-sizing: border-box;
     min-height: 44px;
     padding: 10px 12px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-line);
     border-radius: 9px;
     background: var(--input-bg);
     color: var(--text);
     font-family: inherit;
     font-size: 0.85rem;
 }
-.ai-input:focus, .ai-select:focus { outline: none; border-color: var(--accent-line); }
+.ai-input:focus, .ai-select:focus { border-color: var(--primary); }
 .ai-input.mono { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
 /* A key is a secret: the field is a password type, and this is the only place
    its length is ever shown. */
@@ -3942,7 +4032,7 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
 .ia-move {
     flex: 1 1 0;
     min-width: 0;
-    min-height: 32px;
+    min-height: 44px;
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--input-bg);
@@ -3963,7 +4053,7 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
 .ia-clear {
     display: block;
     width: 100%;
-    min-height: 40px;
+    min-height: 44px;
     margin: 14px 0 4px;
     padding: 10px 14px;
     border: 1px solid var(--border);
@@ -4180,7 +4270,10 @@ header { padding-top: calc(14px + env(safe-area-inset-top)); }
     transition: transform var(--trans-speed);
 }
 .settings-group[open] .settings-group-chev { transform: rotate(90deg); }
-.settings-group[open] .settings-group-note { opacity: 0.55; }
+/* Open or closed, the note is read: at 0.55 opacity it measured 2.51:1, which
+   is the worst text contrast in the app and it is only lowered while the group
+   is open - exactly when somebody is reading it. */
+.settings-group[open] .settings-group-note { color: var(--text-light); }
 
 .settings-group-body { padding: 0 14px 14px; }
 /* The old section spacing is the group's job now. */

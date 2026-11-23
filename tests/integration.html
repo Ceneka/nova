@@ -21,10 +21,10 @@
 <body>
 <div id="editor-modal" class="modal-overlay"><div class="modal">
     <div class="modal-header">
-        <div class="header-top"><div class="title-container"><span id="editor-drill-name"></span><span id="editor-drill-edit-icon"></span></div>
+        <div class="header-top"><button type="button" class="title-container" disabled><span id="editor-drill-name"></span><span id="editor-drill-edit-icon"></span></button>
             <button type="button" class="modal-close" aria-label="Close">×</button></div>
         <div class="header-actions">
-            <input type="checkbox" id="chk-drill-random">
+            <input type="checkbox" id="chk-drill-random" aria-label="Random order">
             <!-- One star, toggling the open drill's membership of the Favorites
                  view. js/favourites.js paints it from the editor's own
                  'drill-editor-state' announcement, so the editor does not have
@@ -45,9 +45,10 @@
     <button class="btn-delete-preset" onclick="window.deleteEditingPreset()"></button>
 </div></div>
 <div id="save-as-modal" class="modal-overlay"><div class="modal">
+    <label for="save-name">Drill Name</label>
     <input type="text" id="save-name" maxlength="40">
-    <div class="mode-switch" id="save-cat-switch">
-        <div class="mode-option active"></div><div class="mode-option"></div><div class="mode-option"></div>
+    <div class="mode-switch" id="save-cat-switch" role="radiogroup" aria-label="Select Destination">
+        <button type="button" class="mode-option active" role="radio" aria-checked="true"></button><button type="button" class="mode-option" role="radio" aria-checked="false"></button><button type="button" class="mode-option" role="radio" aria-checked="false"></button>
     </div>
 </div></div>
 <!-- Mirrors index.html: the dropdown is INSIDE the header, which is sticky.
@@ -1049,9 +1050,11 @@ for (const theme of ['standard', 'ocean', 'forest', 'night']) {
     document.querySelectorAll('#preset-list *, #preset-editor-body *').forEach(el => {
         if (!hasOwnText(el)) return;
         const cs = getComputedStyle(el);
-        // skip the pre-existing editor chrome this screen merely reuses
-        if (el.classList.contains('range-hint') || el.tagName === 'LABEL' ||
-            el.classList.contains('spin-label') || el.classList.contains('sc-opt')) return;
+        // The labels and the range hints are editor chrome this screen reuses,
+        // and they were exempt here for a while because two `opacity` rules
+        // pushed them under AA. The rules are gone (and pinned by the audit),
+        // so they are measured like everything else.
+        if (el.classList.contains('spin-label') || el.classList.contains('sc-opt')) return;
         // WCAG 1.4.3 exempts inactive controls, and a disabled preset button is
         // deliberately dimmed to --text-light.
         if (el.disabled || el.closest('[disabled]')) return;
@@ -1083,7 +1086,7 @@ ok('nothing in the preset UI overflows horizontally', spill.length === 0, spill.
 const tiny = [];
 document.querySelectorAll('#preset-list *, #preset-editor-body *').forEach(el => {
     if (!hasOwnText(el)) return;
-    if (el.classList.contains('range-hint')) return;   // pre-existing, 0.58rem by design
+    if (el.classList.contains('range-hint')) return;   // 0.65rem, the micro-label floor
     const px = parseFloat(getComputedStyle(el).fontSize);
     if (px < 10) tiny.push(`${el.className || el.tagName} ${px}px`);
 });
@@ -5780,6 +5783,173 @@ setLang('en');
     MAIN.updateSetupSummary();
     await sleep(0);
     resetBle();
+
+/* ---- 26. the accessibility debt: closed modals, labels, boundaries, focus ----
+   Four structural failures the UI metrics audit measured, each checked through
+   the mechanism that caused it rather than through a screenshot. */
+
+// (a) A closed modal is out of the tab order and the accessibility tree.
+// `opacity: 0` hid it from the eye and from nothing else: 57 controls across
+// the closed overlays were tabbable, and Enter activated invisible buttons.
+{
+    closeEditor(); window.closePresetSheet(); window.closePresetEditor();
+
+    const probe = document.createElement('div');
+    probe.className = 'modal-overlay';
+    const ghost = document.createElement('button');
+    ghost.textContent = 'ghost';
+    const ghostField = document.createElement('input');
+    probe.append(ghost, ghostField);
+    document.body.appendChild(probe);
+
+    const closed = getComputedStyle(probe);
+    eq('a closed modal is hidden, not only transparent', closed.visibility, 'hidden');
+    // checkVisibility() ignores `visibility` unless asked: that option is the
+    // difference between "not painted" and "not in the tab order".
+    ok('so none of its controls can be focused or read',
+       ghost.checkVisibility({ checkVisibilityCSS: true }) === false
+       && ghostField.checkVisibility({ checkVisibilityCSS: true }) === false);
+    ok('and the fade-out still finishes before it disappears',
+       closed.transitionProperty.includes('visibility')
+       && parseFloat((closed.transitionDelay.split(',')[1] || '0').trim()) >= 0.2,
+       `${closed.transitionProperty} / ${closed.transitionDelay}`);
+
+    probe.classList.add('open');
+    eq('an open modal is visible at once', getComputedStyle(probe).visibility, 'visible');
+    ok('and its controls are reachable again',
+       ghost.checkVisibility({ checkVisibilityCSS: true }) === true);
+    probe.remove();
+
+    // The real sheet obeys the same rule. The inline transition is what makes
+    // this deterministic: a fade that is half-way through is still visible.
+    const sheet = document.getElementById('preset-sheet');
+    sheet.style.transition = 'none';
+    sheet.classList.remove('open');
+    eq('the real preset sheet is hidden while it is closed',
+       getComputedStyle(sheet).visibility, 'hidden');
+    sheet.style.transition = '';
+}
+
+// (b) Every field has a programmatic label. The label was a sibling with no
+// `for`, so a screen reader announced "edit text, blank" over 25 controls and
+// tapping the label did not focus the field.
+{
+    const unlabelled = [];
+    const scan = (root, where) => root.querySelectorAll('input, select, textarea').forEach((el) => {
+        if (el.type === 'hidden' || el.type === 'file') return;
+        const name = (el.getAttribute('aria-label') || '').trim()
+            || (el.getAttribute('aria-labelledby') || '').trim()
+            || (el.labels && el.labels.length ? 'label' : '');
+        if (!name) unlabelled.push(`${where}: ${el.id || el.className || el.tagName}`);
+    });
+
+    scan(document, 'screen');
+
+    openEditor('push(f)');
+    if (document.querySelectorAll('#editor-body .ball-group').length < 2) window.handleAddSequenceStep(0);
+    scan(document.getElementById('editor-body'), 'editor');
+    const card = document.getElementById('inp-speed-0-0');
+    ok('a ball field is named by its card', card && card.getAttribute('aria-label') === 'Speed');
+    ok('and the card is a labelled control wrapper, not a div[onclick]',
+       card.closest('.editor-field').tagName === 'LABEL'
+       && !card.closest('.editor-field').hasAttribute('onclick'));
+
+    window.openPresetEditor(null);
+    scan(document.getElementById('preset-editor-body'), 'preset editor');
+    eq('the preset name field is named too',
+       document.getElementById('pf-name').getAttribute('aria-label'), 'Preset name');
+
+    window.closePresetEditor();
+    closeEditor();
+
+    ok('every field on every screen has a programmatic label',
+       unlabelled.length === 0, unlabelled.slice(0, 6).join(' | '));
+}
+
+// (c) One control-boundary token, ≥3:1 on every surface, in all four themes:
+// inputs, the robot grid, the stars, the mode switches and the toggle tracks
+// were 1.09-1.42:1, which is a control you cannot see.
+{
+    const cssColor = (name) => {
+        const probe = document.createElement('div');
+        probe.style.background = `var(${name})`;
+        document.body.appendChild(probe);
+        const c = parseC(getComputedStyle(probe).backgroundColor);
+        probe.remove();
+        return c ? c.slice(0, 3) : null;
+    };
+    const line = cssColor('--control-line');
+    ok('the control boundary is a token, not a literal per rule', !!line);
+
+    const themeFails = [];
+    for (const theme of ['standard', 'ocean', 'forest', 'night']) {
+        document.documentElement.setAttribute('data-theme', theme);
+        for (const surface of ['--surface', '--card-bg', '--input-bg']) {
+            const r = contrast(line, cssColor(surface));
+            if (r < 3) themeFails.push(`${theme} ${surface} ${r.toFixed(2)}:1`);
+        }
+    }
+    document.documentElement.setAttribute('data-theme', 'standard');
+    ok('and clears 3:1 on every surface in all four themes',
+       themeFails.length === 0, themeFails.join(', '));
+
+    const sameColour = (a, b) => !!a && !!b && a.slice(0, 3).every((v, i) => Math.abs(v - b[i]) <= 1);
+    const borderIsLine = (el) => sameColour(parseC(getComputedStyle(el).borderTopColor), line);
+
+    ok('the nine-square grid uses it', borderIsLine(document.querySelector('.pos-cell')));
+    // Not the selected star: the chosen one is accented on purpose.
+    ok('so do the difficulty stars', borderIsLine(document.querySelector('.lvl-dot:not(.active)')));
+    ok('and the mode switch', borderIsLine(document.querySelector('#session-setup .mode-switch')));
+    ok('the off-state of a toggle track is the same boundary',
+       sameColour(cssColor('--switch-off'), line));
+    ok('every real track is painted with it, or with the accent when it is on',
+       [...document.querySelectorAll('.toggle-switch')].every((el) => {
+           const c = parseC(getComputedStyle(el).backgroundColor);
+           return sameColour(c, line) || sameColour(c, cssColor('--primary'));
+       }));
+
+    openEditor('push(f)');
+    ok('a ball field uses it', borderIsLine(document.querySelector('#editor-body .editor-field')));
+    ok('so does the rotation capsule', borderIsLine(document.querySelector('#editor-body .spin-capsule')));
+    closeEditor();
+}
+
+// (d) A focused field draws a ring. Every text/number rule used to override
+// the global one with `outline: none`, and Count and Pause replaced it with
+// nothing at all.
+{
+    openEditor('push(f)');
+    const inp = document.getElementById('inp-speed-0-0');
+    inp.focus();
+    const cs = getComputedStyle(inp);
+    ok('a focused number field draws the focus ring',
+       cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2,
+       `${cs.outlineWidth} ${cs.outlineStyle} ${cs.outlineColor}`);
+    inp.blur();
+    closeEditor();
+}
+
+// (e) No `[onclick]` on anything that is not a control, anywhere in the app.
+{
+    const files = ['index.html', 'js/editor.js', 'js/presetUi.js', 'js/settingsUi.js',
+                   'js/ui.js', 'js/aiUi.js', 'js/statsUi.js'];
+    const offenders = [];
+    for (const f of files) {
+        const src = await text(f);
+        for (const m of src.matchAll(/<(div|span|label|li)\b[^>]*\sonclick=/g)) offenders.push(`${f}: <${m[1]} onclick>`);
+    }
+    ok('nothing is a div[onclick] control any more', offenders.length === 0, offenders.join(', '));
+    ok('the editor title is a real button',
+       /<button[^>]*class="title-container"/.test(indexHtml));
+    // Every segmented switch in the markup: the two modal category pickers and
+    // the run-mode switch. A `.mode-option` without radio semantics is the bug
+    // this pins.
+    const modeOptions = (indexHtml.match(/class="mode-option\b/g) || []).length;
+    const radioOptions = (indexHtml.match(/class="mode-option[^"]*"\s+role="radio" aria-checked=/g) || []).length;
+    ok('every segmented option states whether it is chosen',
+       modeOptions === radioOptions && modeOptions >= 8, `${radioOptions}/${modeOptions}`);
+    ok('the share-code and save-as fields are named by their labels',
+       /for="dl-code"/.test(indexHtml) && /for="save-name"/.test(indexHtml));
 }
 
 /* ---- report ---- */

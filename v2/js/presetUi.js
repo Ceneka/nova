@@ -115,7 +115,7 @@ function renderPresetSheet() {
                     <div class="preset-name">${esc(presetDisplayName(p))}</div>
                     <div class="preset-sub">${esc(describePreset(p))} &middot; ${t('unit.countCombinations', { n: count })}</div>
                 </div>
-                <button class="preset-edit-btn" onclick="window.openPresetEditor('${p.id}')" title="${t('preset.editTitle')}">${ICON_EDIT}</button>
+                <button class="preset-edit-btn" onclick="window.openPresetEditor('${p.id}')" title="${t('preset.editTitle')}" aria-label="${t('preset.editTitle')}">${ICON_EDIT}</button>
             </div>
             ${chips.length ? `<div class="preset-chips">${chips.join('')}</div>` : ''}
             <div class="preset-actions">
@@ -261,15 +261,22 @@ function renderPresetForm() {
     // field writes back to the model on every keystroke, so a translated
     // display value would overwrite the user's "BH" with "Rev." the moment
     // they touched it. The chips above are read-only and do get translated.
-    const axisRows = (items, axis) => items.map((it, i) => `
+    //
+    // Neither input in a row has a visible label of its own (the row's title is
+    // the axis), so each carries one: "Placement 1: name" / "...: value". A
+    // placeholder is not a name - it disappears on the first keystroke.
+    const axisRows = (items, axis, axisTitle) => items.map((it, i) => `
         <div class="axis-row">
             <input class="axis-label-input" type="text" maxlength="12" placeholder="${t('placeholder.label')}" value="${esc(it.label)}"
+                   aria-label="${esc(t('a11y.axisLabel', { axis: axisTitle, n: i + 1 }))}"
                    oninput="window.handlePresetAxisInput(${i}, '${axis}', 'label', this.value)">
             <input class="axis-value-input" type="number" inputmode="decimal" step="0.5"
                    min="${axis === 'placement' ? -10 : -50}" max="${axis === 'placement' ? 10 : 100}"
                    value="${axis === 'placement' ? it.drop : it.height}"
+                   aria-label="${esc(t('a11y.axisValue', { axis: axisTitle, n: i + 1 }))}"
                    onchange="window.handlePresetAxisInput(${i}, '${axis}', 'value', this.value)">
-            <button class="axis-del-btn" onclick="window.handlePresetAxisRemove(${i}, '${axis}')" title="${t('action.remove')}">${ICON_TRASH}</button>
+            <button class="axis-del-btn" onclick="window.handlePresetAxisRemove(${i}, '${axis}')"
+                    title="${t('action.remove')}" aria-label="${t('action.remove')}">${ICON_TRASH}</button>
         </div>`).join('');
 
     // The number cards, built the same way as the drill editor's: one input with
@@ -305,7 +312,9 @@ function renderPresetForm() {
     };
 
     body.innerHTML = `
-        <input class="preset-name-input" type="text" id="pf-name" maxlength="30" placeholder="${t('placeholder.presetName')}" value="${esc(p.name)}"
+        <input class="preset-name-input" type="text" id="pf-name" maxlength="30"
+               placeholder="${t('placeholder.presetName')}" value="${esc(p.name)}"
+               aria-label="${t('placeholder.presetName')}"
                oninput="window.handlePresetName(this.value)">
 
         <div class="spin-row">
@@ -345,7 +354,7 @@ function renderPresetForm() {
         <div class="axis-block">
             <div class="axis-head"><span class="axis-title">${t('preset.placementAxis')}</span></div>
             <div class="axis-hint">${t('preset.placementHint')}</div>
-            ${axisRows(p.placements, 'placement')}
+            ${axisRows(p.placements, 'placement', t('preset.placementAxis'))}
             <button class="btn-axis-add" onclick="window.handlePresetAxisAdd('placement')">${t('preset.addPlacement')}</button>
             <button class="axis-standard-btn" onclick="window.handlePresetAxisStandard('placement')">${t('preset.useStandardPlacements')}</button>
         </div>
@@ -353,7 +362,7 @@ function renderPresetForm() {
         <div class="axis-block">
             <div class="axis-head"><span class="axis-title">${t('preset.depthAxis')}</span></div>
             <div class="axis-hint">${t('preset.depthHint')}</div>
-            ${axisRows(p.depths, 'depth')}
+            ${axisRows(p.depths, 'depth', t('preset.depthAxis'))}
             <button class="btn-axis-add" onclick="window.handlePresetAxisAdd('depth')">${t('preset.addDepth')}</button>
             <button class="axis-standard-btn" onclick="window.handlePresetAxisStandard('depth')">${t('preset.useStandardDepths')}</button>
             <button class="axis-standard-btn axis-serve-btn" onclick="window.handlePresetAxisServe()">${t('preset.useServeDepths')}</button>

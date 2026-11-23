@@ -928,7 +928,14 @@ export const en = {
         // The − / + pair on every editor field is a control with no visible
         // label, so its name has to say what it changes.
         decrease: 'Decrease {name}',
-        increase: 'Increase {name}'
+        increase: 'Increase {name}',
+        // The editor title is a button: its name has to say what tapping does
+        // and keep the visible drill name, which is what voice control says.
+        renameDrillName: 'Rename {name}',
+        // Preset axis rows have no visible label of their own, only the axis
+        // title above them.
+        axisLabel: '{axis} {n}: name',
+        axisValue: '{axis} {n}: value'
     },
 
     placeholder: {

@@ -942,7 +942,15 @@ export const es = {
         // El par − / + de cada campo no tiene texto visible: su nombre tiene
         // que decir qué cambia.
         decrease: 'Bajar {name}',
-        increase: 'Subir {name}'
+        increase: 'Subir {name}',
+        // El título del editor es un botón: su nombre tiene que decir qué hace
+        // al tocarlo y conservar el nombre visible, que es lo que dice el
+        // control por voz.
+        renameDrillName: 'Renombrar {name}',
+        // Las filas de un eje no tienen etiqueta visible propia, solo el título
+        // del eje arriba.
+        axisLabel: '{axis} {n}: nombre',
+        axisValue: '{axis} {n}: valor'
     },
 
     placeholder: {

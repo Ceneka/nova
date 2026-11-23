@@ -161,16 +161,22 @@ function installRowHtml() {
  */
 function languageRowHtml() {
     const active = getLang();
+    // Buttons with role="radio", not divs with a class: the picker is a control,
+    // and a div is neither focusable nor announced. The selected state is
+    // written here, at render time - setLang() redraws this screen, so there is
+    // no handler that has to keep aria-checked in step with .active.
     const options = LANGUAGES.map((l) => `
-        <div class="mode-option ${l.code === active ? 'active' : ''}"
-             onclick="window.handleSettingsLang('${l.code}')">${l.label}</div>`).join('');
+        <button type="button" class="mode-option ${l.code === active ? 'active' : ''}"
+                role="radio" aria-checked="${l.code === active}"
+                onclick="window.handleSettingsLang('${l.code}')">${l.label}</button>`).join('');
 
     return `
         <div class="settings-row" data-row="language">
             <div class="settings-row-main">
                 <div class="settings-row-desc">${t('settings.languageDesc')}</div>
             </div>
-            <div class="mode-switch" data-lang-switch>${options}</div>
+            <div class="mode-switch" data-lang-switch role="radiogroup"
+                 aria-label="${t('settings.language')}">${options}</div>
         </div>`;
 }
 
@@ -324,6 +330,7 @@ function aiSettingsHtml() {
                         : t('ai.screenLockUnsupported')}</div>
                 </div>
                 <button class="settings-btn" onclick="window.handleAiToggle('screenLock')"
+                        aria-pressed="${c.screenLock}"
                         ${isScreenLockSupported() ? '' : 'disabled'}>${c.screenLock ? t('action.on') : t('action.off')}</button>
             </div>
 
@@ -333,7 +340,8 @@ function aiSettingsHtml() {
                     <div class="settings-row-title">${t('ai.wake')}</div>
                     <div class="settings-row-desc">${wakeBlocked ? t('ai.wakeNeedsBrowser') : t('ai.wakeDesc')}</div>
                 </div>
-                <button class="settings-btn" ${wakeBlocked ? 'disabled' : `onclick="window.handleAiToggle('wake')"`}>${c.wake.enabled ? t('action.on') : t('action.off')}</button>
+                <button class="settings-btn" ${wakeBlocked ? 'disabled' : `onclick="window.handleAiToggle('wake')"`}
+                        aria-pressed="${c.wake.enabled}">${c.wake.enabled ? t('action.on') : t('action.off')}</button>
             </div>
 
             ${c.wake.enabled ? `
@@ -351,7 +359,8 @@ function aiSettingsHtml() {
                     <div class="settings-row-title">${t('settingsAi.speakReplies')}</div>
                     <div class="settings-row-desc">${t('settingsAi.speakRepliesDesc')}</div>
                 </div>
-                <button class="settings-btn" onclick="window.handleAiToggle('speak')">${c.speak ? t('action.on') : t('action.off')}</button>
+                <button class="settings-btn" onclick="window.handleAiToggle('speak')"
+                        aria-pressed="${c.speak}">${c.speak ? t('action.on') : t('action.off')}</button>
             </div>
 
             <div class="ai-toggle-row" data-row="ai-remember">
@@ -359,7 +368,8 @@ function aiSettingsHtml() {
                     <div class="settings-row-title">${t('settingsAi.remember')}</div>
                     <div class="settings-row-desc">${t('settingsAi.rememberDesc')}</div>
                 </div>
-                <button class="settings-btn" onclick="window.handleAiToggle('remember')">${c.remember ? t('action.on') : t('action.off')}</button>
+                <button class="settings-btn" onclick="window.handleAiToggle('remember')"
+                        aria-pressed="${c.remember}">${c.remember ? t('action.on') : t('action.off')}</button>
             </div>
 
             <div class="ai-toggle-row" data-row="ai-session-only">
@@ -367,7 +377,8 @@ function aiSettingsHtml() {
                     <div class="settings-row-title">${t('settingsAi.sessionOnly')}</div>
                     <div class="settings-row-desc">${t('settingsAi.keySessionOnly')}</div>
                 </div>
-                <button class="settings-btn" onclick="window.handleAiToggle('sessionOnly')">${c.sessionOnly ? t('action.on') : t('action.off')}</button>
+                <button class="settings-btn" onclick="window.handleAiToggle('sessionOnly')"
+                        aria-pressed="${c.sessionOnly}">${c.sessionOnly ? t('action.on') : t('action.off')}</button>
             </div>
 
             ${c.text.apiKey ? `
@@ -479,7 +490,8 @@ function trainingRowsHtml() {
                 <div class="settings-row-title">${t(titleKey)}</div>
                 <div class="settings-row-desc">${t(descKey)}</div>
             </div>
-            <button class="settings-btn" onclick="window.handleTrainingToggle('${field}')">
+            <button class="settings-btn" onclick="window.handleTrainingToggle('${field}')"
+                    aria-pressed="${!!prefs[field]}">
                 ${prefs[field] ? t('action.on') : t('action.off')}
             </button>
         </div>`;
