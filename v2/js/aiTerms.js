@@ -1036,3 +1036,46 @@ export function depthFromLabel(label) {
     if (/^(mid|medio|medium|intermedio)/.test(f)) return 'mid';
     return null;
 }
+
+/**
+ * The role words that are a single word, folded, for `roleFromName()`.
+ *
+ * Built from the same `VOCAB.role` table the parser uses, in both languages, so
+ * a preset a Spanish-speaking user named "Corte corto" is read exactly as well
+ * as the shipped English ones. The two-word entries are skipped because their
+ * own words are listed anyway (`bloqueo activo` -> `bloqueo`).
+ */
+const ROLE_NAME_WORDS = (() => {
+    const index = new Map();
+    for (const [role, def] of Object.entries(VOCAB.role)) {
+        for (const lang of ['es', 'en']) {
+            for (const raw of def[lang]) {
+                const word = fold(raw);
+                if (word && !word.includes(' ') && !index.has(word)) index.set(word, role);
+            }
+        }
+    }
+    return index;
+})();
+
+/**
+ * The stroke a preset NAME claims, if it claims one.
+ *
+ * `sideFromLabel()` and `depthFromLabel()` read a preset's AXIS labels; this
+ * reads its name, and the name is the one field that says which stroke the
+ * person who named the preset had in mind. It is not used to FIND a preset -
+ * matching stays geometric - but a preset whose name says "drive" should not
+ * beat one whose name says "loop" for a sentence that asked for a loop when the
+ * numbers are otherwise a coin toss. See `nameRoleDistance()` in aiMatch.js.
+ *
+ * A name with no stroke word in it - "Mi preset", "pelota 3" - claims nothing,
+ * which is neutral, not a mismatch. That is what keeps the "matching is
+ * geometric, not by name" property for a library whose author never named a
+ * stroke.
+ */
+export function roleFromName(name) {
+    for (const word of fold(name).split(/[^a-z0-9]+/)) {
+        if (word && ROLE_NAME_WORDS.has(word)) return ROLE_NAME_WORDS.get(word);
+    }
+    return null;
+}

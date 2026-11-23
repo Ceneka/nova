@@ -729,9 +729,11 @@ cannot be violated. Rules that have bitten people before:
 - **A preset whose NAME says "sidespin" is a manual-head ball, and the chip is
   the guarantee.** The array cannot express sidespin at all, so a sidespin
   preset is stored as `back` and is byte-for-byte a plain cut; the name is the
-  only field that separates them. `hasSideSpinName()` (aiMatch.js) is therefore
-  the one place that reads a name, and `renderDraft()` shows the manual-head
-  chip when either the INTENT or the CHOSEN PRESET's name promises sidespin.
+  only field that separates them. `hasSideSpinName()` (aiMatch.js) reads that
+  name - one of only two name readers in the matcher, the other being
+  `roleFromName()`, see "The model invents things" - and `renderDraft()` shows
+  the manual-head chip when either the INTENT or the CHOSEN PRESET's name
+  promises sidespin.
   This shipped broken: "saque cortado largo a la derecha" matched "Long
   sidespin serve" and the card said so with no chip. **Refusing the preset in
   the matcher was tried first and is worse** - the shipped under serves spin
@@ -845,6 +847,27 @@ can be gone and it used to fail with no toast at all. The play disc on
 that row is `handleDrillClick()`, the same one every other row has: connected it
 plays, disconnected it connects first instead of answering "not connected".
 
+**"Open in editor" belongs to the draft that opened it.** The record it
+materialises is remembered as a pair, `materialisedKey` + `materialisedFor`, and
+`materialisedFor` is the draft **object**: both `setDraft()` call sites build a
+fresh plan and `update_draft` edits that one in place, so identity means "the
+same draft, possibly edited". The key alone outlived the draft, so the second
+sentence reused the first draft's record, wrote its own steps into it, and the
+earlier drill silently played another drill's balls under its old name - while
+Save then minted a second copy of whatever was on screen. Reopening the SAME
+draft still reuses its record (that is the reason the reuse exists); saving a
+materialised draft updates it through `updateAiDrillSteps()` / `renameAiDrill()`
+rather than persisting again; a record deleted from the IA tab is forgotten
+instead of opened on a key whose Save writes nowhere; and saving or discarding
+ends the pair.
+
+**Deleting an AI drill retires its favourite.** `deleteAiDrillRow()` and
+`clearIaCategory()` in `ui.js` dispatch `drills-updated` with `{removed}` - a key
+for one, an array of keys for the bulk clear - because `favourites.js` prunes on
+that detail. They were the only explicit deletes in the app that did not, so a
+deleted AI drill left a ghost key that was skipped at render time and would have
+come back with a restore.
+
 ### The BYOK surface
 
 Settings has an **AI assistant** section above Presets. Two slots, and
@@ -948,6 +971,13 @@ The card is the front door of the feature, and it read like machine output:
 - **One filled action, and which one depends on what works.** Play needs a
   robot; with none connected Play is disabled and Save is the primary. A dead
   green Play as the main control on a couch was the old behaviour.
+- **The card is built from `meta`, and a hole in it is skipped.** `meta` is per
+  INTENT and `steps` is per VARIANT - one intent with three depths is three
+  steps and one meta - so a card per step would triple the list. It used to be
+  an unguarded `draft.meta.forEach`, and `setDraft()` accepts any `{steps}`
+  while `update_draft`'s `add` op deliberately leaves a `null` hole (there is no
+  label to invent): an extended draft threw here and `openAiView()` never unhid
+  the panel. A step without meta is skipped, never guessed at.
 
 ### The tools, and what they deliberately cannot do
 
@@ -1039,6 +1069,16 @@ largo al drive y dos tops fuertes largos al medio"):
   "saque" is a serve** and nothing else is. (The deterministic parser was
   already right, which is the shape of this whole feature: the model tier adds
   reach, and the deterministic tier is the one that does not need supervising.)
+- **A preset whose NAME names another stroke used to win on the numbers.** The
+  matcher is geometric - type, spin, speed, height, drop - and two rally presets
+  can be a few hundredths of the score apart while being different shots.
+  "haceme diez tops cortos al revés" (a topspin loop) matched "Fast drive", and
+  the panel's chip then contradicted the step label printed under it ("Loop top
+  ..."). `roleFromName()` (aiTerms.js) reads a stroke out of a preset name in
+  either language from the parser's own vocabulary, and `nameRoleDistance()` is
+  a fifth weighted term: 0 when the name agrees, 1 when it names another
+  stroke, and **neutral when it names none** - so a renamed library still
+  matches geometrically, and this can never become a lookup.
 
 **The reply is capped at the SOURCE, not only at the speaker.** `plainForSpeech()`
 removed the markdown; `shortReply()` then keeps the first 260 characters,
@@ -1538,11 +1578,23 @@ no LISTO, no count and no way to go again. `startSequence()` snapshots
 `{steps, label, key, random, stars, mode, reps, time, pause, sets, rest}`; REPEAT
 replays that snapshot through `startSequence()` (not `startDrillSequence()`,
 because an AI draft has no key), and `stopRun()` deliberately does **not** clear
-it. The snapshot is the run's identity: stars, square, setup and the series are
-read once at the start, so an edit cannot change a rehearsal already in flight.
+it. The snapshot is the rehearsal: stars and the series are read once at the
+start. **The robot square, the mirror and the table trim are not** - they are
+facts about the table the phone is standing at, so REPEAT re-reads them (a tap on
+a square changes the next run, and REPEAT is a next run); the header's `Pos N`
+re-reads them too, so the badge and the balls cannot disagree.
 `activeDrillParams` is cleared when the last ball is played so
 `isDrillRunning()` is honest while the card is up - `aiUi.js` disables its Play
-button on it.
+button on it, and re-enables it on the `run-state-changed` event `setRunState()`
+dispatches, because the panel sits under the overlay and nothing else tells it
+the run ended.
+
+**A link drop keeps the finished card's numbers.** `loseRun()` accepts
+`finished` and turns the card terminal - a REPEAT there would count down and send
+nothing into a dead link - but it no longer blanks it: the ball total, its unit
+and the "N series" line are what the card is for, and the run really did send
+those balls. Any other state still shows the dash, because there is no total to
+keep.
 
 **Series with rest are their own state.** `js/sets.js` turns `{sets, rest}` into
 the segments a run plays - work, rest, work, ... - and the last set has no rest
@@ -1900,7 +1952,15 @@ favourites view.
   this module cannot import the editor. Without the first, the star stayed on
   the dead key: the renamed drill was missing from the Favourites view while its
   editor showed a lit star, and tapping it wrote the ghost back. A key that no
-  longer resolves is still kept for a restore - only an explicit delete prunes.
+  longer resolves is still kept for a restore - only an explicit delete prunes,
+  and `removed` is a key or an array of them (`ui.js`'s bulk "clear the IA
+  category" deletes every AI drill in one event).
+- **Every row with a key is marked as the one that ran.** The favourites view
+  does not empty the tab views, so a favourite drill has TWO `.btn-drill` rows
+  and the hidden one comes first in document order. `updateLastPlayedHighlight()`
+  and `startDrill()` mark all of them: only one can be visible, and taking the
+  first match left the visible row as the only row in the app that never showed
+  it ran.
 - **The star re-resolves on `drills-updated`.** The editor title is the only
   handle this module has on the open drill, and a rename changes it.
 - **The 201st favourite is refused, not stored and trimmed on reload.** `read()`
@@ -2144,8 +2204,8 @@ load-bearing rather than taste:
 - **Cross-module talk goes through `CustomEvent`s on `document`**, not direct
   imports. `presetUi.js` and `editor.js` are deliberately decoupled this way
   (`preset-insert`, `drill-editor-state`, `presets-updated`, `drills-updated`,
-  `connection-changed`, `stats-updated`) — keep it that way rather than adding
-  an import cycle.
+  `connection-changed`, `stats-updated`, `run-state-changed`) — keep it that way
+  rather than adding an import cycle.
 - **Storage keys**: `custom_drills`, `custom_data`, `drill_order`,
   `user_defaults`, `nova_stats`, `nova_theme_pref`, `nova_last_played`,
   `nova_ball_presets`, `nova_sessions`, `nova_active_session`, `nova_lang`,

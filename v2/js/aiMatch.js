@@ -15,9 +15,16 @@
  * The eight shipped presets are all named in English, so matching on the word
  * "cortado" cannot work - what actually carries it is `preset.type === 'back'`
  * together with `preset.spin > 2`. Every term below is therefore geometric:
- * how far is this preset from the thing that was asked for. Nothing here reads
- * a name, so a library of presets the user renamed in Spanish works exactly as
- * well as the shipped one.
+ * how far is this preset from the thing that was asked for. Matching does not
+ * need a name, which is why a library of presets the user renamed in Spanish
+ * works exactly as well as the shipped one.
+ *
+ * Two terms read a name anyway, and both are exceptions with a reason:
+ * `hasSideSpinName()` because sidespin exists only in the name (the array has
+ * no sidespin gear), and `nameRoleDistance()` because a preset called "Fast
+ * drive" must not win over "Topspin loop" for a sentence that asked for a loop
+ * when the numbers are a coin toss. Neither is a lookup: a name that names
+ * nothing is neutral, and no preset is found by its name.
  *
  * ## Anchoring, not snapping
  *
@@ -33,14 +40,19 @@
  */
 
 import { clamp } from './utils.js';
-import { expectationFor } from './aiTerms.js';
+import { expectationFor, roleFromName } from './aiTerms.js';
 
 /**
  * How much each axis is allowed to matter. Rotation dominates because it is
  * the one that changes what the ball does; side and depth are the two axes the
  * app actually has to place a ball with, so they are not decoration either.
+ *
+ * `nameRole` is the second deliberate exception to "nothing here reads a name"
+ * (the first is `hasSideSpinName()`), and it sits below rotation on purpose:
+ * rotation changes what the ball does, while the name only breaks a tie between
+ * presets that are otherwise the right ball.
  */
-const WEIGHTS = { rotation: 0.45, intensity: 0.20, depth: 0.20, side: 0.15 };
+const WEIGHTS = { rotation: 0.45, intensity: 0.20, depth: 0.20, side: 0.15, nameRole: 0.25 };
 
 /**
  * The distance below which a preset is close enough to use. Above it the
@@ -186,14 +198,39 @@ function sideDistance(preset, nominal) {
     return clamp(Math.abs((preset.drop ?? 0) - nominal) / 10, 0, 1);
 }
 
+/**
+ * Does the preset's NAME claim a different stroke than the one that was asked
+ * for?
+ *
+ * The library ships four named shots - "Fast drive", "Topspin loop", "Heavy
+ * backspin push", the serves - and every one of them is a valid geometric
+ * neighbour of the others once the sentence is specific about depth and side
+ * instead of about the shot. "Haceme diez tops cortos al revés" (a topspin
+ * loop) matched "Fast drive" by 0.058 of the score, and the panel then named a
+ * drive on a drill whose own step label said "Loop top ...". The ball was
+ * close; the NAME is the part the user checks.
+ *
+ * Neutral when either side names no stroke - an intent that never said what the
+ * shot was, or a preset called "Mi preset" by an author who named no stroke -
+ * so a library of renamed presets keeps the "matching is geometric" property
+ * this module is built on. See `roleFromName()` in aiTerms.js.
+ */
+function nameRoleDistance(intent, preset) {
+    const claimed = roleFromName(preset.name);
+    if (!claimed || !intent.role) return 0;
+    return claimed === intent.role ? 0 : 1;
+}
+
 /** The four distances plus the weighted average, for the tool trace. */
 export function scorePreset(intent, preset) {
     const want = expectationFor(intent);
+    const claimedRole = roleFromName(preset && preset.name);
     const parts = {
         rotation: rotationDistance(preset, intent.rotation),
         intensity: intensityDistance(preset, want.speed),
         depth: depthDistance(preset, want.height, intent),
-        side: sideDistance(preset, want.drop)
+        side: sideDistance(preset, want.drop),
+        nameRole: nameRoleDistance(intent, preset)
     };
 
     // Only the slots the sentence actually mentioned are allowed to vote.
@@ -205,7 +242,9 @@ export function scorePreset(intent, preset) {
         // in speed and the role already tells us which one was meant.
         intensity: want.speed !== undefined,
         depth: !!intent.depth,
-        side: !!intent.side
+        side: !!intent.side,
+        // ...and the name votes only when there is a stroke in it to compare.
+        nameRole: !!claimedRole && !!intent.role
     };
 
     let total = 0;

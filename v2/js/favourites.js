@@ -248,14 +248,17 @@ if (hasDocument()) {
 
     // `drills-updated` fires after a save, a delete, a rename and an import.
     //  - `detail.removed` is a drill the user just deleted: its favourite is
-    //    retired with it.
+    //    retired with it. It is a KEY, or an array of them - clearing the IA
+    //    category deletes every AI drill in one event (ui.js).
     //  - otherwise the editor is open on a drill whose title or key may have
     //    moved, so re-resolve the star. A key with no drill behind it is
     //    deliberately NOT pruned on read: a restore or a re-import can bring
     //    the drill back, and a list that prunes itself cannot survive one.
     document.addEventListener('drills-updated', (e) => {
         const removed = e.detail && e.detail.removed;
-        if (removed) removeFavourite(removed);
+        for (const key of Array.isArray(removed) ? removed : removed ? [removed] : []) {
+            removeFavourite(key);
+        }
         if (!editorOpen) return;
         openKey = editorKeyFromTitle();
         paintEditorStar();

@@ -645,6 +645,68 @@ test('"Topspin loop" is stored as topspin', () => {
     assert.equal(loop.type, 'top', `preset_loop.type is ${loop.type}`);
 });
 
+test('a stroke can be read from a preset name, in either language, or not at all', () => {
+    // The vocabulary is the parser's own, so a preset the user named in Spanish
+    // reads as well as the shipped English ones - that is the whole reason this
+    // reads `VOCAB.role` instead of a private word list.
+    assert.equal(T.roleFromName('Topspin loop'), 'loop');
+    assert.equal(T.roleFromName('Fast drive'), 'drive');
+    assert.equal(T.roleFromName('Heavy backspin push'), 'push');
+    assert.equal(T.roleFromName('Short under serve'), 'serve');
+    assert.equal(T.roleFromName('Corte corto'), 'push');
+    assert.equal(T.roleFromName('Saque al revés'), 'serve');
+    // A name that names no stroke claims nothing. That is NEUTRAL, not a
+    // mismatch: it is what keeps a library of renamed presets geometric.
+    for (const name of ['Mi preset', 'pelota 3', 'preset sin nombre', '', null, undefined, 42, {}]) {
+        assert.equal(T.roleFromName(name), null, String(name));
+    }
+});
+
+test('a preset whose NAME says another stroke does not beat the right one', () => {
+    // Reported from a screenshot: "haceme diez tops cortos al revés" is a
+    // topspin loop, and the chip said "Fast drive" - while the step label next
+    // to it said "Loop top ...". Both are `top`, both claim Short and the
+    // backhand, and the drive was a tenth of the score closer on speed, so the
+    // geometry alone picked the wrong STROKE. The name is the only field that
+    // says which stroke the preset's author meant.
+    const intent = T.parseUtterance('haceme diez tops cortos al revés').intents[0];
+    assert.equal(intent.role, 'loop');
+
+    const ranked = M.rankPresets(intent, library, 20);
+    const loop = ranked.find(r => r.id === 'preset_loop');
+    const drive = ranked.find(r => r.id === 'preset_fast_drive');
+    assert.ok(loop && drive, JSON.stringify(ranked.map(r => r.id)));
+    assert.equal(loop.parts.nameRole, 0, 'the loop is named after the stroke that was asked for');
+    assert.equal(drive.parts.nameRole, 1, 'the drive is named after another one');
+    assert.ok(loop.score < drive.score, JSON.stringify(ranked));
+    assert.equal(M.matchPreset(intent, library).preset.id, 'preset_loop');
+});
+
+test('the name breaks a tie between two presets that are the same ball', () => {
+    // The strongest form of the rule: identical numbers, so ONLY the name can
+    // decide. The drive is first in the list, so the order cannot be what wins.
+    const ball = {
+        speed: 4, spin: 3.5, type: 'top', height: 30, drop: 0, bpm: 60,
+        placements: [{ label: 'BH', drop: -5 }, { label: 'Center', drop: 0 }, { label: 'FH', drop: 5 }],
+        depths: [{ label: 'Short', height: 20 }, { label: 'Mid', height: 30 }, { label: 'Long', height: 40 }]
+    };
+    const loop = { ...ball, id: 'named_loop', name: 'Topspin loop' };
+    const drive = { ...ball, id: 'named_drive', name: 'Fast drive' };
+    const intent = T.parseUtterance('dos tops cortos al revés').intents[0];
+    assert.equal(intent.role, 'loop');
+
+    assert.equal(M.matchPreset(intent, [drive, loop]).preset.id, 'named_loop');
+    // ...and with no stroke in either name the numbers decide, which here is
+    // the order: the rule is neutral, never a second lookup.
+    const anonymous = [{ ...drive, name: 'Mi preset' }, { ...loop, name: 'El otro' }];
+    assert.equal(M.matchPreset(intent, anonymous).preset.id, 'named_drive');
+    // An intent that never said what the shot was does not vote on names at all.
+    const noRole = { ...T.emptyIntent(), side: 'bh' };
+    const scored = M.scorePreset(noRole, loop);
+    assert.equal(scored.relevant.nameRole, false);
+    assert.equal(scored.parts.nameRole, 0);
+});
+
 test('a preset axis is narrowed by what the sentence asked for', () => {
     const preset = P.normalizePreset({
         id: 'axes', name: 'Axes', speed: 4, spin: 1, type: 'top', height: 50, drop: 0,

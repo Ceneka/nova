@@ -379,15 +379,26 @@ export function moveAiDrillTo(key, category) {
 }
 
 export function deleteAiDrillRow(key) {
-    if (deleteAiDrill(key)) renderIaList();
+    if (!deleteAiDrill(key)) return false;
+    renderIaList();
+    // The IA tab is not the only list an AI drill can be in: a favourite row
+    // lives in the cross-category view and `favourites.js` retires a favourite
+    // on an explicit delete. Without this event a deleted AI drill left a ghost
+    // star behind - the one explicit delete in the app that did.
+    document.dispatchEvent(new CustomEvent('drills-updated', { detail: { removed: key } }));
+    return true;
 }
 
 export function clearIaCategory() {
     if (!getAiDrills().length) return false;
     if (!confirm(t('ai.confirmClearCategory'))) return false;
+    const removed = getAiDrills().map(drill => drill.key);
     clearAiDrills();
     showToast(t('toast.aiCleared'));
     renderIaList();
+    // One event, an array of keys: this is a delete of all of them, and the
+    // listeners (favourites.js, main.js) treat `removed` as "these are gone".
+    document.dispatchEvent(new CustomEvent('drills-updated', { detail: { removed } }));
     return true;
 }
 
@@ -406,16 +417,22 @@ export function updateLastPlayedHighlight() {
     });
 
     if (!lastPlayedDrill) return;
+    // EVERY row with that key, not the first one in document order: the
+    // favourites view is a copy of rows whose tab view still exists underneath,
+    // so a favourite drill has two `.btn-drill` rows and the first is the hidden
+    // one. Only ever one of them can be visible, so marking both costs nothing
+    // and needs no visibility test - and the visible one is the one that has to
+    // say "you just played this".
+    //
     // Matched by walking the rows, never by interpolating the key into a
     // selector: a custom drill key is storage and can hold a quote or a
     // bracket - see AGENTS.md, "Drill names are free text".
-    const btn = [...document.querySelectorAll('.btn-drill')]
-        .find(b => b.dataset.key === lastPlayedDrill);
-    if (!btn) return;
-
-    btn.classList.add('last-played');
-    const meta = btn.querySelector('.drill-meta');
-    if (meta) meta.prepend(chip('drill-chip-last', t('label.lastPlayed')));
+    for (const btn of document.querySelectorAll('.btn-drill')) {
+        if (btn.dataset.key !== lastPlayedDrill) continue;
+        btn.classList.add('last-played');
+        const meta = btn.querySelector('.drill-meta');
+        if (meta) meta.prepend(chip('drill-chip-last', t('label.lastPlayed')));
+    }
 }
 
 /** One small label in a row's meta line. DOM text only, never a template. */
@@ -470,9 +487,16 @@ function drillExists(key) {
     return !!currentDrills[key] || !!getAiDrill(key);
 }
 
-/** The row for a key, if it is on screen. Never builds a selector from it. */
-function rowForKey(key) {
-    return [...document.querySelectorAll('.btn-drill')].find(b => b.dataset.key === key) || null;
+/**
+ * Every row for a key, if any is on screen. Never builds a selector from it.
+ *
+ * Plural on purpose: the favourites view does not empty the tab views, so a
+ * favourite drill has TWO rows with the same key and the first in document order
+ * is the hidden one. A helper that returned the first marked the invisible row,
+ * and the visible one was the only row in the app that never showed it ran.
+ */
+function rowsForKey(key) {
+    return [...document.querySelectorAll('.btn-drill')].filter(b => b.dataset.key === key);
 }
 
 /**
@@ -684,9 +708,9 @@ export function cancelPendingDrill(reason = '') {
  * Returns true when a run actually began.
  */
 function startDrill(key) {
-    const row = rowForKey(key);
+    const rows = rowsForKey(key);
     document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
-    row?.classList.add('running');
+    rows.forEach(row => row.classList.add('running'));
 
     let started = false;
     try {
@@ -696,7 +720,7 @@ function startDrill(key) {
         console.error('Could not start drill', e);
     }
 
-    if (!started) row?.classList.remove('running');
+    if (!started) rows.forEach(row => row.classList.remove('running'));
     updateLastPlayedHighlight();
     return started;
 }
