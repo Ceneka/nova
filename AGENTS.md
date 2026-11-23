@@ -727,6 +727,25 @@ cannot be violated. Rules that have bitten people before:
 - **Intensity is a speed, never a scatter.** "fuerte" moves `speed` by at most
   +/-2. Scatter stays the explicit "con dispersion", so a drill can never
   surprise you mid-rally.
+- **A request verb sits where the count wants to be.** `readCount()` only looks
+  at the START of a clause, so "haceme diez tops" parsed with `reps: null` and
+  "diez" reported as a word nobody read, while "diez tops" read as ten - and
+  the draft silently played the drill at the robot's default repetitions.
+  `stripRequestVerbs()` runs before the count, from one list
+  (`REQUEST_VERBS`) that also feeds `FILLER`. **The voseo forms are the point**
+  of that list: the audience says "haceme", "decime", "armame", and the table
+  used to carry only the Peninsular "hazme".
+- **The adjective has to be in the table in the form the coach says it.** With
+  only `corto` / `largo` / `fuerte` singular, "dos cortes cortos" built a push
+  at MID depth, dropped "cortos" and reported 50% coverage - which offline is a
+  drill that does the wrong thing in silence ("cortes fuertes" lost the
+  intensity the same way). The plurals and diminutives are in `depth` and
+  `intensity` now. What role a depth word then produces is the documented one
+  rule and not a new exception: **any depth word makes the `serve/push` entry a
+  serve, `corte` included**, so "cortes cortos" is a short SERVE while the push
+  reading is the one with no depth word ("corte al revés"). A short push
+  therefore cannot be asked for in words at all - a vocabulary gap, pinned by
+  `tests/ai.test.mjs` rather than left to be rediscovered.
 - **A connector only breaks where the next part names a shot.** "push b, drive
   f" is two steps; "a la derecha y fuerte" is one step with two modifiers. That
   rule is what makes the example sentence come out as three shots, not five.
@@ -1386,11 +1405,19 @@ A label that grows costs layout, and the failure is silent. `Personal A` needs
 0.7rem with 2px of padding below 360px; "Pelota 1 de 20" plus its switch no
 longer fitted the editor card's header, so `.group-title` wraps instead of
 letting the switch paint over the "D" of "Dispersión". Both were measured at
-320, not guessed.
+320, not guessed. The same arithmetic is why the narrow-screen rule that
+tightens the field-header tracking must name **both** `.field-header label` and
+`.field-header .field-label`: when the ball card became a `<label>` the header's
+text became a `<span>`, and a selector that names only the element that no
+longer exists is a rule that silently stops applying - "Velocidad" spills its
+card and "Efecto ≤6" wraps at 320px in Spanish. `tools/check-app.mjs` measures
+it, and names the offending field.
 
 The assistant reads **"corte" as the push stroke**, not only as a rotation (see
 the header of `js/aiTerms.js`): a bare "corte al revés" is a backspin push, and
-the same depth-word rule still turns "corte corto" into a serve.
+the same depth-word rule still turns "corte corto" into a serve (`cortes
+cortos`, `cortes largos` and `cortes fuertes` too - the plural adjectives are
+read, the role follows the one rule).
 
 ## The screens, and what each tap does
 
@@ -1503,7 +1530,9 @@ rejected chain used to poison every later packet.
 overlay. It used to be an invisible tap on the number that started the robot,
 which is exactly the sort of tap somebody discovers by accident. It only works
 during the countdown (`runState === 'countdown'`), so it cannot restart a
-finished card.
+finished card. **Nothing binds a tap on `#run-display`**: the binding outlived
+the doc that said it was gone, and the suite now fails if `main.js` grows one
+back.
 
 ### Cues, and the screen staying awake
 
@@ -1713,6 +1742,12 @@ Rules that have bitten people before:
   disabled, the footer one used to answer with a toast, and a dim button on a
   phone explains nothing. `updateEditorConnection()` drives all three from
   `bleState`.
+- **Both Test controls walk the scatter**, through one helper (`walkedScatter()`
+  in `editor.js`), after `ballForRobot()`. The single-ball Test used to fire the
+  nominal drop, so the one control that shows you ONE ball was the one control
+  that never showed you the scatter - the ball you test is the ball you get.
+  (`runner.js` repeats the same walk inline; it is the same arithmetic, and
+  unifying it is a change to that file's chain.)
 - **The × asks before discarding.** `editorDirty` is set by every edit and
   cleared by `openEditor`/`closeEditor`; `requestCloseEditor()` is what the ×
   calls, and `closeEditor()` stays the unconditional primitive that Save,
@@ -2272,10 +2307,14 @@ run at once), and always uses a fresh profile.
 Three environment knobs, and one refusal:
 
 - `PORT` picks the HTTP port (default 8123). A server already answering there
-  is **reused only when it serves this same tree** - the script compares
-  `v2/index.html` byte for byte. Anything else on the port is refused with a
-  non-zero exit, because the old version of the script silently tested
-  whatever happened to be there (often somebody else's checkout).
+  is **reused only when it serves this same tree** - the script compares a
+  short list of files (`SENTINELS`: `index.html`, `runner.js`, `editor.js`,
+  `aiTerms.js`, `style.css`) byte for byte. `index.html` alone was not enough:
+  two checkouts that differ only in `js/` are identical by that test, so the
+  suite could measure the other agent's modules and call it a pass. Anything
+  else on the port is refused with a non-zero exit, because the old version of
+  the script silently tested whatever happened to be there (often somebody
+  else's checkout).
 - `CHROME` picks the browser binary (default `google-chrome` on `PATH`).
 - `LD_LIBRARY_PATH` is yours to set in a container: a downloaded Chromium
   usually needs its own shared libraries, and the path is machine-specific, so
@@ -2317,6 +2356,20 @@ fails), unnamed controls, and focusables left inside closed `.modal-overlay`s.
 It seeds a training history and an AI drill so the empty screens have content
 to measure, and freezes transitions so a fading modal is not read at 70%
 opacity.
+
+**Three of its rules now measure what the design actually asks for, because a
+rule that fails by design teaches nothing.** The boundary rule (<3:1) FAILs
+only the controls whose outline or fill IS their affordance - inputs, the robot
+grid, the stars, the mode/tab switches, the rotation capsule, the theme cards
+and the toggle tracks - and WARNs a labelled button, because Design above
+forbids `--control-line` on one and applying 1.4.11 to `Guardar` can only be
+satisfied by turning the app into a wireframe. The tap rule skips a visually
+hidden input (`clip-path`, 1x1) whose `<label>` is the target, so the clipped
+`#chk-drill-random` is not a "1x1px" failure while the 44px row it sits in is
+clean. And the closed-modal rule asks `checkVisibility({ checkVisibilityCSS:
+true })`, never a rectangle: a closed overlay is `visibility: hidden`, which
+keeps layout, so every control inside one has a non-zero rect - the rect
+version reported all 76 of them as debt the branch had already paid.
 
 FAIL-level findings exit non-zero; warnings do not. **It is deliberately not in
 CI** - it takes about a minute, and it is a measuring instrument, not an

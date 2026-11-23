@@ -72,8 +72,7 @@ import './aiUi.js';
 import { 
     startDrillSequence, 
     stopRun, 
-    togglePause,
-    skipCountdown // <--- ADDED IMPORT
+    togglePause
 } from './runner.js';
 
 import { downloadDrill } from './cloud.js';
@@ -149,14 +148,11 @@ function setupEventListeners() {
         };
     }
 
-    // --- NEW: Tap to Skip Countdown ---
-    const runDisplay = document.getElementById('run-display');
-    if (runDisplay) {
-        runDisplay.onclick = () => {
-            skipCountdown();
-        };
-    }
-    // ----------------------------------
+    // The countdown is skipped with the visible EMPEZAR YA / START NOW button
+    // in the run overlay (`window.skipCountdown`, bound by runner.js). There is
+    // deliberately no tap handler on #run-display: an invisible tap on the big
+    // number was the old way, and it is a tap somebody can only discover by
+    // accident - see AGENTS.md, "The run screen".
 
     document.addEventListener('click', (e) => {
         const menu = document.getElementById('theme-menu');

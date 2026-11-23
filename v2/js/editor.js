@@ -1042,9 +1042,34 @@ function ballForRobot(ball) {
     return playbackBall(ball, getPlaybackContext({ stars: editingStars }));
 }
 
+/**
+ * The scatter walk, applied AFTER `ballForRobot()` - the same order, and the
+ * same walk, as `runIteration()` in runner.js: a scattered ball is played at a
+ * random drop inside `drop ± scatter`, in half-unit steps, and the table's ±10
+ * is still the limit.
+ *
+ * It is one function here because it used to be copy-pasted into the drill
+ * Test and simply missing from the single-ball Test, so the one control that
+ * shows you a single ball never showed you the scatter - it fired the nominal
+ * drop.
+ *
+ * (runner.js repeats this walk inline; it is the same arithmetic, and moving
+ * it to one shared helper is a change to that file's chain, not to this one.)
+ */
+function walkedScatter(ball) {
+    const scatter = ball[B.SCATTER] || 0;
+    if (scatter <= 0) return ball;
+    const currentDrop = ball[B.DROP];
+    const steps = Math.floor((scatter * 2) / 0.5);
+    if (steps <= 0) return ball;
+    const randomStep = Math.floor(Math.random() * (steps + 1));
+    ball[B.DROP] = clamp(currentDrop - scatter + randomStep * 0.5, -10, 10);
+    return ball;
+}
+
 window.handleTestBall = async (stepIdx, optIdx) => {
     if (!bleState.isConnected) { showToast(t('toast.notConnected')); return; }
-    const d = ballForRobot(tempDrillData[stepIdx][optIdx]);
+    const d = walkedScatter(ballForRobot(tempDrillData[stepIdx][optIdx]));
     const ballData = packBall(d[0], d[1], d[2], d[3], d[4], 1); 
     const buffer = new ArrayBuffer(31); 
     const view = new DataView(buffer);
@@ -1069,22 +1094,7 @@ window.handleTestCombo = async () => {
 
     const balls = [];
     chosenBalls.forEach((chosen) => {
-        const d = ballForRobot(chosen);
-        
-        // --- SCATTER LOGIC FOR TEST COMBO ---
-        const scatter = d[10] || 0;
-        if (scatter > 0) {
-            const currentDrop = d[3];
-            const minDrop = currentDrop - scatter;
-            const maxDrop = currentDrop + scatter;
-            const span = maxDrop - minDrop;
-            const steps = Math.floor(span / 0.5);
-            if (steps > 0) {
-                 const randomStep = Math.floor(Math.random() * (steps + 1));
-                 d[3] = clamp(minDrop + (randomStep * 0.5), -10, 10);
-            }
-        }
-        
+        const d = walkedScatter(ballForRobot(chosen));
         balls.push(packBall(d[0], d[1], d[2], d[3], d[4], 1));
     });
     if (balls.length === 0) { showToast(t('toast.noActiveBalls')); return; }

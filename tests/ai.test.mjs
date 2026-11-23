@@ -134,6 +134,99 @@ test('"corte" is the push stroke, not a serve', () => {
     assert.equal(T.parseUtterance('empuje al revés').intents[0].role, 'push');
 });
 
+test('plural and diminutive adjectives are read, not dropped', () => {
+    // "cortes" became a role word in this wave, and the adjective that makes it
+    // the short-push drill had no plural in the table: the sentence parsed as a
+    // PUSH at MID depth with "cortos" reported as a word nobody read (coverage
+    // 50%), which offline is a drill that does the wrong thing in silence.
+    const cases = [
+        ['dos cortes cortos', 'short', null],
+        ['cortes largos', 'long', null],
+        ['cortes cortitos', 'short', null],
+        ['cortes cortas', 'short', null],
+        ['empujes cortos', 'short', null],
+        ['cortes fuertes', null, T.INTENSITY.high],
+        ['cortes suaves', null, T.INTENSITY.low]
+    ];
+    for (const [said, depth, intensity] of cases) {
+        const r = T.parseUtterance(said);
+        assert.ok(r, `${said} parsed to nothing`);
+        assert.equal(r.intents[0].depth, depth, `${said} read depth ${r.intents[0].depth}`);
+        assert.equal(r.intents[0].intensity, intensity ?? T.NEUTRAL_INTENSITY,
+            `${said} read intensity ${r.intents[0].intensity}`);
+        assert.equal(r.coverage, 100, `${said}: dropped ${JSON.stringify(r.dropped)}`);
+    }
+
+    // The role those land on is the ONE rule and not a new exception: a depth
+    // word makes this entry a serve, "corte" included. So "corte corto" is a
+    // short SERVE and a short PUSH cannot be asked for in words at all - the
+    // push reading is the one with no depth word ("corte al revés"). Documented
+    // in aiTerms.js and AGENTS.md; pinned here so a later change is deliberate.
+    assert.equal(T.parseUtterance('cortes cortos').intents[0].role, 'serve');
+    assert.equal(T.parseUtterance('corte corto').intents[0].role, 'serve');
+    assert.equal(T.parseUtterance('cortes al revés').intents[0].role, 'push');
+});
+
+test('a leading request verb does not swallow the count', () => {
+    // "haceme diez tops" used to come back with `reps: null` and "diez" listed
+    // as a word nobody read: readCount() only looks at the START of the clause,
+    // and the verb sits exactly where the number wants to be. The voseo forms
+    // are the point - the app's own copy is rioplatense ("tocá", "elegí"), and
+    // "decime" is the most natural way the audience asks.
+    for (const said of [
+        'diez tops',
+        'hazme diez tops',
+        'dame diez tops',
+        'quiero diez tops',
+        'haceme diez tops',
+        'decime diez tops',
+        'tirame diez tops',
+        'mandame diez tops',
+        'armame diez tops',
+        'poneme diez tops',
+        'necesito diez tops'
+    ]) {
+        const r = T.parseUtterance(said);
+        assert.ok(r, `${said} parsed to nothing`);
+        assert.equal(r.intents[0].reps, 10, `${said} lost the count`);
+        assert.equal(r.coverage, 100, `${said}: dropped ${JSON.stringify(r.dropped)}`);
+    }
+
+    // The verb is cut in the FOLDED text and the rest keeps the user's accents,
+    // and a sentence that starts with a shot is untouched.
+    assert.equal(T.stripRequestVerbs('armá tres cortes'), 'tres cortes');
+    assert.equal(T.stripRequestVerbs('haceme un corte con pelota'), 'un corte con pelota');
+    assert.equal(T.stripRequestVerbs('saque corto'), 'saque corto');
+    // A verb on each side of a connector is stripped per clause.
+    const two = T.parseUtterance('haceme diez tops y dame tres cortes');
+    assert.deepEqual(two.intents.map(i => i.reps), [10, 3]);
+});
+
+test('intentLabel() says the step in the user\'s language', () => {
+    // It returned '' for EVERY intent: the label was stored as one resolved
+    // string while `intentLabel()` read `p.label[lang]` - a property of a
+    // string. Its only consumer is the assistant's `compose_drill` result, so
+    // every step the model read back about its own drill had `"label": ""`.
+    const back = T.parseUtterance('cortado largo al reves').intents[0];
+    assert.equal(T.intentLabel(back, 'es'), 'cortado largo al reves');
+    assert.equal(T.intentLabel(back, 'en'), 'backspin long backhand');
+
+    // A side-only sentence still says something, in the requested language.
+    const side = T.parseUtterance('push b').intents[0];
+    assert.equal(T.intentLabel(side, 'es'), 'al reves');
+    assert.equal(T.intentLabel(side, 'en'), 'backhand');
+
+    // A role is named only when nothing more specific was said, and an unknown
+    // value falls back to the value rather than to ''.
+    assert.equal(T.intentLabel(T.parseUtterance('bloqueo').intents[0], 'es'), 'bloqueo');
+    assert.equal(T.intentLabel(T.parseUtterance('bloqueo').intents[0], 'en'), 'block');
+    // "al medio" is one idea and two axes (side + mid depth), so it reads back
+    // as both - the same table that parsed it produces the words.
+    assert.equal(T.intentLabel(T.parseUtterance('al medio').intents[0], 'es'), 'medio al medio');
+    assert.equal(T.intentLabel(T.parseUtterance('al medio').intents[0], 'en'), 'mid the middle');
+    assert.equal(T.intentLabel({ role: null, rotation: 'torpedo' }, 'es'), 'torpedo');
+});
+
 test('a ball word is filler, not a word nobody read', () => {
     // The app says "pelota" now, and a player says it too ("haceme un corte
     // con pelota"). Counting it as dropped would report an ordinary sentence as

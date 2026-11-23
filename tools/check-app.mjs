@@ -820,7 +820,10 @@ const spanish = await send('Runtime.evaluate', {
                 };
             });
             return {
-                label: (h.querySelector('label')?.textContent || '').trim(),
+                // The card is the label element; the header's own text is a
+                // span.field-label. Reading only a label child matched
+                // nothing, so every spilling header was reported as ", ,".
+                label: (h.querySelector('.field-label, label')?.textContent || '').trim(),
                 scrollW: h.scrollWidth,
                 clientW: h.clientWidth,
                 kids
