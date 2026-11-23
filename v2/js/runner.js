@@ -1,26 +1,59 @@
-import { currentDrills, runMode, appStats, setLastPlayed, resolveDrillLevel } from './state.js';
+import { currentDrills, runMode, appStats, setLastPlayed, resolveDrillLevel, userCustomDrills } from './state.js';
 import { noteSessionDrill, noteSessionBalls } from './stats.js';
 import { sendPacket, packBall, bleState } from './bluetooth.js';
 import { log, showToast, clamp, toggleBodyScroll } from './utils.js';
-import { t } from './i18n.js';
+import { t, drillDisplayName } from './i18n.js';
 import { updateStatsUI, updateLastPlayedHighlight } from './ui.js';
 import { B, applyStarLevel } from './ball.js';
 import { applyRobotPosition, getRobotPosition, DEFAULT_POSITION } from './robotPosition.js';
+import { holdScreenLock } from './screenLock.js';
+import { primeCues, countdownTick, countdownGo, finishCue } from './cue.js';
+
+/**
+ * The run overlay is a small state machine, and the state is what the CSS
+ * reads. It used to be three booleans (`isRunning`, `isPaused`, an `open`
+ * class) that could disagree, so a paused drill and a running one were
+ * distinguishable only by a 12px button caption.
+ *
+ *   countdown -> running <-> paused -> finished
+ *          \         \          \        \
+ *           `---------`----------`--------`-> lost   (the link dropped)
+ *   anything -------------------------------> closed  (STOP / CLOSE)
+ */
+const RUN_STATES = ['countdown', 'running', 'paused', 'finished', 'lost'];
+let runState = 'closed';
 
 let isRunning = false;
 let isPaused = false;
 let currentCount = 0;
 let targetCount = 0;
 let remainingTime = 0;
+let ballsPlayed = 0;
 
 // Timers
 let pauseTimer = null;
 let countdownTimer = null;
 let runTimer = null;
-let startTimeout = null; // --- ADDED: Track the start delay
+let startTimeout = null; // the 800ms between "GO!" and the first packet
+let finishTimer = null;  // lets "0:00" be painted before the finished state
 
 let activeDrillParams = null;
 let activeDrillRandom = false;
+
+/**
+ * What this run was started with, read ONCE at the start.
+ *
+ * It used to be read from the inputs on every iteration and from the global
+ * `runMode`, which meant a run had no identity of its own: changing a star or
+ * a count could not happen while the overlay covered the screen, but a REPEAT
+ * after the overlay was closed would play whatever the inputs said *then*, not
+ * what the user had just done. The snapshot is what makes REPEAT honest, and
+ * it is deliberately not cleared by `stopRun()` - that is the call that has to
+ * leave it intact.
+ *
+ * `steps` is a copy, so a later edit to the drill cannot mutate a rehearsal.
+ */
+let runSnapshot = null;
 
 /**
  * The difficulty and robot square are read once per run, not per ball. Moving
@@ -29,6 +62,7 @@ let activeDrillRandom = false;
  */
 let activeStars = 1;
 let activePosition = DEFAULT_POSITION;
+let activeConfig = { mode: 'reps', reps: 10, time: 60, pause: 0 };
 
 /**
  * The name the training history files this run under, and the key the "last
@@ -42,19 +76,155 @@ let activePosition = DEFAULT_POSITION;
  * counted. `key` is only set for a drill the list can point at.
  */
 let activeDrillName = null;
+let activeDrillKey = null;
+
+/** The last unit word written under the number, so a language change can redo it. */
+let currentUnit = null;
 
 // UI Elements (Cached for performance)
 const ui = {
     overlay: document.getElementById('run-overlay'),
+    root: document.getElementById('run-ui'),
     display: document.getElementById('run-display'),
     label: document.getElementById('run-label'),
+    unit: document.getElementById('run-unit'),
+    drill: document.getElementById('run-drill'),
+    meta: document.getElementById('run-meta'),
+    live: document.getElementById('run-live'),
     progress: document.getElementById('run-progress'),
-    btnPause: document.getElementById('btn-pause')
+    btnPause: document.getElementById('btn-pause'),
+    btnStartNow: document.getElementById('btn-start-now')
 };
 
 /** True while a sequence is playing or counting down. */
 export function isDrillRunning() {
     return isRunning || !!activeDrillParams;
+}
+
+/** Whether the overlay is on screen, whatever state it is in. */
+export function isRunOverlayOpen() {
+    return !!ui.overlay && ui.overlay.classList.contains('open');
+}
+
+/** The state the overlay is showing: countdown|running|paused|finished|lost|closed. */
+export function getRunState() {
+    return runState;
+}
+
+// --- state and labels -------------------------------------------------------
+
+function setRunState(next) {
+    runState = next;
+    if (!ui.root) return;
+    for (const state of RUN_STATES) ui.root.classList.toggle(`run-${state}`, state === next);
+    if (ui.overlay) ui.overlay.classList.toggle('open', next !== 'closed');
+}
+
+function setDisplay(value, mode) {
+    if (!ui.display) return;
+    ui.display.textContent = value;
+    // mm:ss is wider than a count and needs a smaller type size; the class is
+    // the only thing that knows which one is on screen.
+    ui.display.classList.toggle('is-time', mode === 'time');
+}
+
+function setUnit(key, n) {
+    currentUnit = key ? { key, n } : null;
+    paintUnit();
+}
+
+function paintUnit() {
+    if (!ui.unit) return;
+    ui.unit.textContent = currentUnit
+        ? t(currentUnit.key, currentUnit.n === undefined ? {} : { n: currentUnit.n })
+        : '';
+}
+
+/**
+ * The buttons and the state line for whatever the overlay is doing.
+ *
+ * Kept in one place because three things call it: a transition, a language
+ * change, and the delayed pass after `applyI18n()` has rewritten the static
+ * `data-i18n` captions that this screen overrides while it is open.
+ */
+function applyStateLabels() {
+    if (ui.btnPause) ui.btnPause.textContent = runState === 'paused' ? t('run.resume') : t('run.pause');
+    if (ui.btnPause) ui.btnPause.classList.toggle('pulse-anim', runState === 'paused');
+
+    let label = '';
+    switch (runState) {
+        case 'countdown': label = t('run.getReady'); break;
+        case 'running': label = activeConfig.mode === 'time' ? t('run.time') : t('run.remaining'); break;
+        case 'paused': label = t('run.paused'); break;
+        case 'finished': label = t('run.done'); break;
+        case 'lost': label = t('run.linkLost'); break;
+        default: label = '';
+    }
+    if (ui.label) ui.label.textContent = label;
+    paintUnit();
+}
+
+/** The small aria-live line. It speaks the cue the beep just made. */
+function announce(key) {
+    if (!ui.live) return;
+    ui.live.textContent = key ? t(key) : '';
+}
+
+/**
+ * The line above the ring: what is playing, how hard, and from where.
+ *
+ * The drill name is stored data and is not translated: a factory key is
+ * composed through `drillDisplayName()`, a custom or AI name is whatever the
+ * user or the model called it. It is written with `textContent`, never
+ * `innerHTML` - an AI name is model output.
+ */
+function renderRunHead() {
+    if (!ui.drill) return;
+    const name = runDisplayName();
+    ui.drill.textContent = name;
+    ui.drill.title = name;
+    if (ui.meta) {
+        const bits = [];
+        if (activeStars > 0) bits.push('\u2605'.repeat(activeStars));
+        bits.push(t('label.positionShort', { n: activePosition }));
+        ui.meta.textContent = bits.join(' \u00b7 ');
+    }
+}
+
+/** Best name available: a factory label, a custom drill's own name, or a draft's. */
+function runDisplayName() {
+    const key = activeDrillKey;
+    const label = activeDrillName;
+    if (key && key.startsWith('cust_')) {
+        for (const category of Object.keys(userCustomDrills)) {
+            const hit = (userCustomDrills[category] || []).find(d => d && d.key === key);
+            if (hit && hit.name) return String(hit.name);
+        }
+    }
+    // An AI drill (or a draft with no key) files under its own name.
+    if (label && label !== key) return String(label);
+    if (key) return drillDisplayName(key);
+    return label ? String(label) : '';
+}
+
+/** Read the three setup inputs once, with defaults matching index.html. */
+function readRunConfig() {
+    const number = (id, fallback) => {
+        const el = document.getElementById(id);
+        if (!el) return fallback;
+        const n = parseFloat(el.value);
+        return Number.isFinite(n) ? n : fallback;
+    };
+    return {
+        mode: runMode === 'time' ? 'time' : 'reps',
+        reps: Math.max(1, Math.round(number('input-reps', 10))),
+        time: Math.max(1, Math.round(number('input-time', 60))),
+        pause: Math.max(0, number('input-pause', 0))
+    };
+}
+
+function cloneSteps(steps) {
+    return (Array.isArray(steps) ? steps : []).map(step => step.map(ball => Array.isArray(ball) ? ball.slice() : ball));
 }
 
 /**
@@ -72,8 +242,15 @@ export function isDrillRunning() {
  * @param {string|null} [options.key]    a `currentDrills` key, for the last-played mark
  * @param {boolean}     [options.random] shuffle the step order every repetition
  * @param {number}      [options.stars]  1..3, applied to every ball (custom and AI drills)
+ * @param {string}      [options.mode]   'reps' | 'time'; defaults to the setup
+ * @param {number}      [options.reps]   defaults to the setup
+ * @param {number}      [options.time]   defaults to the setup
+ * @param {number}      [options.pause]  seconds between repetitions, defaults to the setup
  */
-export function startSequence(steps, { label = null, key = null, random = false, stars = 1 } = {}) {
+export function startSequence(steps, {
+    label = null, key = null, random = false, stars = 1,
+    mode = null, reps = null, time = null, pause = null
+} = {}) {
     // --- FILTER INACTIVE STEPS ---
     // Index 6 being undefined means "active", not "inactive" - see ball.js and
     // AGENTS.md. A step plays on the strength of its first ball, which is the
@@ -90,11 +267,38 @@ export function startSequence(steps, { label = null, key = null, random = false,
         return false;
     }
 
+    const setup = readRunConfig();
+    activeConfig = {
+        mode: mode === 'time' || mode === 'reps' ? mode : setup.mode,
+        reps: Number.isFinite(Number(reps)) && reps !== null ? Math.max(1, Math.round(Number(reps))) : setup.reps,
+        time: Number.isFinite(Number(time)) && time !== null ? Math.max(1, Math.round(Number(time))) : setup.time,
+        pause: Number.isFinite(Number(pause)) && pause !== null ? Math.max(0, Number(pause)) : setup.pause
+    };
+
+    clearRunTimers();
+    isRunning = false;
+    isPaused = false;
+    ballsPlayed = 0;
+    currentCount = 0;
+    targetCount = 0;
+    remainingTime = 0;
+
     activeDrillParams = executableSteps;
     activeDrillRandom = !!random;
     activeDrillName = label;
+    activeDrillKey = key;
     activeStars = clamp(Math.round(Number(stars) || 1), 1, 3);
     activePosition = getRobotPosition();
+
+    // The snapshot REPEAT replays. Taken here, not in beginDrillExecution(),
+    // so a run stopped during the countdown can still be repeated.
+    runSnapshot = {
+        steps: cloneSteps(executableSteps),
+        label, key,
+        random: !!random,
+        stars: activeStars,
+        ...activeConfig
+    };
 
     // --- NEW: SAVE LAST PLAYED STATE ---
     // Only a drill the list can point at gets the highlight. An in-memory draft
@@ -105,32 +309,42 @@ export function startSequence(steps, { label = null, key = null, random = false,
         updateLastPlayedHighlight();
     }
 
-    // --- LOCK SCROLL ON START ---
+    // --- LOCK SCROLL AND THE SCREEN ON START ---
     toggleBodyScroll(true);
-    ui.overlay.classList.add('open');
+    setRunState('countdown');
+    // The play tap is a user gesture: this is the only moment an AudioContext
+    // can be unlocked before the first beat, four seconds later.
+    primeCues();
+    // Until the overlay closes, however it closes. See js/screenLock.js.
+    holdScreenLock('run', true);
 
-    let count = 4;
-    ui.display.textContent = count;
-    ui.label.textContent = t('run.getReady');
-    ui.btnPause.style.display = 'none';
+    renderRunHead();
+    setDisplay('4', 'reps');
+    setUnit('');
+    applyStateLabels();
+    announce('cue.getReady');
 
     ui.progress.style.transition = 'none';
     ui.progress.style.strokeDashoffset = '0';
     void ui.progress.offsetWidth;
 
     requestAnimationFrame(() => {
+        if (runState !== 'countdown') return;
         ui.progress.style.transition = 'stroke-dashoffset 4s linear';
         ui.progress.style.strokeDashoffset = '565';
     });
 
+    let count = 4;
     countdownTimer = setInterval(() => {
         count--;
         if (count > 0) {
-            ui.display.textContent = count;
+            setDisplay(String(count), 'reps');
+            countdownTick(count);
         } else {
             clearInterval(countdownTimer);
-            ui.display.textContent = t('run.go');
-            // --- UPDATED: Store timeout to allow cancelling ---
+            countdownTimer = null;
+            setDisplay(t('run.go'), 'reps');
+            countdownGo();
             startTimeout = setTimeout(beginDrillExecution, 800);
         }
     }, 1000);
@@ -143,6 +357,10 @@ export function startDrillSequence(drillName) {
     const resolved = resolveDrillLevel(drillName);
     if (!resolved.steps) {
         log("Drill data not found: " + drillName);
+        // The instruction to the player matters more than the key: a drill
+        // whose balls are all switched off is a drill with nothing to play.
+        showToast(t('toast.noActiveBallsToPlay'));
+        document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
         return false;
     }
 
@@ -157,10 +375,32 @@ export function startDrillSequence(drillName) {
     });
 }
 
+/**
+ * Replay the last run, exactly as it was: same steps, stars, square and setup.
+ *
+ * This is the only "one tap to go again" the app has. It goes through
+ * `startSequence()`, not `startDrillSequence()`, because an AI draft has no
+ * key and would otherwise be unrepeatable. The snapshot survives `stopRun()`
+ * on purpose - closing the overlay and repeating is the common case.
+ */
+export function repeatRun() {
+    if (!runSnapshot) return false;
+    return startSequence(cloneSteps(runSnapshot.steps), {
+        label: runSnapshot.label,
+        key: runSnapshot.key,
+        random: runSnapshot.random,
+        stars: runSnapshot.stars,
+        mode: runSnapshot.mode,
+        reps: runSnapshot.reps,
+        time: runSnapshot.time,
+        pause: runSnapshot.pause
+    });
+}
+
 export function beginDrillExecution() {
     isRunning = true;
     isPaused = false;
-    
+
     // --- FIX: Increment Drill Count ONCE per session, not per rep ---
     appStats.drills += 1;
     localStorage.setItem('nova_stats', JSON.stringify(appStats));
@@ -171,50 +411,59 @@ export function beginDrillExecution() {
     updateStatsUI();
     // ---------------------------------------------------------------
 
-    ui.btnPause.style.display = 'block';
-    ui.btnPause.textContent = t('run.pause');
-    ui.btnPause.classList.remove('pulse-anim');
-    ui.label.textContent = t('run.remaining');
+    setRunState('running');
+    applyStateLabels();
+    announce('cue.started');
 
     ui.progress.style.transition = 'none';
     ui.progress.style.strokeDashoffset = '0';
 
-    if (runMode === 'time') {
-        const tVal = document.getElementById('input-time').value;
-        remainingTime = parseInt(tVal);
-        ui.display.textContent = formatTime(remainingTime);
-        
+    if (activeConfig.mode === 'time') {
+        remainingTime = activeConfig.time;
+        setDisplay(formatTime(remainingTime), 'time');
+        setUnit('run.unitTime');
+
         requestAnimationFrame(() => {
-             if(isRunning && !isPaused) {
+             if (isRunning && !isPaused && runState === 'running') {
                  ui.progress.style.transition = `stroke-dashoffset ${remainingTime}s linear`;
                  ui.progress.style.strokeDashoffset = '565';
              }
         });
 
         runTimer = setInterval(() => {
-            if (!isPaused) {
-                remainingTime--;
-                ui.display.textContent = formatTime(remainingTime);
-                if (remainingTime <= 0) stopRun();
+            if (isPaused) return;
+            remainingTime--;
+            if (remainingTime < 0) remainingTime = 0;
+            setDisplay(formatTime(remainingTime), 'time');
+            if (remainingTime <= 0) {
+                // Let "0:00" be painted before the state changes: it was
+                // written but never seen when the overlay closed on the same
+                // tick, which read as the clock jumping from 0:01 to gone.
+                clearInterval(runTimer);
+                runTimer = null;
+                finishTimer = setTimeout(finishRun, 400);
             }
         }, 1000);
     } else {
-        targetCount = parseInt(document.getElementById('input-reps').value) || 1;
+        targetCount = activeConfig.reps;
         currentCount = 0;
-        ui.display.textContent = targetCount;
+        setDisplay(String(targetCount), 'reps');
+        setUnit('run.unitSeries', targetCount);
         ui.progress.style.transition = 'stroke-dashoffset 0.5s ease';
     }
-    
+
     runIteration();
 }
 
 async function runIteration() {
     if(!isRunning || isPaused) return;
+    if (!activeDrillParams) return;
 
-    if (runMode === 'reps') {
-        const remaining = targetCount - currentCount;
-        ui.display.textContent = remaining;
-        
+    if (activeConfig.mode === 'reps') {
+        const remaining = Math.max(0, targetCount - currentCount);
+        setDisplay(String(remaining), 'reps');
+        setUnit('run.unitSeries', remaining);
+
         const fractionCompleted = currentCount / targetCount;
         ui.progress.style.strokeDashoffset = 565 * fractionCompleted;
         currentCount++;
@@ -261,26 +510,33 @@ async function runIteration() {
 
     // --- FIX: Only increment BALLS here ---
     appStats.balls += balls.length;
+    ballsPlayed += balls.length;
     localStorage.setItem('nova_stats', JSON.stringify(appStats));
     noteSessionBalls(balls.length); // ...and in the training history
     updateStatsUI();
     // --------------------------------------
 
     const packet = buildPacket(balls);
-    await sendPacket(packet);
+    // A dropped link rejects here. The `robot-link-lost` event is what turns
+    // that into a terminal state; this await must not become an unhandled
+    // rejection on the way there.
+    try {
+        await sendPacket(packet);
+    } catch (e) {
+        log('TX skipped: ' + e);
+    }
 }
 
 // Callback from bluetooth.js when robot finishes
 export function handleDone() {
     if(!isRunning) return;
     
-    if (runMode === 'reps' && currentCount >= targetCount) {
-        stopRun();
+    if (activeConfig.mode === 'reps' && currentCount >= targetCount) {
+        finishRun();
         return;
     }
     
-    const pauseInput = parseFloat(document.getElementById('input-pause').value);
-    const pauseMs = (isNaN(pauseInput) ? 1.0 : pauseInput) * 1000;
+    const pauseMs = Math.max(0, Number(activeConfig.pause) || 0) * 1000;
 
     if (!isPaused) {
          pauseTimer = setTimeout(() => { 
@@ -290,72 +546,167 @@ export function handleDone() {
 }
 
 export function togglePause() {
+    if (runState !== 'running' && runState !== 'paused') return;
+
     if (isPaused) {
         isPaused = false;
-        ui.btnPause.textContent = t('run.pause');
-        ui.btnPause.classList.remove('pulse-anim');
-        
-        if(runMode === 'time') {
+        setRunState('running');
+        applyStateLabels();
+        announce('cue.resumed');
+
+        if(activeConfig.mode === 'time') {
              ui.progress.style.transition = `stroke-dashoffset ${remainingTime}s linear`;
              ui.progress.style.strokeDashoffset = '565';
         }
         runIteration(); 
     } else {
         isPaused = true;
-        ui.btnPause.textContent = t('run.resume');
-        ui.btnPause.classList.add('pulse-anim');
+        setRunState('paused');
+        applyStateLabels();
+        announce('cue.paused');
         clearTimeout(pauseTimer);
+        pauseTimer = null;
         
         const computedStyle = window.getComputedStyle(ui.progress);
         const currentOffset = computedStyle.getPropertyValue('stroke-dashoffset');
         ui.progress.style.transition = 'none';
         ui.progress.style.strokeDashoffset = currentOffset;
         
-        sendPacket([0x80,1,0,1]); 
+        if (bleState.writeChar) sendPacket([0x80,1,0,1]).catch(e => log('Pause packet not sent: ' + e));
     }
 }
 
-export function stopRun() {
+/**
+ * The last ball is played: hold a finished card instead of vanishing.
+ *
+ * `activeDrillParams` is cleared here, not in stopRun(), because
+ * `isDrillRunning()` has to be honest the moment the drill is over -
+ * `aiUi.js` disables its Play button on it. The overlay stays open (and the
+ * screen lock too) until the user repeats or closes it.
+ */
+function finishRun() {
+    if (runState !== 'running' && runState !== 'paused') return;
+
+    clearRunTimers();
     isRunning = false;
     isPaused = false;
-    clearInterval(countdownTimer);
-    clearInterval(runTimer);
-    clearTimeout(pauseTimer);
-    clearTimeout(startTimeout); // --- ADDED: Clear start delay on stop
+    activeDrillParams = null;
+    activeDrillRandom = false;
+    activeDrillName = null;
+    activeDrillKey = null;
+    activeStars = 1;
+
+    document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
+
+    setDisplay(String(ballsPlayed), 'reps');
+    setUnit('run.unitBalls', ballsPlayed);
+    if (ui.progress) {
+        ui.progress.style.transition = 'none';
+        ui.progress.style.strokeDashoffset = '0';
+    }
+
+    setRunState('finished');
+    applyStateLabels();
+    announce('cue.done');
+    finishCue();
+
+    // Time mode ran out while the robot may still be throwing; reps mode was
+    // already done. One packet, and a dead link is not an error.
+    if (bleState.writeChar) sendPacket([0x80,1,0,1]).catch(e => log('Stop packet not sent: ' + e));
+    log("Drill finished: " + ballsPlayed + " balls");
+}
+
+export function stopRun() {
+    const wasOpen = isRunOverlayOpen();
+
+    clearRunTimers();
+    isRunning = false;
+    isPaused = false;
 
     activeDrillParams = null;
     activeDrillRandom = false;
     activeDrillName = null;
+    activeDrillKey = null;
     activeStars = 1;
 
-    // --- UNLOCK SCROLL ON STOP ---
+    // NOT runSnapshot: repeating a drill you just stopped is the whole point
+    // of the finished card and of `repeatRun()` afterwards.
+
+    // --- UNLOCK SCROLL, THE SCREEN, AND CLOSE ---
+    holdScreenLock('run', false);
+    setRunState('closed');
     toggleBodyScroll(false);
-    ui.overlay.classList.remove('open');
+    document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
+    announce('');
+
+    // The stop command needs a link. After a drop the write channel is gone,
+    // and calling sendPacket() anyway rejected - which surfaced as an uncaught
+    // promise on every stop.
+    if (bleState.writeChar) {
+        sendPacket([0x80,1,0,1]).catch(e => log('Stop packet not sent: ' + e));
+    }
+    if (wasOpen) log("Drill Stopped");
+}
+
+/**
+ * The robot link dropped while the overlay was open. Terminal, honest, and it
+ * sends nothing: there is nothing to send to.
+ */
+function loseRun() {
+    if (!isRunOverlayOpen()) return;
+    if (runState !== 'countdown' && runState !== 'running'
+        && runState !== 'paused' && runState !== 'finished') return;
+
+    clearRunTimers();
+    isRunning = false;
+    isPaused = false;
+    activeDrillParams = null;
+    activeDrillRandom = false;
+    activeDrillName = null;
+    activeDrillKey = null;
+    activeStars = 1;
+
     document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
 
-    sendPacket([0x80,1,0,1]); // Stop command
-    log("Drill Stopped");
+    setDisplay('\u2014', 'reps');
+    setUnit('');
+    setRunState('lost');
+    applyStateLabels();
+    announce('cue.linkLost');
+    log("Run abandoned: the robot link was lost");
 }
 
 // --- NEW FUNCTION: Skip Countdown ---
 export function skipCountdown() {
-    // Only execute if NOT running and overlay IS open (i.e., we are in countdown state)
-    if (isRunning) return;
-    if (!ui.overlay.classList.contains('open')) return;
-    
-    // Cancel any pending start mechanisms
+    // Only the countdown skips. This used to check `isRunning`, which cannot
+    // tell a countdown from a finished card, and the invisible tap on the old
+    // number could start the robot from either.
+    if (runState !== 'countdown') return;
+
     clearInterval(countdownTimer);
+    countdownTimer = null;
     clearTimeout(startTimeout);
-    
+    startTimeout = null;
+
     // Visual feedback
-    ui.display.textContent = t('run.go');
-    
+    setDisplay(t('run.go'), 'reps');
+    countdownGo();
+
     // Start immediately
     beginDrillExecution();
 }
 
+function clearRunTimers() {
+    clearInterval(countdownTimer); countdownTimer = null;
+    clearInterval(runTimer); runTimer = null;
+    clearTimeout(pauseTimer); pauseTimer = null;
+    clearTimeout(startTimeout); startTimeout = null;
+    clearTimeout(finishTimer); finishTimer = null;
+}
+
 function formatTime(s) {
-    return `${Math.floor(s/60)}:${(s%60).toString().padStart(2,'0')}`;
+    const total = Math.max(0, Math.floor(Number(s) || 0));
+    return `${Math.floor(total/60)}:${(total%60).toString().padStart(2,'0')}`;
 }
 
 function buildPacket(balls) {
@@ -367,4 +718,34 @@ function buildPacket(balls) {
     let off = 7;
     balls.forEach(ba => { u.set(ba, off); off+=24; });
     return u;
+}
+
+// --- cross-module events ----------------------------------------------------
+//
+// Both are events rather than imports: `bluetooth.js` already imports
+// `handleDone` from this module, so importing it back is a cycle, and the
+// language switch is the app's own broadcast.
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('robot-link-lost', () => loseRun());
+
+    document.addEventListener('locale-changed', () => {
+        if (!isRunOverlayOpen()) return;
+        // `applyI18n()` rewrites the static `data-i18n` captions this screen
+        // overrides (PAUSE -> RESUME, GET READY -> ...). It runs in another
+        // listener on the same event, so this has to wait one tick for all of
+        // them to finish rather than racing their order.
+        setTimeout(() => {
+            if (!isRunOverlayOpen()) return;
+            renderRunHead();
+            applyStateLabels();
+        }, 0);
+    });
+}
+
+// `index.html` uses inline onclick, so the handlers have to be reachable from
+// there. The two that already existed are bound in main.js; these two are this
+// screen's own, and repeatRun() is what the finished card's REPEAT calls.
+if (typeof window !== 'undefined') {
+    window.repeatRun = repeatRun;
+    window.skipCountdown = skipCountdown;
 }

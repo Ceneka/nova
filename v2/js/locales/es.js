@@ -156,7 +156,27 @@ export const es = {
         remaining: 'RESTANTE',
         pause: 'PAUSA',
         resume: 'SEGUIR',
-        stop: 'PARAR'
+        stop: 'PARAR',
+        startNow: 'EMPEZAR YA',
+        paused: 'EN PAUSA',
+        done: 'LISTO',
+        repeat: 'REPETIR',
+        close: 'CERRAR',
+        time: 'TIEMPO',
+        unitSeries: { one: 'serie', other: 'series' },
+        unitBalls: { one: 'bola', other: 'bolas' },
+        unitTime: 'restante',
+        linkLost: 'Se cortó la conexión con el robot'
+    },
+
+    // --- js/cue.js: lo que dicen los pitidos, en palabras para el lector ---
+    cue: {
+        getReady: 'Preparate',
+        started: 'Ejercicio empezado',
+        paused: 'Ejercicio en pausa',
+        resumed: 'Ejercicio reanudado',
+        done: 'Ejercicio terminado',
+        linkLost: 'Se cortó la conexión con el robot'
     },
 
     // --- index.html: the session summary pills ---
@@ -305,6 +325,16 @@ export const es = {
         appearance: 'Apariencia',
         language: 'Idioma',
         languageDesc: 'En qué idioma está la aplicación.',
+        // El grupo Entrenamiento: los avisos que suenan durante un ejercicio.
+        // La clave es `nova_training_prefs` y queda en este dispositivo:
+        // describe al teléfono, no al entrenamiento, así que no va al respaldo.
+        training: 'Entrenamiento',
+        trainingSound: 'Sonidos',
+        trainingSoundDesc: 'Un tic en la cuenta regresiva, uno más agudo al arrancar y dos tonos al terminar.',
+        trainingVibrate: 'Vibración',
+        trainingVibrateDesc: 'Los mismos avisos como una vibración corta, para cuando el teléfono está en silencio.',
+        trainingOn: 'Avisos activados',
+        trainingOff: 'Silenciado',
         presets: 'Presets',
         drills: 'Ejercicios',
         statistics: 'Estadísticas',

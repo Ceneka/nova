@@ -68,7 +68,50 @@
     </header>
     <div class="settings-body" id="ai-body"></div>
 </div></div>
-<div class="container" id="harness-main"><div class="settings-card"><div id="status-text">Disconnected</div><button id="btn-connect" class="btn-connect">Connect</button></div><div class="footer-row"><button class="stats-link" id="harness-stats-link" onclick="window.openStatsFromDrills()"><span id="stats-display"></span></button></div></div>
+<div class="container" id="harness-main"><div class="settings-card"><div id="status-text">Disconnected</div><button id="btn-connect" class="btn-connect">Connect</button></div><div class="footer-row"><button class="stats-link" id="harness-stats-link" onclick="window.openStatsFromDrills()"><span id="stats-display"></span></button></div><div id="harness-setup">
+    <!-- The run settings runner.js reads once per run. Mirrors index.html. -->
+    <input type="number" id="input-reps" value="10">
+    <input type="number" id="input-time" value="60">
+    <input type="number" id="input-pause" value="0">
+</div></div>
+<!-- Mirrors index.html's run overlay. runner.js caches these ids when it is
+     imported, so they must exist before the module script runs. -->
+<div id="run-overlay" class="modal-overlay">
+    <div class="modal run-modal">
+        <div id="run-ui" class="run-ui">
+            <div class="run-head">
+                <div class="run-drill" id="run-drill"></div>
+                <div class="run-meta" id="run-meta"></div>
+            </div>
+            <div class="run-main">
+                <div class="countdown-circle">
+                    <svg viewBox="0 0 200 200">
+                        <circle class="track" cx="100" cy="100" r="90"></circle>
+                        <circle class="progress" id="run-progress" cx="100" cy="100" r="90"></circle>
+                    </svg>
+                    <div class="center-text">
+                        <div class="count-val" id="run-display">4</div>
+                        <div class="run-unit" id="run-unit"></div>
+                    </div>
+                </div>
+                <div class="status-label run-state-label" id="run-label" data-i18n="run.getReady">GET READY</div>
+            </div>
+            <div class="run-controls">
+                <button id="btn-start-now" type="button" class="btn-start-now" data-when="countdown"
+                        onclick="skipCountdown()" data-i18n="run.startNow">Start now</button>
+                <button id="btn-pause" type="button" class="btn-run-ctrl btn-pause" data-when="running paused"
+                        onclick="togglePause()" data-i18n="run.pause">PAUSE</button>
+                <button id="btn-stop-run" type="button" class="btn-run-ctrl btn-stop-run"
+                        data-when="countdown running paused" onclick="stopRun()" data-i18n="run.stop">STOP</button>
+                <button id="btn-repeat" type="button" class="btn-run-ctrl btn-repeat-run" data-when="finished"
+                        onclick="repeatRun()" data-i18n="run.repeat">REPEAT</button>
+                <button id="btn-close-run" type="button" class="btn-run-ctrl btn-close-run" data-when="finished lost"
+                        onclick="stopRun()" data-i18n="run.close">CLOSE</button>
+            </div>
+            <div class="sr-only" id="run-live" role="status" aria-live="polite"></div>
+        </div>
+    </div>
+</div>
 <div id="view-ia" class="drill-list hidden"></div>
 <div id="toast"></div><div id="log" class="log-box"></div>
 <pre id="out"></pre>
@@ -80,7 +123,7 @@ import * as P from '../../v2/js/presets.js';
 import { B, normalizeBall, makeBall, freqToBpm, applyStarLevel } from '../../v2/js/ball.js';
 import { getRobotPosition, setRobotPosition, normalizePosition, applyRobotPosition, positionRow, positionCol } from '../../v2/js/robotPosition.js';
 import { asciiSlug, drillKeyName } from '../../v2/js/utils.js';
-import { DEFAULT_DRILLS, CATEGORIES } from '../../v2/js/constants.js';
+import { DEFAULT_DRILLS, CATEGORIES, MSG_DONE } from '../../v2/js/constants.js';
 import { bleState, connectDevice, setConnectTimeouts } from '../../v2/js/bluetooth.js';
 import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow } from '../../v2/js/ui.js';
 // Imported for its side effects only. Loading the PWA module on a page that is
@@ -98,10 +141,19 @@ import * as CFG from '../../v2/js/aiConfig.js';
 import * as CLI from '../../v2/js/aiClient.js';
 import * as AG from '../../v2/js/aiAgent.js';
 import * as V from '../../v2/js/aiVoice.js';
+import * as RUN from '../../v2/js/runner.js';
+import * as LOCK from '../../v2/js/screenLock.js';
+import * as CUE from '../../v2/js/cue.js';
 import * as S from '../../v2/js/stats.js';
 import { t, setLang, getLang, initI18n, detectLang, applyI18n, drillDisplayName, axisLabel, LANGUAGES } from '../../v2/js/i18n.js';
 import { en } from '../../v2/js/locales/en.js';
 import { es } from '../../v2/js/locales/es.js';
+
+// index.html binds these from main.js, which this page stubs out. The run
+// overlay's inline onclick handlers are real code, so the harness has to give
+// them the same window bindings the app does.
+window.togglePause = RUN.togglePause;
+window.stopRun = RUN.stopRun;
 
 const results = [];
 const report = () => {
@@ -617,10 +669,10 @@ eq('exactly one theme is selected', document.querySelectorAll('#settings-body .t
 // to 2.8 phone screens of 29 rows, with the AI section alone being sixteen flat
 // siblings. These assert the shape, because the shape is the fix.
 const settingsGroups = [...document.querySelectorAll('#settings-body details.settings-group')];
-eq('nine collapsible settingsGroups', settingsGroups.length, 9);
+eq('ten collapsible settingsGroups', settingsGroups.length, 10);
 eq('in a deliberate order',
    settingsGroups.map(g => g.dataset.group).join(','),
-   'appearance,language,ai,presets,drills,statistics,app,account,data');
+   'appearance,language,training,ai,presets,drills,statistics,app,account,data');
 ok('each is a real <details>, so it works with the keyboard and no JS',
    settingsGroups.every(g => g.tagName === 'DETAILS' && !!g.querySelector('summary.settings-group-head')));
 ok('every row is a comfortable tap target',
@@ -633,12 +685,13 @@ ok('every row is a comfortable tap target',
 // at the wrong time.
 const groupNotes = settingsGroups.map(g => g.querySelector('.settings-group-note')?.textContent.trim() || '');
 ok('a closed group shows what is inside it',
-   new RegExp(`^${P.getPresets().length} in your library$`).test(groupNotes[3])
-   && groupNotes[2] === 'Not set up'
-   && /sessions?$/.test(groupNotes[5]),
+   new RegExp(`^${P.getPresets().length} in your library$`).test(groupNotes[4])
+   && groupNotes[3] === 'Not set up'
+   && /sessions?$/.test(groupNotes[6]),
    JSON.stringify(groupNotes));
+ok('the new Training group has a live note too', groupNotes[2] === 'Cues on', groupNotes[2]);
 ok('and the ones with nothing to say simply have no note',
-   groupNotes[4] === '' && groupNotes[8] === '', JSON.stringify(groupNotes));
+   groupNotes[5] === '' && groupNotes[9] === '', JSON.stringify(groupNotes));
 
 // --- the account group ------------------------------------------------------
 //
@@ -738,7 +791,7 @@ ok('only the common groups are expanded on arrival',
    liveGroups.filter(g => g.open).map(g => g.dataset.group).join(',') === 'appearance,language',
    liveGroups.filter(g => g.open).map(g => g.dataset.group).join(',') || 'nothing open');
 ok('so the long sections cost one summary row each, not twelve',
-   liveGroups.length === 9 && liveGroups.filter(g => g.open).length < liveGroups.length);
+   liveGroups.length === 10 && liveGroups.filter(g => g.open).length < liveGroups.length);
 
 document.querySelector('[data-group="presets"] .settings-group-head').click();
 ok('tapping a group opens it',
@@ -2545,9 +2598,13 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function installFakeRobot({ replyToHandshake = true, serialOnSubscribe = true,
                             dropWriteChannel = false, gattError = null,
-                            pickerError = null } = {}) {
+                            pickerError = null, replyToDrill = false } = {}) {
     const notifyHandlers = [];
     const fire = (bytes) => notifyHandlers.forEach(h => h({ target: { value: new DataView(bytes) } }));
+    // Every packet the app writes, so a test can prove that a repeated run
+    // really played the same balls rather than merely reopening the overlay.
+    const writes = [];
+    const DONE_BYTES = new Uint8Array(MSG_DONE.match(/../g).map(h => parseInt(h, 16)));
 
     const notifyChar = {
         uuid: '02f00000-0000-0000-0000-00000000ff02',
@@ -2563,14 +2620,20 @@ function installFakeRobot({ replyToHandshake = true, serialOnSubscribe = true,
     const writeChar = {
         uuid: '02f00000-0000-0000-0000-00000000ff01',
         addEventListener: () => {},
-        writeValue: async () => {
+        writeValue: async (arr) => {
+            const bytes = Array.from(arr || []);
+            writes.push(bytes);
             if (replyToHandshake) setTimeout(() => fire(new Uint8Array([0]).buffer), 0);
+            // A robot that answers a drill packet with MSG_DONE, so a run can
+            // advance without the hardware.
+            if (replyToDrill && bytes[0] === 0x81) setTimeout(() => fire(DONE_BYTES.buffer), 20);
         }
     };
 
     const disconnectHandlers = [];
     const chars = dropWriteChannel ? [notifyChar] : [writeChar, notifyChar];
     const device = {
+        writes,
         addEventListener: (t, fn) => { if (t === 'gattserverdisconnected') disconnectHandlers.push(fn); },
         gatt: {
             connected: false,
@@ -2685,6 +2748,247 @@ ok('three rapid Connect taps open the picker once', requestDeviceCalls === 1, `$
 ok('and still end up connected', bleState.phase === 'ready', `phase=${bleState.phase}`);
 
 resetBle();
+
+/* ---- 20b. the run screen: readable, honest, repeatable, awake ---- */
+//
+// The one screen used from two metres away had no coverage at all: not the
+// drill it was playing, not a paused state, not a finished state, and no wake
+// lock. These drive the real runner and the real overlay markup.
+
+const visible = (sel) => {
+    const node = document.querySelector(sel);
+    return !!node && getComputedStyle(node).display !== 'none';
+};
+
+resetBle();
+const runRobot = installFakeRobot({ replyToDrill: true });
+connectDevice();
+await sleep(40);
+ok('the fake robot is ready for the run checks', bleState.phase === 'ready', `phase=${bleState.phase}`);
+
+setRobotPosition(5);
+document.getElementById('input-reps').value = '2';
+document.getElementById('input-pause').value = '0';
+
+// One step, one ball: two repetitions is two packets, and the reading is easy
+// to check by eye in a failure message.
+const runSteps = [[makeBall({ speed: 5, spin: 2, type: 'top', height: 50, drop: 0, bpm: 60, reps: 1 })]];
+const startRun = (opts = {}) => RUN.startSequence(runSteps, {
+    label: 'push(b)', key: 'push(b)', stars: 3, ...opts
+});
+
+ok('a run opens the overlay in its countdown', startRun() === true && RUN.getRunState() === 'countdown',
+   RUN.getRunState());
+ok('and the countdown skip is a visible control, not an invisible tap',
+   visible('#btn-start-now') && /start now/i.test(document.getElementById('btn-start-now').textContent),
+   document.getElementById('btn-start-now')?.textContent);
+
+document.getElementById('btn-start-now').click();     // the real inline handler
+await sleep(5);
+eq('the run header names the drill', document.getElementById('run-drill').textContent, drillDisplayName('push(b)'));
+ok('and shows the star level and the robot square',
+   document.getElementById('run-meta').textContent.includes('\u2605\u2605\u2605')
+   && document.getElementById('run-meta').textContent.includes(t('label.positionShort', { n: 5 })),
+   document.getElementById('run-meta').textContent);
+eq('reps mode counts sequence repetitions, not balls',
+   document.getElementById('run-unit').textContent, t('run.unitSeries', { n: 2 }));
+ok('the number itself is readable from two metres',
+   parseFloat(getComputedStyle(document.getElementById('run-display')).fontSize) >= 40,
+   getComputedStyle(document.getElementById('run-display')).fontSize);
+
+// Pause before the robot reports the first packet, then let that report arrive
+// while paused: a paused drill must stay paused, not advance behind the user.
+RUN.togglePause();
+await sleep(80);
+eq('pausing puts the overlay in its paused state', RUN.getRunState(), 'paused');
+ok('with a class the stylesheet can key off',
+   document.getElementById('run-ui').classList.contains('run-paused'),
+   document.getElementById('run-ui').className);
+eq('and a label that says so in words', document.getElementById('run-label').textContent, t('run.paused'));
+eq('the pause button becomes RESUME', document.getElementById('btn-pause').textContent, t('run.resume'));
+ok('PARAR stays available while paused', visible('#btn-stop-run'));
+ok('and the robot did not advance while paused',
+   document.getElementById('run-display').textContent === '2',
+   document.getElementById('run-display').textContent);
+
+RUN.togglePause();
+ok('resuming runs again', RUN.getRunState() === 'running', RUN.getRunState());
+await sleep(200);
+
+eq('the finished card is held after the last ball', RUN.getRunState(), 'finished', RUN.getRunState());
+eq('and says DONE', document.getElementById('run-label').textContent, t('run.done'));
+eq('with the number of balls played', document.getElementById('run-display').textContent, '2',
+   document.getElementById('run-display').textContent);
+eq('counted in balls, not rounds', document.getElementById('run-unit').textContent, t('run.unitBalls', { n: 2 }));
+ok('REPEAT and CLOSE are the finished controls',
+   visible('#btn-repeat') && visible('#btn-close-run') && !visible('#btn-pause') && !visible('#btn-stop-run'));
+ok('isDrillRunning() is honest while the finished card is up', RUN.isDrillRunning() === false);
+
+const firstRunPackets = runRobot.writes.filter(w => w[0] === 0x81).map(w => w.join(','));
+
+document.getElementById('btn-repeat').click();        // the real inline handler
+eq('REPEAT puts the same run back in its countdown', RUN.getRunState(), 'countdown', RUN.getRunState());
+eq('with the same drill in the header', document.getElementById('run-drill').textContent, drillDisplayName('push(b)'));
+RUN.skipCountdown();
+await sleep(200);
+const allPackets = runRobot.writes.filter(w => w[0] === 0x81).map(w => w.join(','));
+eq('and replays the identical steps', allPackets.slice(2), firstRunPackets, `${allPackets.length} packets`);
+
+document.getElementById('btn-close-run').click();
+ok('CLOSE leaves the run screen', RUN.getRunState() === 'closed'
+   && !document.getElementById('run-overlay').classList.contains('open'), RUN.getRunState());
+ok('and the snapshot survives the close, so the drill can be repeated later',
+   RUN.repeatRun() === true && RUN.getRunState() === 'countdown', RUN.getRunState());
+RUN.stopRun();
+
+/* --- an AI draft has no key, and still repeats --- */
+document.getElementById('input-reps').value = '1';
+RUN.startSequence(runSteps, { label: 'Saque al medio', key: null, stars: 2 });
+RUN.skipCountdown();
+await sleep(160);
+eq('a draft reaches the finished card too', RUN.getRunState(), 'finished', RUN.getRunState());
+eq('and its own name is in the header, not a storage key',
+   document.getElementById('run-drill').textContent, 'Saque al medio');
+document.getElementById('btn-repeat').click();
+eq('REPEAT works without a drill key', RUN.getRunState(), 'countdown', RUN.getRunState());
+RUN.stopRun();
+document.getElementById('input-reps').value = '10';
+
+/* --- time mode paints 0:00 before it finishes --- */
+RUN.startSequence(runSteps, { mode: 'time', time: 1, label: 'Reloj', key: null });
+RUN.skipCountdown();
+eq('time mode shows a clock, not a count', document.getElementById('run-display').textContent, '0:01');
+await sleep(1150);
+eq('the last second is actually painted as 0:00', document.getElementById('run-display').textContent, '0:00',
+   document.getElementById('run-display').textContent);
+eq('and the run is still on screen while it reads 0:00', RUN.getRunState(), 'running', RUN.getRunState());
+await sleep(500);
+eq('then it holds the finished card', RUN.getRunState(), 'finished', RUN.getRunState());
+RUN.stopRun();
+
+/* --- the link drops mid-drill --- */
+document.getElementById('input-reps').value = '5';
+startRun({ stars: 1 });
+RUN.skipCountdown();
+await sleep(5);
+eq('a run is in progress before the robot goes away', RUN.getRunState(), 'running', RUN.getRunState());
+const failuresBeforeDrop = results.filter(r => !r.pass).length;
+
+runRobot.gatt.disconnect();                            // the real gattserverdisconnected path
+await sleep(80);
+
+eq('a dropped link turns the run into a terminal state', RUN.getRunState(), 'lost', RUN.getRunState());
+eq('which says what actually happened', document.getElementById('run-label').textContent, t('run.linkLost'));
+ok('with only CLOSE to press', visible('#btn-close-run') && !visible('#btn-pause') && !visible('#btn-stop-run'),
+   document.getElementById('run-ui').className);
+ok('and the overlay is still on screen rather than frozen or gone',
+   document.getElementById('run-overlay').classList.contains('open'));
+ok('nothing is playing any more', RUN.isDrillRunning() === false);
+eq('the drop produced no unhandled rejection', results.filter(r => !r.pass).length, failuresBeforeDrop,
+   results.filter(r => !r.pass).slice(failuresBeforeDrop).map(r => r.name).join(', '));
+document.getElementById('btn-close-run').click();
+ok('closing the lost card works with no link at all', RUN.getRunState() === 'closed', RUN.getRunState());
+eq('and still produced no unhandled rejection', results.filter(r => !r.pass).length, failuresBeforeDrop);
+
+setRobotPosition(2);
+resetBle();
+
+/* --- the wake lock is owner-keyed, not one shared flag --- */
+let lockRequests = 0;
+let released = 0;
+defineWakeLock({
+    request: async () => {
+        lockRequests++;
+        return { addEventListener() {}, release() { released++; } };
+    }
+});
+LOCK.releaseScreenLock();
+LOCK.holdScreenLock('ai', true);
+await sleep(0);
+ok('the assistant alone takes the screen lock', LOCK.isScreenLockHeld() && lockRequests === 1,
+   `held=${LOCK.isScreenLockHeld()} requests=${lockRequests}`);
+
+LOCK.holdScreenLock('run', true);
+await sleep(0);
+ok('a run joining it does not ask for a second lock', lockRequests === 1 && LOCK.isScreenLockHeld(),
+   `requests=${lockRequests} owners=${LOCK.screenLockOwners().join('+')}`);
+eq('and both owners are recorded', LOCK.screenLockOwners().slice().sort(), ['ai', 'run']);
+
+LOCK.holdScreenLock('ai', false);
+ok('releasing one owner keeps the screen awake for the other',
+   LOCK.isScreenLockHeld() && released === 0, `held=${LOCK.isScreenLockHeld()} released=${released}`);
+
+LOCK.holdScreenLock('run', false);
+ok('and releasing the last owner lets the screen sleep',
+   !LOCK.isScreenLockHeld() && released === 1, `held=${LOCK.isScreenLockHeld()} released=${released}`);
+eq('with no owner left', LOCK.screenLockOwners(), []);
+
+// The extraction must not have changed what the assistant does.
+LOCK.holdScreenLock('ai', true);
+await sleep(0);
+ok('opening the panel still holds it', LOCK.isScreenLockHeld());
+LOCK.holdScreenLock('ai', false);
+ok('and closing still gives it back', !LOCK.isScreenLockHeld());
+defineWakeLock(undefined);
+
+/* --- cues never throw on a device with no audio --- */
+{
+    const savedAudio = window.AudioContext;
+    const savedWebkit = window.webkitAudioContext;
+    let cueError = null;
+    try {
+        Object.defineProperty(window, 'AudioContext', { configurable: true, value: undefined });
+        Object.defineProperty(window, 'webkitAudioContext', { configurable: true, value: undefined });
+        CUE.primeCues();
+        CUE.countdownTick(3);
+        CUE.countdownTick(2);
+        CUE.countdownTick(1);
+        CUE.countdownGo();
+        CUE.finishCue();
+        CUE.restStart();
+        CUE.restEnd();
+    } catch (e) {
+        cueError = e;
+    } finally {
+        Object.defineProperty(window, 'AudioContext', { configurable: true, value: savedAudio });
+        Object.defineProperty(window, 'webkitAudioContext', { configurable: true, value: savedWebkit });
+    }
+    ok('the cue engine never throws without an AudioContext', !cueError, String(cueError));
+}
+
+// A malformed preference must not poison every drill either.
+localStorage.setItem('nova_training_prefs', '{not json');
+eq('a broken training-prefs value falls back to the defaults',
+   CUE.getTrainingPrefs(), CUE.CUE_DEFAULTS);
+eq('and writing a patch repairs it',
+   CUE.setTrainingPrefs({ sound: false }).sound, false);
+ok('which is then what is read back', CUE.getTrainingPrefs().sound === false);
+CUE.setTrainingPrefs({ sound: true, vibrate: true });
+
+/* --- the Training group in Settings --- */
+window.openSettings();
+const trainingGroup = document.querySelector('#settings-body [data-group="training"]');
+ok('Settings has a Training group right after Language',
+   !!trainingGroup && trainingGroup.previousElementSibling?.dataset.group === 'language',
+   trainingGroup?.previousElementSibling?.dataset.group);
+ok('with a sound toggle and, where there is a motor, a vibration toggle',
+   !!trainingGroup?.querySelector('[data-row="training-sound"]')
+   && (navigator.vibrate ? !!trainingGroup.querySelector('[data-row="training-vibrate"]') : true));
+eq('and a live status note', trainingGroup?.querySelector('.settings-group-note')?.textContent.trim(),
+   t('settings.trainingOn'));
+
+window.handleTrainingToggle('sound');
+eq('turning sound off is stored and redrawn', CUE.getTrainingPrefs().sound, false);
+if (navigator.vibrate) window.handleTrainingToggle('vibrate');
+eq('and when nothing can make a noise the group note says so',
+   document.querySelector('[data-group="training"] .settings-group-note')?.textContent.trim(),
+   t('settings.trainingOff'));
+window.handleTrainingToggle('sound');
+if (navigator.vibrate) window.handleTrainingToggle('vibrate');
+eq('turning them back on restores the note',
+   document.querySelector('[data-group="training"] .settings-group-note')?.textContent.trim(),
+   t('settings.trainingOn'));
+window.closeSettings();
 
 /* ---- 21. it is an installable app ---- */
 // Everything below runs against the files that actually ship: the real

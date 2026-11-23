@@ -186,12 +186,32 @@ function onDisconnect() {
     log("Disconnected");
     showToast(t('status.disconnected'));
     setPhase('disconnected', t('status.disconnected'));
+    // The one announcement an unexpected drop makes to the rest of the app.
+    // `runner.js` listens and shows a terminal state instead of a drill that
+    // looks alive and sends nothing. Deliberately an event and not an import:
+    // runner.js already imports this module, so importing it back is a cycle.
+    document.dispatchEvent(new CustomEvent('robot-link-lost'));
 }
 
 export function sendPacket(data) {
     if(!bleState.writeChar) return Promise.reject("No Write Char");
     const arr = new Uint8Array(data);
-    writeLock = writeLock.then(() => bleState.writeChar.writeValue(arr).catch(e => log("TX Error: " + e)));
+    // The queue must survive its own failures. `writeLock.then(...)` on a
+    // rejected promise stays rejected, so one send with no write channel used
+    // to poison every later packet - including the stop command after a drop.
+    const send = () => {
+        if (!bleState.writeChar) return false;
+        try {
+            return Promise.resolve(bleState.writeChar.writeValue(arr))
+                .catch(e => log("TX Error: " + e));
+        } catch (e) {
+            // A synchronous throw from a disconnected characteristic must not
+            // leave the queue rejected either.
+            log("TX Error: " + e);
+            return false;
+        }
+    };
+    writeLock = writeLock.then(send, send);
     return writeLock;
 }
 

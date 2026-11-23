@@ -110,7 +110,7 @@ export function openAiView() {
     document.getElementById('theme-menu')?.classList.remove('open');
     // Before the first paint, so a phone handed to somebody does not dim while
     // they read what the assistant just built.
-    holdScreenLock(!!getAiConfig().screenLock);
+    holdScreenLock('ai', !!getAiConfig().screenLock);
     renderAi();
     const view = document.getElementById('ai-view');
     view?.removeAttribute('hidden');
@@ -132,7 +132,7 @@ export function closeAiView() {
     // No microphone left open, no voice still talking, and the screen handed
     // back. A panel that leaves the phone awake is a flat battery.
     releaseVoice();
-    holdScreenLock(false);
+    holdScreenLock('ai', false);
     streaming = '';
     const view = document.getElementById('ai-view');
     view?.classList.remove('active');
@@ -468,11 +468,11 @@ function aiTrace(lines) {
  */
 function syncScreenLock() {
     if (!getAiConfig().screenLock) {
-        holdScreenLock(false);
+        holdScreenLock('ai', false);
         return;
     }
     if (isArmed() || isListening() || getDraft()) {
-        holdScreenLock(true);
+        holdScreenLock('ai', true);
     }
 }
 
