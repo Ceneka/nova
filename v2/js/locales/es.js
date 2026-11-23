@@ -135,7 +135,8 @@ export const es = {
         newPreset: '+ Nuevo preset',
         savePreset: 'Guardar preset',
         on: 'On',
-        off: 'Off'
+        off: 'Off',
+        undo: 'Deshacer'
     },
 
     // --- index.html: modal titles ---
@@ -213,17 +214,28 @@ export const es = {
     editor: {
         drillName: 'Nombre del ejercicio',
         shareDrill: 'Compartir ejercicio',
-        random: 'Aleatorio',
+        // No es "Aleatorio": lo que mezcla es el orden de los pasos. Las
+        // variantes de un paso se eligen al azar igual, y una sola palabra
+        // para las dos cosas no decía ninguna.
+        random: 'Orden aleatorio',
         testDrill: 'Probar',
         ball: 'Bola {n}',
+        ballOfMax: 'Bola {n} de {max}',
         variant: 'Variante {n}',
+        variantHint: 'Se juega una variante al azar en cada repetición',
         addFromPreset: 'Añadir desde preset',
         duplicateBall: 'Duplicar bola',
         duplicateLastBall: 'Duplicar la última bola',
         addVariant: '+ Variante',
         saveBallAsPreset: 'Guardar esta bola como preset',
         rotation: 'Rotación:',
-        playingFrom: '{stars} · {position}',
+        // Un ejercicio de fábrica abre uno de los tres niveles guardados; uno
+        // propio o de la IA es un solo ejercicio y las estrellas son un
+        // modificador de reproducción.
+        levelStored: 'Nivel {n} (de fábrica)',
+        starsModifier: '{stars} · más velocidad y efecto',
+        robot: 'Robot: {position}',
+        connectToTest: 'Conectá el robot para probar',
         more: 'Más opciones'
     },
 
@@ -236,11 +248,16 @@ export const es = {
         bpm: 'BPM',
         reps: 'Reps',
         scatter: 'Dispersión',
-        dropHint: 'I/D'
+        dropHint: 'I/D',
+        // Un saque es una altura negativa: la bola pica en la mitad del robot,
+        // pasa la red y vuelve a picar. Nada en pantalla lo decía.
+        heightHint: 'Negativo = saque (dos piques)'
     },
 
     unit: {
-        max: 'Máx. {n}',
+        // Compact on purpose: "Efecto" + "Máx. 6" was 87px of text in a 66px
+        // field header at 320px, so the hint spilled into the next card.
+        max: '\u2264{n}',
         top: 'TOP',
         back: 'BACK',
         drills: 'Ejercicios',
@@ -611,6 +628,7 @@ export const es = {
         installing: 'Instalando Nova…',
         notConnected: 'Dispositivo no conectado',
         configSaved: 'Configuración guardada',
+        ballDeleted: 'Bola eliminada',
         openDrillFirst: 'Abre un ejercicio primero',
         presetNotFound: 'Preset no encontrado',
         drillFull: 'El ejercicio está lleno ({max} bolas)',
@@ -677,6 +695,8 @@ export const es = {
     // --- confirm() messages ---
     confirm: {
         deleteDrill: '¿Eliminar este ejercicio?',
+        // La × se llevaba todos los cambios sin avisar.
+        discardChanges: '¿Descartar los cambios de este ejercicio?',
         deletePreset: '¿Eliminar el preset «{name}»?',
         resetPresets: '¿Sustituir la biblioteca de presets por los originales? Los presets ya usados en ejercicios no se ven afectados.',
         saveAsDefault: '¿Guardar los ajustes actuales como tu nuevo predeterminado?',
@@ -713,7 +733,11 @@ export const es = {
         send: 'Enviar lo que escribiste',
         // El botón de parar cubre la respuesta hablada, el turno del modelo en
         // curso y una grabación abierta, así que dice las tres cosas.
-        stop: 'Detener al asistente'
+        stop: 'Detener al asistente',
+        // El par − / + de cada campo no tiene texto visible: su nombre tiene
+        // que decir qué cambia.
+        decrease: 'Bajar {name}',
+        increase: 'Subir {name}'
     },
 
     placeholder: {

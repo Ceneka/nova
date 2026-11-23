@@ -854,6 +854,16 @@ button.mode-option {
     letter-spacing: 0.02em;
 }
 
+/* Why both Test controls are dim. A disabled button on a phone explains
+   nothing on its own, and Test is the one thing people reach for first. */
+.editor-conn-note {
+    margin: 0;
+    text-align: center;
+    font-size: 0.65rem;
+    line-height: 1.4;
+    color: var(--danger-ink);
+}
+
 .section-label {
     font-size: 0.65rem;
     font-weight: 700;
@@ -1265,6 +1275,26 @@ button.mode-option {
 }
 #toast.show { visibility: visible; opacity: 1; bottom: 50px; }
 
+/* An optional action on the toast - today only "Undo" after deleting a ball.
+   #toast carries the layout; the button only has to look pressable at a
+   table, so it keeps a 40px-tall box inside the toast's padding. */
+.toast-action {
+    margin-left: 12px;
+    min-height: 40px;
+    padding: 0 6px;
+    border: none;
+    background: transparent;
+    color: var(--primary);
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    vertical-align: middle;
+}
+.toast-action:hover { color: var(--text); }
+
 /* ==========================================================================
    MODALS
    Every modal is a .modal-overlay at z-index 200. A nested one has to come
@@ -1327,15 +1357,31 @@ button.mode-option {
     margin-right: 10px;
 }
 
+/* A real <button>, not a <div>: it was 20x22px and 22px of it were not even a
+   tap target. 40x40 is the floor the rest of the app's icon buttons are held
+   to, and the × glyph stays as small as it was. */
 .modal-close {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    margin: -8px -8px -8px 0;   /* the bigger target must not move the header */
+    padding: 0;
+    border: none;
+    background: transparent;
+    border-radius: 9px;
+    font-family: inherit;
     font-size: 1.4rem;
+    line-height: 1;
     color: var(--text-light);
     cursor: pointer;
-    line-height: 1;
-    padding: 0 4px;
-    transition: color var(--trans-speed);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color var(--trans-speed), background var(--trans-speed);
 }
-.modal-close:hover { color: var(--text); }
+.modal-close:hover { color: var(--text); background: var(--hover); }
 
 .modal-body { overflow-y: auto; flex: 1; padding-right: 5px; }
 
@@ -1422,6 +1468,19 @@ button.mode-option {
 .group-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ball-index { white-space: nowrap; }
 
+/* Nine variant cards used to read as nine balls in a row. One line says what
+   the runner actually does: one of them, at random, every repetition. */
+.variant-hint {
+    margin: 0;
+    padding: 7px 12px;
+    font-size: 0.65rem;
+    line-height: 1.4;
+    color: var(--text-light);
+    text-transform: none;
+    letter-spacing: 0.01em;
+    border-bottom: 1px solid var(--border);
+}
+
 /* Scatter belongs to the step, not to a variant, so it lives in the header as
    one number with a label rather than as a boxed field inside the form. */
 .scatter-field {
@@ -1499,9 +1558,28 @@ button.mode-option {
     text-transform: uppercase;
     letter-spacing: 0.1em;
 }
-.random-toggle-container input { display: none; }
+/* Visually hidden, NOT display:none: a display:none checkbox is dropped from
+   the tab order, so the one control that shuffles the drill was unreachable
+   without a mouse. Same technique as any sr-only utility. */
+.random-toggle-container input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
 .random-toggle-container input:checked + .toggle-switch { background: var(--primary); }
 .random-toggle-container input:checked + .toggle-switch::after { transform: translateX(14px); background: var(--on-accent); }
+/* The switch is the only thing painted, so the focus ring has to find it. */
+.random-toggle-container input:focus-visible + .toggle-switch {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
 
 .option-card { padding: 11px 12px; border-bottom: 1px solid var(--border); position: relative; }
 .option-card:last-child { border-bottom: none; }
@@ -1533,6 +1611,9 @@ button.mode-option {
     padding: 6px 6px 2px;
     min-width: 0;
     transition: border-color 0.15s;
+    /* The whole card is a tap target - handleFieldTap() focuses the input from
+       the label and the padding, which used to be dead space. */
+    cursor: text;
 }
 .editor-field:focus-within { border-color: var(--accent-line); }
 
@@ -1540,9 +1621,12 @@ button.mode-option {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    /* Never spills into the next card. "Efecto" + "Máx. 6" was 87px of text in
+       a 66px header at 320px; the hint drops to a second line instead. */
+    flex-wrap: wrap;
     margin-bottom: 1px;
     padding: 0 2px;
-    gap: 4px;
+    gap: 0 4px;
 }
 
 .field-header label {
@@ -1560,7 +1644,20 @@ button.mode-option {
     color: var(--text-light);
     opacity: 0.8;
     white-space: nowrap;
+    margin-left: auto;
 }
+
+/* The label is the widest thing in a 66px header on a 320px phone: "Velocidad"
+   at the normal 0.06em tracking is 67px, before any hint joins it. Tightening
+   the tracking on narrow screens is what keeps the two hints (spin's limit and
+   drop's I/D) on the same line as their label; the wrap above is the safety
+   net, not the plan. */
+@media (max-width: 400px) {
+    .field-header { gap: 0 2px; }
+    .field-header label { letter-spacing: 0.02em; }
+}
+
+.field-line { display: flex; }
 
 .editor-field input {
     border: none;
@@ -1575,6 +1672,48 @@ button.mode-option {
     -moz-appearance: textfield;
 }
 .editor-field input:focus { outline: none; color: var(--primary); }
+
+/* − and + under the number. Buttons, not inputs: the suite indexes
+   `.editor-field input` by position, and a number input's own spinner arrows
+   do not exist on touch. Two half-width targets rather than two 20px ones,
+   because these are pressed with a thumb at the table. */
+.field-steps {
+    display: flex;
+    gap: 4px;
+    margin: 0 0 4px;
+}
+
+.field-step {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-light);
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.field-step:hover { background: var(--hover); color: var(--text); border-color: var(--accent-line); }
+.field-step:active { background: var(--accent-fill); color: var(--primary); }
+
+/* The one sentence that explains the sign of the height. */
+.field-note {
+    margin: -2px 0 10px;
+    padding: 0 2px;
+    font-size: 0.65rem;
+    line-height: 1.4;
+    color: var(--text-light);
+}
 
 /* --- topspin / backspin --- */
 .spin-row {
@@ -1612,7 +1751,14 @@ button.mode-option {
     min-height: 30px;
     display: flex;
     align-items: center;
+    /* Real buttons now (they were divs: no keyboard, no role in the AX tree),
+       so the UA's border, background and font have to go. presetUi.js still
+       renders divs with this class; every one of these is a no-op on a div. */
+    border: none;
+    background: transparent;
+    font-family: inherit;
 }
+.sc-opt:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
 /* Top and back are the only two semantic colours left in the editor, and they
    mean something: amber is topspin, blue is backspin, in every theme. */
@@ -1685,13 +1831,16 @@ button.mode-option {
     background: var(--accent-fill);
 }
 
-/* Opens upward: the toolbar is at the bottom of the card, and a menu that grew
-   downwards would open into the modal's scroll edge. */
+/* Opens upward by default: the toolbar is at the bottom of the card, and a menu
+   that grew downwards would open into the modal's scroll edge. When there is
+   no room above inside #editor-body, editor.js adds `opens-down` - a CSS-only
+   flip cannot know how tall the menu is or where the scrollport starts. */
 .ball-more-list {
     position: absolute;
     right: 0;
     bottom: calc(100% + 8px);
     width: 232px;
+    max-width: calc(100vw - 60px);
     padding: 5px;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -1701,6 +1850,10 @@ button.mode-option {
     display: flex;
     flex-direction: column;
     gap: 2px;
+}
+.ball-more.opens-down .ball-more-list {
+    top: calc(100% + 8px);
+    bottom: auto;
 }
 .ball-more-item {
     display: flex;
@@ -1783,6 +1936,10 @@ button.mode-option {
                 color var(--trans-speed), transform 0.1s;
 }
 .btn-modal:active { transform: scale(0.97); }
+/* Test is disabled without a robot, and it has to LOOK disabled: the first
+   screenshot of this change showed a bright green "Probar" that did nothing. */
+.btn-modal:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-modal:disabled:hover { background: transparent; }
 
 /* Destructive, but not shouting: it is an icon at the end of the footer, and a
    filled red block next to Save read as a second primary action. */
@@ -1820,6 +1977,16 @@ button.mode-option {
     flex: 1.5;
 }
 .btn-save:hover { opacity: 0.9; }
+
+/* At 320px in Spanish the four footer controls pushed "Guardar" 41px past the
+   right edge - and `.modal` is `overflow: hidden`, so it was clipped with no
+   way to scroll to it. Save takes its own full-width row instead, which is
+   also the thumb-friendliest of the four. `.btn-modal` is nowrap by design,
+   so wrapping the row is the only fix that does not shorten a word. */
+@media (max-width: 365px) {
+    #editor-modal .modal-footer { flex-wrap: wrap; }
+    #editor-modal .modal-footer .btn-save { flex: 1 1 100%; }
+}
 
 /* ==========================================================================
    RUN OVERLAY

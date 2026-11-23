@@ -21,7 +21,15 @@ let editingLevel = 1;
 let editingStars = 1;
 let selectedSaveCat = 'custom-a'; 
 
+// True from the first edit until the drill is saved or the editor is closed.
+// The × used to throw a 20-step drill away with no warning, and there is no
+// autosave: `tempDrillData` is the only copy of everything typed here.
+let editorDirty = false;
+
 // --- Public Module Functions ---
+
+/** Remember that `tempDrillData` no longer matches what is stored. */
+function markDirty() { editorDirty = true; }
 
 export function openEditor(key) {
     editingDrillKey = key;
@@ -29,6 +37,7 @@ export function openEditor(key) {
 
     const chk = document.getElementById('chk-drill-random');
     if (chk) chk.checked = !!(currentDrills[key] && currentDrills[key].random);
+    bindRandomToggle();
 
     const resolved = resolveDrillLevel(key);
     editingLevel = resolved.level;
@@ -40,6 +49,7 @@ export function openEditor(key) {
         tempDrillData = [[makeBall({ speed: 5, spin: 2, type: 'top', height: 50, drop: 0, bpm: 60, reps: 1 })]];
     }
 
+    editorDirty = false;
     renderEditor();
 
     const btnDel = document.querySelector('.btn-delete-drill');
@@ -51,6 +61,16 @@ export function openEditor(key) {
     document.getElementById('editor-modal').classList.add('open');
     toggleBodyScroll(true);
 }
+
+/**
+ * The × in the header. Every other way out of the editor is explicit about
+ * what it does (Save writes, Save As copies, Delete deletes the drill), so the
+ * one silent exit is the one that asks.
+ */
+window.requestCloseEditor = () => {
+    if (editorDirty && !confirm(t('confirm.discardChanges'))) return;
+    closeEditor();
+};
 
 export function closeEditor() {
     document.getElementById('editor-modal').classList.remove('open');
@@ -66,6 +86,7 @@ export function closeEditor() {
     tempDrillData = null;
     editingLevel = 1;
     editingStars = 1;
+    editorDirty = false;
     syncDrillContext();
     toggleBodyScroll(false);
 }
@@ -149,6 +170,7 @@ export function insertPresetIntoDrill(presetId, mode = 'single') {
 
     steps.forEach(step => tempDrillData.push(step));
 
+    markDirty();
     renderEditor();
     showToast(t('toast.ballsAdded', { n: steps.length, name: preset.name }));
     return steps.length;
@@ -166,8 +188,64 @@ const ICON_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6h17"></path><path d="M8.7 6V4.3A1.3 1.3 0 0 1 10 3h4a1.3 1.3 0 0 1 1.3 1.3V6"></path><path d="M18.4 6l-.85 13.1a2 2 0 0 1-2 1.9H8.45a2 2 0 0 1-2-1.9L5.6 6"></path><path d="M10 10.5v6"></path><path d="M14 10.5v6"></path></svg>';
 const ICON_VARIANT = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
 
-function renderEditor() {
+/**
+ * One number with its label, its range hint and a − / + pair.
+ *
+ * The steppers are <button>s, never extra <input>s: the suite indexes
+ * `.editor-field input` by position (2 = height, 3 = drop), and that order is
+ * the order coaches read. They clamp through min/max on the input itself, so
+ * they cannot walk past what the field allows; and they are the only way to
+ * reach a negative height on a phone, whose decimal keypad has no minus.
+ */
+function editorField(o) {
+    const id = `inp-${o.key}-${o.stepIndex}-${o.optIndex}`;
+    const hint = o.hint === undefined ? '' :
+        `<span class="range-hint"${o.hintId ? ` id="${o.hintId}"` : ''}>${o.hint}</span>`;
+    return `
+        <div class="editor-field" onclick="window.handleFieldTap(event, '${id}')">
+            <div class="field-header">
+                <label for="${id}">${o.label}</label>
+                ${hint}
+            </div>
+            <div class="field-line">
+                <input type="number" inputmode="decimal" id="${id}" value="${o.value}"
+                       step="${o.step}" min="${o.min}" max="${o.max}"
+                       ${o.event}="window.handleEditorInput(${o.stepIndex}, ${o.optIndex}, ${o.param}, this.value, this)">
+            </div>
+            <div class="field-steps">
+                <button type="button" class="field-step" data-dir="-1"
+                        aria-label="${t('a11y.decrease', { name: o.label })}"
+                        onclick="window.handleFieldStep(${o.stepIndex}, ${o.optIndex}, ${o.param}, -1)">&minus;</button>
+                <button type="button" class="field-step" data-dir="1"
+                        aria-label="${t('a11y.increase', { name: o.label })}"
+                        onclick="window.handleFieldStep(${o.stepIndex}, ${o.optIndex}, ${o.param}, 1)">+</button>
+            </div>
+        </div>`;
+}
+
+// Which DOM id key belongs to which ball-array slot. Used by the stepper to
+// find its input, so the buttons never have to carry a second copy of the
+// number they are stepping.
+const FIELD_KEYS = {
+    [B.SPEED]: 'speed',
+    [B.SPIN]: 'spin',
+    [B.HEIGHT]: 'height',
+    [B.DROP]: 'drop',
+    [B.FREQ]: 'bpm',
+    [B.REPS]: 'reps'
+};
+
+function renderEditor(focusStep = null) {
     const modalBody = document.getElementById('editor-body');
+
+    // Where the focus was, remembered before the body is replaced. Any action
+    // behind the ⋯ menu rebuilds everything, and a keyboard or switch-access
+    // user was then dropped on <body>, outside the modal.
+    const activeGroup = document.activeElement && document.activeElement.closest
+        ? document.activeElement.closest('#editor-body .ball-group') : null;
+    const activeIndex = activeGroup
+        ? [...document.querySelectorAll('#editor-body .ball-group')].indexOf(activeGroup) : -1;
+
     modalBody.innerHTML = '';
     
     // Hide "Shuffle balls" toggle if drill has only 1 step
@@ -195,14 +273,21 @@ function renderEditor() {
 
     // The editor shows the stored ball, but playback applies the star level and
     // the robot's square. Say so where the balls are, or Test looks like it is
-    // firing something other than the drill on screen.
-    const displayStars = editingLevel > 1 && editingStars === 1 ? editingLevel : editingStars;
+    // firing something other than the drill on screen. The two difficulty
+    // words mean different things and used to share one line: a factory drill
+    // opens one of the three hand-tuned stored levels, while a custom or AI
+    // drill is one saved drill and the stars are a playback modifier.
     const context = document.createElement('div');
     context.className = 'editor-context';
-    context.textContent = t('editor.playingFrom', {
-        stars: '\u2605'.repeat(displayStars),
-        position: t(`position.${getRobotPosition()}`)
-    });
+    const contextBits = [];
+    const userDrill = !!editingDrillKey && (editingDrillKey.startsWith('cust_') || editingDrillKey.startsWith('ai_'));
+    if (userDrill) {
+        if (editingStars > 1) contextBits.push(t('editor.starsModifier', { stars: '\u2605'.repeat(editingStars) }));
+    } else {
+        contextBits.push(t('editor.levelStored', { n: editingLevel }));
+    }
+    contextBits.push(t('editor.robot', { position: t(`position.${getRobotPosition()}`) }));
+    context.textContent = contextBits.join(' \u00b7 ');
     modalBody.appendChild(context);
 
     tempDrillData.forEach((stepOptions, stepIndex) => {
@@ -229,25 +314,26 @@ function renderEditor() {
         const scatterHtml = isSingle ? `
             <label class="scatter-field" title="${t('field.scatter')}">
                 <span>${t('field.scatter')}</span>
-                <input type="number" inputmode="decimal"
+                <input type="number" inputmode="decimal" id="inp-scatter-${stepIndex}"
                        value="${currentScatter}"
                        step="0.5" min="0" max="${maxScatter}"
-                       onchange="window.handleScatterChange(${stepIndex}, this.value)">
+                       onchange="window.handleScatterChange(${stepIndex}, this.value, this)">
             </label>` : '';
 
         groupDiv.innerHTML = `
             <div class="group-title">
                 <div class="group-id">
-                    <span class="ball-index">${t('editor.ball', { n: stepIndex + 1 })}</span>
+                    <span class="ball-index">${t('editor.ballOfMax', { n: stepIndex + 1, max: MAX_STEPS_PER_DRILL })}</span>
                     <button type="button" class="ball-toggle ${isActive ? 'active' : ''}"
                             role="switch" aria-checked="${isActive ? 'true' : 'false'}"
-                            title="${t('action.off')} / ${t('action.on')}"
+                            aria-label="${t('editor.ball', { n: stepIndex + 1 })}"
                             onclick="window.handleToggleBallActive(${stepIndex})">
                         <span class="toggle-switch"></span>
                     </button>
                 </div>
                 ${scatterHtml}
-            </div>`;
+            </div>
+            ${stepOptions.length > 1 ? `<p class="variant-hint">${t('editor.variantHint')}</p>` : ''}`;
 
         stepOptions.forEach((ballParams, optIndex) => {
             if (ballParams[B.SPEED] === undefined) {
@@ -274,51 +360,42 @@ function renderEditor() {
             // left over from an older palette and won, so topspin rendered
             // blue. One definition, in css/style.css, is the only way this
             // stays true across a theme change.
+            //
+            // Buttons, not divs: this is the only control that changes the
+            // rotation, and a div is unreachable by keyboard and invisible to
+            // a screen reader (which saw "generic, name empty").
             const toggleHtml = `
                 <div class="spin-row">
                     <span class="spin-label">${t('editor.rotation')}</span>
                     <div class="spin-capsule">
-                        <div class="sc-opt ${type === 'top' ? 'active' : ''}"
-                             onclick="window.handleTypeToggle(${stepIndex}, ${optIndex}, 'top')">${t('unit.top')}</div>
-                        <div class="sc-opt ${type === 'back' ? 'active' : ''}"
-                             onclick="window.handleTypeToggle(${stepIndex}, ${optIndex}, 'back')">${t('unit.back')}</div>
+                        <button type="button" class="sc-opt ${type === 'top' ? 'active' : ''}"
+                             aria-pressed="${type === 'top'}"
+                             onclick="window.handleTypeToggle(${stepIndex}, ${optIndex}, 'top')">${t('unit.top')}</button>
+                        <button type="button" class="sc-opt ${type === 'back' ? 'active' : ''}"
+                             aria-pressed="${type === 'back'}"
+                             onclick="window.handleTypeToggle(${stepIndex}, ${optIndex}, 'back')">${t('unit.back')}</button>
                     </div>
                 </div>`;
 
             // NOTE: 'Drop' and 'Speed' use onchange to prevent re-rendering while typing negative numbers or clearing input
+            const f = (opts) => editorField(Object.assign({ stepIndex, optIndex }, opts));
             const inputsHtml = `
                 <div class="editor-grid">
-                    <div class="editor-field">
-                        <div class="field-header"><label>${t('field.speed')}</label></div>
-                        <input type="number" inputmode="decimal" id="inp-speed-${stepIndex}-${optIndex}" value="${speed}" step="0.5" min="0" max="10"
-                            onchange="window.handleEditorInput(${stepIndex}, ${optIndex}, ${B.SPEED}, this.value)">
-                    </div>
-                    <div class="editor-field">
-                        <div class="field-header"><label>${t('field.spin')}</label><span class="range-hint" id="lbl-spin-${stepIndex}-${optIndex}">${t('unit.max', { n: currentMaxSpin })}</span></div>
-                        <input type="number" inputmode="decimal" id="inp-spin-${stepIndex}-${optIndex}" value="${spin}" step="0.5" min="0" max="${currentMaxSpin}"
-                            oninput="window.handleEditorInput(${stepIndex}, ${optIndex}, ${B.SPIN}, this.value)">
-                    </div>
-                    <div class="editor-field">
-                        <div class="field-header"><label>${t('field.height')}</label></div>
-                        <input type="number" inputmode="decimal" value="${ballParams[B.HEIGHT]}" step="1" min="-50" max="100"
-                            oninput="window.handleEditorInput(${stepIndex}, ${optIndex}, ${B.HEIGHT}, this.value)">
-                    </div>
-                    <div class="editor-field">
-                        <div class="field-header"><label>${t('field.drop')}</label><span class="range-hint">${t('field.dropHint')}</span></div>
-                        <input type="number" inputmode="decimal" value="${ballParams[B.DROP]}" step="0.5" min="-10" max="10"
-                            onchange="window.handleEditorInput(${stepIndex}, ${optIndex}, ${B.DROP}, this.value)">
-                    </div>
-                    <div class="editor-field">
-                        <div class="field-header"><label>${t('field.bpm')}</label></div>
-                        <input type="number" inputmode="decimal" value="${bpmValue}" step="1" min="30" max="90"
-                            oninput="window.handleEditorInput(${stepIndex}, ${optIndex}, ${B.FREQ}, this.value)">
-                    </div>
-                    <div class="editor-field">
-                        <div class="field-header"><label>${t('field.reps')}</label></div>
-                        <input type="number" inputmode="decimal" value="${ballParams[B.REPS]}" step="1" min="1" max="200"
-                            oninput="window.handleEditorInput(${stepIndex}, ${optIndex}, ${B.REPS}, this.value)">
-                    </div>
-                </div>`;
+                    ${f({ key: 'speed', label: t('field.speed'), value: speed, step: 0.5, min: 0, max: 10,
+                         param: B.SPEED, event: 'onchange' })}
+                    ${f({ key: 'spin', label: t('field.spin'), value: spin, step: 0.5, min: 0, max: currentMaxSpin,
+                         hint: t('unit.max', { n: currentMaxSpin }), hintId: `lbl-spin-${stepIndex}-${optIndex}`,
+                         param: B.SPIN, event: 'oninput' })}
+                    ${f({ key: 'height', label: t('field.height'), value: ballParams[B.HEIGHT], step: 1, min: -50, max: 100,
+                         param: B.HEIGHT, event: 'oninput' })}
+                    ${f({ key: 'drop', label: t('field.drop'), value: ballParams[B.DROP], step: 0.5, min: -10, max: 10,
+                         hint: t('field.dropHint'), param: B.DROP, event: 'onchange' })}
+                    ${f({ key: 'bpm', label: t('field.bpm'), value: bpmValue, step: 1, min: 30, max: 90,
+                         param: B.FREQ, event: 'oninput' })}
+                    ${f({ key: 'reps', label: t('field.reps'), value: ballParams[B.REPS], step: 1, min: 1, max: 200,
+                         param: B.REPS, event: 'oninput' })}
+                </div>
+                ${optIndex === 0 ? `<p class="field-note">${t('field.heightHint')}</p>` : ''}`;
 
             const isLastBall = tempDrillData.length === 1 && stepOptions.length === 1;
 
@@ -350,6 +427,14 @@ function renderEditor() {
             groupDiv.appendChild(optDiv);
         });
         modalBody.appendChild(groupDiv);
+
+        // The menu decides which way to open when it opens, not in CSS: the
+        // toolbar sits at the bottom of the card, and a card near the top of
+        // the scrollport had its whole 186px menu above the visible area with
+        // nothing hit-testable in it.
+        groupDiv.querySelectorAll('details.ball-more').forEach((details) => {
+            details.addEventListener('toggle', () => onBallMenuToggle(details));
+        });
     });
 
     // --- NEW: Add Button at Bottom of Sequence ---
@@ -381,6 +466,131 @@ function renderEditor() {
         </svg>
         <span>${t('editor.addFromPreset')}</span>`;
     modalBody.appendChild(bottomEntry);
+
+    updateEditorConnection();
+
+    // Put the focus back where it was, on the same step. `focusStep` wins when
+    // a handler knows the answer (a new card, a duplicated one); otherwise the
+    // step the user was working in does. Out of range (a deleted step) falls
+    // back to the last card rather than to <body>.
+    const wanted = focusStep === null ? activeIndex : focusStep;
+    if (wanted >= 0) {
+        const groups = document.querySelectorAll('#editor-body .ball-group');
+        const target = groups[Math.min(wanted, groups.length - 1)];
+        const summary = target && target.querySelector('details.ball-more > summary');
+        if (summary) summary.focus({ preventScroll: true });
+        if (focusStep !== null && target) target.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+// --- THE ⋯ MENU ---
+//
+// A native <details>, so the keyboard and the accessibility tree get it for
+// free. What <details> does not do is position itself, close itself, or keep
+// a sibling closed: it opens upward unconditionally (a card near the top of
+// the scrollport got a menu that was entirely outside it), and it stayed open
+// until its own summary was tapped again.
+
+function onBallMenuToggle(details) {
+    if (!details.open) return;
+
+    // One menu at a time. Two open menus overlap, and the one behind holds
+    // actions the tap was not aimed at.
+    document.querySelectorAll('#editor-body details.ball-more[open]').forEach((other) => {
+        if (other !== details) other.open = false;
+    });
+
+    const list = details.querySelector('.ball-more-list');
+    const summary = details.querySelector('summary');
+    const body = document.getElementById('editor-body');
+    if (!list || !summary || !body) return;
+
+    const s = summary.getBoundingClientRect();
+    const b = body.getBoundingClientRect();
+    const need = list.offsetHeight + 8;
+    const roomAbove = s.top - b.top;
+    const roomBelow = b.bottom - s.bottom;
+    // Downward only when it does not fit above and below is the better side.
+    // The list keeps its height either way, so measuring before the flip is
+    // honest.
+    details.classList.toggle('opens-down', roomAbove < need && roomBelow > roomAbove);
+}
+
+/** Close every open ⋯ menu. `focusBack` is for Escape, not for outside taps. */
+export function closeBallMenus(focusBack = false) {
+    const openMenus = [...document.querySelectorAll('#editor-body details.ball-more[open]')];
+    openMenus.forEach((details) => {
+        details.open = false;
+        if (focusBack) {
+            const summary = details.querySelector('summary');
+            if (summary) summary.focus({ preventScroll: true });
+        }
+    });
+    return openMenus.length;
+}
+
+// A tap anywhere else dismisses the menu. It used to stay open, so the next
+// tap on the middle of the card landed on "+ Variant" or "Save as preset".
+document.addEventListener('click', (event) => {
+    document.querySelectorAll('#editor-body details.ball-more[open]').forEach((details) => {
+        if (!details.contains(event.target)) details.open = false;
+    });
+});
+
+// Escape is handled in exactly one place (settingsUi.js), which cannot import
+// this module without a cycle. It says "dismiss the editor's open menu" and
+// this is what that means. The ordering matters: one Escape must not also
+// close the screen underneath.
+document.addEventListener('editor-dismiss', () => { closeBallMenus(true); });
+
+function bindRandomToggle() {
+    const chk = document.getElementById('chk-drill-random');
+    if (chk && !chk.dataset.dirtyBound) {
+        chk.dataset.dirtyBound = '1';
+        chk.addEventListener('change', markDirty);
+    }
+}
+
+/**
+ * Test needs the robot. Both Test controls are disabled without one - the
+ * per-ball button always was - and the reason is written above them: on a
+ * phone a dim button explains nothing, and a tap that does nothing is worse.
+ */
+function updateEditorConnection() {
+    const connected = !!bleState.isConnected;
+    const note = document.getElementById('editor-conn-note');
+    if (note) {
+        note.hidden = connected;
+        note.textContent = connected ? '' : t('editor.connectToTest');
+    }
+    const combo = document.querySelector('#editor-modal .btn-test-combo');
+    if (combo) combo.disabled = !connected;
+}
+
+document.addEventListener('connection-changed', () => {
+    if (tempDrillData) updateEditorConnection();
+});
+
+/**
+ * The balls "Test drill" fires: one variant picked at random per step, and the
+ * same optional shuffle over the step order the runner applies (runner.js,
+ * runIteration). It used to take variant 1 always and ignore the order toggle,
+ * so testing a variant drill proved one variant in fixed order. Inactive steps
+ * are skipped. Pure apart from Math.random, which is why the suite can stub it.
+ */
+export function stepsForTest(steps, shuffle = false) {
+    if (!Array.isArray(steps)) return [];
+    let sequence = steps;
+    if (shuffle && steps.length > 1) {
+        sequence = [...steps];
+        for (let i = sequence.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [sequence[i], sequence[j]] = [sequence[j], sequence[i]];
+        }
+    }
+    return sequence
+        .filter((stepOptions) => (stepOptions[0][6] === undefined ? 1 : stepOptions[0][6]) !== 0)
+        .map((stepOptions) => stepOptions[Math.floor(Math.random() * stepOptions.length)]);
 }
 
 // --- HANDLERS ---
@@ -393,7 +603,43 @@ document.addEventListener('locale-changed', () => {
     if (tempDrillData) renderEditor();
 });
 
-window.handleScatterChange = (stepIdx, value) => {
+// The card is a tap target, not just the 32px input inside it. About half of
+// a ball field was dead space: tapping the label or the padding did nothing.
+// Anything interactive keeps its own behaviour - the − / + buttons, the input,
+// and a <label for> (which focuses the input natively).
+window.handleFieldTap = (event, id) => {
+    const target = event.target;
+    if (target && target.closest && target.closest('input, button, select, textarea, label')) return;
+    const input = document.getElementById(id);
+    if (input) input.focus();
+};
+
+/**
+ * One press of a field's − or +. The step, the floor and the ceiling come from
+ * the input's own attributes, so there is one definition of each and no second
+ * copy to drift; then the existing handler clamps and converts (bpm -> freq,
+ * speed -> spin limit) exactly as typing would.
+ */
+window.handleFieldStep = (stepIdx, optIdx, paramIdx, dir) => {
+    if (!tempDrillData || !tempDrillData[stepIdx] || !tempDrillData[stepIdx][optIdx]) return;
+    const key = FIELD_KEYS[paramIdx];
+    const input = key && document.getElementById(`inp-${key}-${stepIdx}-${optIdx}`);
+    if (!input) return;
+
+    const ball = tempDrillData[stepIdx][optIdx];
+    const step = parseFloat(input.step) || 1;
+    const min = input.min === '' ? -Infinity : parseFloat(input.min);
+    const max = input.max === '' ? Infinity : parseFloat(input.max);
+    const shown = paramIdx === B.FREQ ? freqToBpm(ball[B.FREQ]) : ball[paramIdx];
+    const value = parseFloat(input.value);
+    const base = Number.isFinite(value) ? value : (Number(shown) || 0);
+    // Two decimals: 0.1 steps of a float would otherwise show 4.300000000000001.
+    const next = clamp(Math.round((base + dir * step) * 100) / 100, min, max);
+    input.value = next;
+    window.handleEditorInput(stepIdx, optIdx, paramIdx, next, input);
+};
+
+window.handleScatterChange = (stepIdx, value, el = null) => {
     if (!tempDrillData) return;
     const ball = tempDrillData[stepIdx][0]; // Scatter applies to the first ball (group level)
 
@@ -407,10 +653,16 @@ window.handleScatterChange = (stepIdx, value) => {
     }
 
     ball[10] = clamp(val, 0, maxAllowed);
-    renderEditor();
+    // Write the clamped value back instead of rebuilding the body. This fires
+    // during the blur that precedes the next tap, so the old render replaced
+    // the DOM under the finger: the tap was swallowed, focus fell to <body>
+    // and the list jumped back to the top.
+    const input = el || document.getElementById(`inp-scatter-${stepIdx}`);
+    if (input) input.value = ball[10];
+    markDirty();
 };
 
-window.handleEditorInput = (stepIdx, optIdx, paramIdx, value) => {
+window.handleEditorInput = (stepIdx, optIdx, paramIdx, value, el = null) => {
     if (!tempDrillData) return;
     const ball = tempDrillData[stepIdx][optIdx];
     let val = parseFloat(value);
@@ -421,11 +673,18 @@ window.handleEditorInput = (stepIdx, optIdx, paramIdx, value) => {
     }
     else if (paramIdx === B.DROP) {
         ball[paramIdx] = clamp(val, -10, 10);
-
-        // The drop point and the scatter share the same 20 units of table.
+        // The drop point and the scatter share the same 20 units of table. The
+        // dependent control is patched in place, like speed -> spin below;
+        // this used to re-render the whole editor.
         const maxAllowed = maxScatterFor(ball[B.DROP]);
         if ((ball[B.SCATTER] || 0) > maxAllowed) ball[B.SCATTER] = maxAllowed;
-        renderEditor();
+        const scatterInput = document.getElementById(`inp-scatter-${stepIdx}`);
+        if (scatterInput) {
+            scatterInput.max = maxAllowed;
+            scatterInput.value = ball[B.SCATTER] || 0;
+        }
+        if (el && el.value !== String(ball[B.DROP])) el.value = ball[B.DROP];
+        markDirty();
         return;
     }
     else {
@@ -446,6 +705,8 @@ window.handleEditorInput = (stepIdx, optIdx, paramIdx, value) => {
         const res = calculateRPMs(ball[B.SPEED], ball[B.SPIN], ball[B.TYPE]);
         ball[B.TOP] = res.top; ball[B.BOT] = res.bot;
     }
+
+    markDirty();
 };
 
 /**
@@ -476,41 +737,71 @@ window.handleTypeToggle = (stepIdx, optIdx, newType) => {
     ball[B.TYPE] = newType;
     const res = calculateRPMs(ball[B.SPEED], ball[B.SPIN], ball[B.TYPE]);
     ball[B.TOP] = res.top; ball[B.BOT] = res.bot;
+    markDirty();
     renderEditor();
 };
 
 window.handleSwapSteps = (idxA, idxB) => {
     if (!tempDrillData) return;
     [tempDrillData[idxA], tempDrillData[idxB]] = [tempDrillData[idxB], tempDrillData[idxA]];
-    renderEditor(); 
+    markDirty();
+    renderEditor();
 };
 
 window.handleToggleBallActive = (stepIdx) => {
     if (!tempDrillData) return;
     const currentVal = tempDrillData[stepIdx][0][B.ACTIVE] === undefined ? 1 : tempDrillData[stepIdx][0][B.ACTIVE];
     tempDrillData[stepIdx].forEach(opt => opt[B.ACTIVE] = currentVal === 1 ? 0 : 1);
+    markDirty();
     renderEditor();
 };
 
 window.handleAddSequenceStep = (sourceStepIndex) => {
     const fullStepClone = JSON.parse(JSON.stringify(tempDrillData[sourceStepIndex]));
     tempDrillData.splice(sourceStepIndex + 1, 0, fullStepClone);
-    renderEditor();
+    markDirty();
+    // The new card is appended below the fold of a long drill; say where it
+    // went instead of leaving the user at the top with no visible change.
+    renderEditor(sourceStepIndex + 1);
 };
 
 window.handleAddVariant = (stepIndex, sourceOptIndex) => {
     const baseConfig = JSON.parse(JSON.stringify(tempDrillData[stepIndex][sourceOptIndex]));
     tempDrillData[stepIndex].push(baseConfig);
-    renderEditor();
+    markDirty();
+    renderEditor(stepIndex);
 };
 
 window.handleDeleteBall = (stepIdx, optIdx) => {
     if (tempDrillData.length <= 1 && tempDrillData[0].length <= 1) {
         showToast(t('toast.cannotDeleteLastBall')); return;
     }
-    tempDrillData[stepIdx].splice(optIdx, 1);
-    if (tempDrillData[stepIdx].length === 0) tempDrillData.splice(stepIdx, 1);
-    renderEditor();
+
+    // Keep what was removed so one tap can put it back. There is no confirm
+    // here on purpose: the edit lives in tempDrillData until Save, but closing
+    // the editor to undo a delete also throws away everything else typed.
+    const removed = tempDrillData[stepIdx].splice(optIdx, 1)[0];
+    const stepGone = tempDrillData[stepIdx].length === 0;
+    if (stepGone) tempDrillData.splice(stepIdx, 1);
+    markDirty();
+    renderEditor(Math.min(stepIdx, tempDrillData.length - 1));
+
+    showToast(t('toast.ballDeleted'), {
+        label: t('action.undo'),
+        onClick: () => {
+            if (!tempDrillData) return;
+            const ball = JSON.parse(JSON.stringify(removed));
+            if (stepGone) {
+                tempDrillData.splice(Math.min(stepIdx, tempDrillData.length), 0, [ball]);
+            } else if (tempDrillData[stepIdx]) {
+                tempDrillData[stepIdx].splice(Math.min(optIdx, tempDrillData[stepIdx].length), 0, ball);
+            } else {
+                tempDrillData.splice(Math.min(stepIdx, tempDrillData.length), 0, [ball]);
+            }
+            markDirty();
+            renderEditor(Math.min(stepIdx, tempDrillData.length - 1));
+        }
+    });
 };
 
 window.handleSaveAsDrill = () => {
@@ -693,10 +984,15 @@ window.handleTestBall = async (stepIdx, optIdx) => {
 window.handleTestCombo = async () => {
     if (!bleState.isConnected) { showToast(t('toast.notConnected')); return; }
     if (!tempDrillData || tempDrillData.length === 0) return;
+
+    // The drill you are about to play, not variant 1 in stored order: one
+    // random variant per step, and the same shuffle the runner applies when
+    // the order toggle is on (runner.js, runIteration).
+    const chk = document.getElementById('chk-drill-random');
+    const chosenBalls = stepsForTest(tempDrillData, !!(chk && chk.checked));
+
     const balls = [];
-    tempDrillData.forEach(stepOptions => {
-        if (stepOptions[0][6] === 0) return;
-        const chosen = stepOptions[0]; 
+    chosenBalls.forEach((chosen) => {
         const d = ballForRobot(chosen);
         
         // --- SCATTER LOGIC FOR TEST COMBO ---

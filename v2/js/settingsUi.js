@@ -935,6 +935,16 @@ export function handlePresetImportPick() {
 // one up, which is worse than closing nothing.
 document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    // The editor's ⋯ menu is the topmost thing there is when it is open, and
+    // the editor is a modal above every screen this handler closes. One
+    // Escape dismisses the menu and stops there: without the `return` the same
+    // keypress also closed whatever was underneath, which is the trap the
+    // Statistics note above describes. editor.js does the dismissing - this
+    // file only decides who gets the key.
+    if (document.querySelector('#editor-modal.open details.ball-more[open]')) {
+        document.dispatchEvent(new CustomEvent('editor-dismiss'));
+        return;
+    }
     if (isAiOpen()) { closeAiView(); return; }
     if (isStatsOpen()) { closeStatsView(); return; }
     if (open) closeSettings();

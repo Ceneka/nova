@@ -21,10 +21,13 @@
 <body>
 <div id="editor-modal" class="modal-overlay"><div class="modal">
     <div class="modal-header">
-        <div class="header-top"><div class="title-container"><span id="editor-drill-name"></span><span id="editor-drill-edit-icon"></span></div></div>
+        <div class="header-top"><div class="title-container"><span id="editor-drill-name"></span><span id="editor-drill-edit-icon"></span></div>
+            <button type="button" class="modal-close" aria-label="Close">×</button></div>
         <div class="header-actions"><input type="checkbox" id="chk-drill-random"></div>
+        <p id="editor-conn-note" class="editor-conn-note" hidden></p>
     </div>
     <div id="editor-body" class="modal-body"></div>
+    <div class="modal-footer"><button class="btn-modal btn-test-combo">Test drill</button></div>
 </div></div>
 <div id="preset-sheet" class="modal-overlay"><div class="modal"><div id="preset-list"></div></div></div>
 <div id="preset-modal" class="modal-overlay"><div class="modal">
@@ -194,7 +197,7 @@
 
 <script type="module">
 import { initData, currentDrills, userCustomDrills, importCustomDrills, exportCustomDrills, resolveDrillLevel } from '../../v2/js/state.js';
-import { openEditor, closeEditor, saveDrillChanges, insertPresetIntoDrill } from '../../v2/js/editor.js';
+import { openEditor, closeEditor, saveDrillChanges, insertPresetIntoDrill, stepsForTest } from '../../v2/js/editor.js';
 import * as P from '../../v2/js/presets.js';
 import { B, normalizeBall, makeBall, freqToBpm, applyStarLevel } from '../../v2/js/ball.js';
 import { getRobotPosition, setRobotPosition, forgetRobotPosition, normalizePosition, migrateLegacyPosition, applyRobotPosition, positionRow, positionCol, STORAGE_KEY, LEGACY_STORAGE_KEY } from '../../v2/js/robotPosition.js';
@@ -735,6 +738,241 @@ document.querySelectorAll('#preset-list *, #preset-editor-body *').forEach(el =>
     if (px < 10) tiny.push(`${el.className || el.tagName} ${px}px`);
 });
 ok('no new preset-UI text is under 10px', tiny.length === 0, [...new Set(tiny)].join(', '));
+
+/* ---- 17b. the ball editor with a thumb: drop, steppers, menu, Test ---- */
+// Every check here is a bug a phone user hit at the table: a swallowed tap, a
+// menu with nothing hit-testable in it, a number only a keyboard could reach,
+// a Test that proved variant 1 in stored order, and a × that threw the edit
+// away. The layout of the same surface is measured by tools/check-app.mjs,
+// which can change the viewport; this page cannot.
+{
+    const fieldOf = (id) => document.getElementById(id);
+    const cards = () => document.querySelectorAll('#editor-body .ball-group .option-card');
+    const openMenus = () => document.querySelectorAll('#editor-body details.ball-more[open]').length;
+
+    openEditor('push(f)');
+    const g0 = document.querySelector('#editor-body .ball-group');
+
+    /* (a) a drop edit patches its neighbours instead of rebuilding the body */
+    const dropInp = fieldOf('inp-drop-0-0');
+    const scatterInp = fieldOf('inp-scatter-0');
+    const scatterMaxBefore = Number(scatterInp.max);
+    dropInp.focus();
+    dropInp.value = '9';
+    dropInp.dispatchEvent(new Event('change', { bubbles: true }));
+    ok('a drop edit keeps the focus in the field that was typed into',
+       document.activeElement === dropInp, document.activeElement?.tagName + '.' + document.activeElement?.className);
+    ok('and does not replace the ball card under the finger',
+       document.querySelector('#editor-body .ball-group') === g0);
+    ok('the scatter ceiling was above 1 before the drop moved', scatterMaxBefore > 1, String(scatterMaxBefore));
+    eq('and follows the drop afterwards', Number(scatterInp.max), 1);
+    eq('the clamped drop is written back', Number(dropInp.value), 9);
+
+    /* (b) − and + on every field, clamping through the field's own limits */
+    const heightCard = fieldOf('inp-height-0-0').closest('.editor-field');
+    eq('a field card still holds exactly one input', heightCard.querySelectorAll('input').length, 1);
+    eq('and two stepper buttons', heightCard.querySelectorAll('.field-step').length, 2);
+    ok('the steppers are buttons, not extra inputs',
+       [...heightCard.querySelectorAll('.field-step')].every(b => b.tagName === 'BUTTON'));
+    ok('a stepper names what it changes', /Height/.test(heightCard.querySelector('.field-step').getAttribute('aria-label')),
+       heightCard.querySelector('.field-step').getAttribute('aria-label'));
+    eq('six inputs per card, in the order the suite and the coaches read',
+       document.querySelectorAll('#editor-body .ball-group .option-card .editor-field input').length, 6);
+
+    const heightInp = fieldOf('inp-height-0-0');
+    const heightSteps = [...heightCard.querySelectorAll('.field-step')];
+    const upH = heightSteps[1], downH = heightSteps[0];
+    const h0 = Number(heightInp.value);
+    upH.click();
+    eq('+ advances by the input’s own step', Number(heightInp.value), h0 + 1);
+    downH.click(); downH.click();
+    eq('- goes back past it, negative included', Number(heightInp.value), h0 - 1);
+    for (let i = 0; i < 300; i++) upH.click();
+    eq('+ stops at the field ceiling', Number(heightInp.value), 100);
+    for (let i = 0; i < 300; i++) downH.click();
+    eq('- stops at the field floor, so a serve is reachable without a minus key',
+       Number(heightInp.value), -50);
+    for (let i = 0; i < 300; i++) fieldOf('inp-reps-0-0').closest('.editor-field').querySelector('.field-step').click();
+    eq('reps cannot go below 1', Number(fieldOf('inp-reps-0-0').value), 1);
+    for (let i = 0; i < 40; i++) fieldOf('inp-speed-0-0').closest('.editor-field').querySelectorAll('.field-step')[1].click();
+    eq('speed stops at 10', Number(fieldOf('inp-speed-0-0').value), 10);
+    eq('and the spin control it feeds follows', Number(fieldOf('inp-spin-0-0').max), 0);
+
+    // The steppers have to write the *model*, not just the input: duplicating
+    // the card reads tempDrillData, so the copy is the model talking.
+    window.handleAddSequenceStep(0);
+    eq('the duplicate carries the value the steppers produced',
+       Number(fieldOf('inp-height-1-0').value), Number(heightInp.value));
+    eq('and the original card is still where it was',
+       document.querySelectorAll('#editor-body .ball-group').length, 2);
+    window.handleDeleteBall(0, 0);
+
+    /* (c) tapping the card, not only the 32px input inside it */
+    const repsInp = fieldOf('inp-reps-0-0');
+    const repsCard = repsInp.closest('.editor-field');
+    document.body.focus();
+    repsCard.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    ok('a tap on the field card reaches its input', document.activeElement === repsInp,
+       document.activeElement?.tagName);
+    // ...and a tap on a stepper does NOT get swallowed by the card
+    const beforeStep = Number(repsInp.value);
+    repsCard.querySelectorAll('.field-step')[1].click();
+    eq('a tap on the stepper still steps', Number(repsInp.value), beforeStep + 1);
+
+    /* (d) the step count against the cap, and where a new card lands */
+    eq('a card says where it sits against the cap',
+       document.querySelector('#editor-body .ball-index').textContent, 'Ball 1 of 20');
+    const stepsBefore = document.querySelectorAll('#editor-body .ball-group').length;
+    window.handleAddSequenceStep(0);
+    eq('"+" is still uncapped', document.querySelectorAll('#editor-body .ball-group').length, stepsBefore + 1);
+    const added = [...document.querySelectorAll('#editor-body .ball-group')][1];
+    ok('and the new card takes the focus, so it is scrolled into view',
+       added.contains(document.activeElement), document.activeElement?.className);
+
+    /* (e) a variant step says what happens to its variants */
+    window.handleAddVariant(1, 0);
+    eq('one quiet line per multi-variant step',
+       document.querySelectorAll('#editor-body .variant-hint').length, 1);
+    ok('and it says a variant is drawn at random each repetition',
+       document.querySelector('#editor-body .variant-hint').textContent === t('editor.variantHint'),
+       document.querySelector('#editor-body .variant-hint')?.textContent);
+    ok('a single-variant step says nothing extra',
+       ![...document.querySelectorAll('#editor-body .ball-group')][0].querySelector('.variant-hint'));
+
+    /* (f) the ⋯ menu: one at a time, out of the way, dismissed by a tap or Escape */
+    const menus = [...document.querySelectorAll('#editor-body details.ball-more')];
+    const tick = () => new Promise(r => setTimeout(r, 0));
+    menus[0].open = true;
+    await tick();
+    ok('a menu opens', menus[0].open);
+    menus[1].open = true;
+    await tick();
+    eq('opening a second one closes the first', openMenus(), 1);
+    // The item has to be reachable: an upward menu on a card near the top of
+    // the scrollport used to sit entirely outside it, with no hit-test point.
+    const list = document.querySelector('#editor-body details.ball-more[open] .ball-more-list');
+    const lr = list.getBoundingClientRect();
+    const item = list.querySelector('.ball-more-item');
+    ok('its items are inside the scroll area',
+       lr.top >= document.getElementById('editor-body').getBoundingClientRect().top - 1 || lr.bottom <= innerHeight + 1,
+       `${Math.round(lr.top)}..${Math.round(lr.bottom)}`);
+    ok('and the first one is hit-testable',
+       !!document.elementFromPoint(item.getBoundingClientRect().left + 8,
+                                   item.getBoundingClientRect().top + 8)?.closest('.ball-more-item'));
+    document.querySelector('#editor-body .ball-index').click();
+    eq('a tap outside closes it', openMenus(), 0);
+    menus[1].open = true;
+    await tick();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await tick();
+    eq('Escape closes it', openMenus(), 0);
+    ok('and returns the focus to the ⋯ that opened it',
+       document.activeElement === menus[1].querySelector('summary'),
+       document.activeElement?.className || document.activeElement?.tagName);
+    // One Escape must not also close the screen underneath: the single global
+    // handler in settingsUi.js dispatches 'editor-dismiss' and stops.
+    window.openSettings();
+    menus[1].open = true;
+    await tick();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await tick();
+    ok('Escape with a menu open leaves the screen underneath open',
+       !document.getElementById('settings-view').hasAttribute('hidden'));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    ok('a second Escape closes that screen',
+       document.getElementById('settings-view').hasAttribute('hidden'));
+
+    /* (g) Test drill is the runner's drill: random variant, optional shuffle */
+    const vA = makeBall({ speed: 3, spin: 1, type: 'top', height: 40, drop: -5, bpm: 60, reps: 1 });
+    const vB = makeBall({ speed: 7, spin: 3, type: 'top', height: 40, drop: 5, bpm: 60, reps: 1 });
+    const off = makeBall({ speed: 5, spin: 2, type: 'top', height: 40, drop: 0, bpm: 60, reps: 1 });
+    off[B.ACTIVE] = 0;
+    const realRandom = Math.random;
+    Math.random = () => 0.99;   // the last variant of every step, no shuffle movement
+    const picked = stepsForTest([[vA, vB], [off], [vA]], false);
+    Math.random = realRandom;
+    eq('Test takes one ball per active step', picked.length, 2);
+    ok('and it is a random variant, not always the first', picked[0] === vB);
+    Math.random = () => 0;      // Fisher-Yates with j = 0 every time
+    const shuffled = stepsForTest([[vA], [vB], [off]], true);
+    Math.random = realRandom;
+    ok('and the order toggle really shuffles', shuffled[0] === vB && shuffled[1] === vA);
+    // The real handler goes through the same function: with a stubbed
+    // Math.random it has to draw at least once per step.
+    const stepsInEditor = document.querySelectorAll('#editor-body .ball-group').length;
+    const wasConnected = bleState.isConnected;
+    bleState.isConnected = true;
+    let draws = 0;
+    Math.random = () => { draws++; return 0; };
+    try { await window.handleTestCombo(); } finally {
+        Math.random = realRandom;
+        bleState.isConnected = wasConnected;
+    }
+    ok('Test drill draws a variant at random for every step', draws >= stepsInEditor,
+       `${draws} draws for ${stepsInEditor} steps`);
+
+    /* (h) both Test controls agree about a missing robot */
+    const note = document.getElementById('editor-conn-note');
+    const combo = document.querySelector('#editor-modal .btn-test-combo');
+    ok('with no robot the reason is written down',
+       !note.hidden && note.textContent === t('editor.connectToTest'), note.textContent);
+    ok('and the footer Test is disabled with it', combo.disabled);
+    bleState.isConnected = true;
+    document.dispatchEvent(new CustomEvent('connection-changed'));
+    ok('connecting hides the reason and enables Test', note.hidden && !combo.disabled);
+    bleState.isConnected = wasConnected;
+    document.dispatchEvent(new CustomEvent('connection-changed'));
+
+    /* (i) the rotation capsule and the ball switch are real controls */
+    const capsuleOf = (i) => [...document.querySelectorAll('#editor-body .ball-group .option-card')[i]
+        .querySelectorAll('.spin-capsule .sc-opt')];
+    const capsules = capsuleOf(0);
+    eq('the TOP/BACK capsule is two buttons', capsules.map(b => b.tagName), ['BUTTON', 'BUTTON']);
+    ok('with a pressed state each',
+       [...document.querySelectorAll('#editor-body .sc-opt')]
+           .every(b => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-pressed') === 'false'));
+    eq('exactly one of them is pressed',
+       [...document.querySelectorAll('#editor-body .ball-group .option-card')]
+           .filter(c => c.querySelectorAll('.sc-opt[aria-pressed="true"]').length === 1).length,
+       document.querySelectorAll('#editor-body .ball-group .option-card').length);
+    eq('the ball switch is named for its ball',
+       document.querySelector('#editor-body .ball-toggle').getAttribute('aria-label'), 'Ball 1');
+
+    /* (j) unsaved edits are not thrown away by the × */
+    const realConfirm = window.confirm;
+    let asked = null;
+    // one edit, so the editor is dirty the way a user's would be
+    document.querySelector('#editor-body .field-step').click();
+    window.confirm = (msg) => { asked = msg; return false; };
+    window.requestCloseEditor();
+    eq('closing with edits asks first', asked, t('confirm.discardChanges'));
+    ok('and cancelling keeps the editor open',
+       document.getElementById('editor-modal').classList.contains('open'));
+    window.confirm = () => true;
+    window.requestCloseEditor();
+    ok('accepting closes it', !document.getElementById('editor-modal').classList.contains('open'));
+    openEditor('push(f)');
+    asked = null;
+    window.confirm = (msg) => { asked = msg; return false; };
+    window.requestCloseEditor();
+    ok('an untouched drill closes without a prompt',
+       asked === null && !document.getElementById('editor-modal').classList.contains('open'));
+    window.confirm = realConfirm;
+    closeEditor();
+
+    /* (k) deleting a ball can be undone */
+    openEditor('push(f)');
+    window.handleAddVariant(0, 0);
+    eq('two variants to start with', cards().length, 2);
+    window.handleDeleteBall(0, 1);
+    eq('delete removes one', cards().length, 1);
+    const undo = document.querySelector('#toast .toast-action');
+    ok('the toast offers an undo', !!undo && undo.textContent === t('action.undo'),
+       undo ? undo.textContent : 'no action button');
+    if (undo) undo.click();
+    eq('and undo puts it back', cards().length, 2);
+    closeEditor();
+}
 
 /* ---- 18. the settings screen ---- */
 const mainScreen = document.getElementById('harness-main');
@@ -2644,6 +2882,37 @@ V.releaseScreenLock();
     })());
     ok('with the short form hidden until a narrow breakpoint',
        /\.brand-short\s*\{\s*display:\s*none/.test(await fetchText('css/style.css')));
+
+    /* Every modal's × is a real button with a name. It used to be a 20x22
+       <div tabindex="-1">, so the only way out of the editor without saving
+       was invisible to a keyboard and to a screen reader, and under the 40px
+       floor the suite holds buttons to. */
+    const closeTags = [...realHtml.matchAll(/<[^>]*class="modal-close"[^>]*>/g)].map(m => m[0]);
+    ok('there is a close control in every modal that has one', closeTags.length >= 6, String(closeTags.length));
+    ok('all of them are <button type="button">',
+       closeTags.every(tag => /^<button\b/.test(tag) && /type="button"/.test(tag)),
+       closeTags.filter(tag => !/^<button\b/.test(tag)).join(' | '));
+    ok('and every one of them is named through the dictionary',
+       closeTags.every(tag => /data-i18n-attr="[^"]*aria-label:action\.close/.test(tag)),
+       closeTags.filter(tag => !/aria-label:action\.close/.test(tag)).join(' | '));
+    // Every close control has a handler: a button that does nothing on tap is
+    // worse than the div it replaced.
+    ok('and every one of them still closes something',
+       closeTags.every(tag => /onclick="/.test(tag)));
+    ok('the editor’s × asks before discarding unsaved edits',
+       /class="modal-close"[^>]*onclick="window\.requestCloseEditor\(\)"/.test(realHtml));
+
+    /* The share icon owned a header row with no accessible name: `title` is
+       invisible on a phone. */
+    ok('the share icon button has an aria-label as well as a title',
+       /class="btn-header-share"[\s\S]{0,220}?aria-label:editor\.shareDrill/.test(realHtml));
+
+    /* The order toggle's checkbox is visually hidden, not display:none, so it
+       stays in the tab order. */
+    ok('the order toggle keeps its checkbox keyboard-reachable',
+       !/random-toggle-container input\s*\{\s*display:\s*none/.test(await fetchText('css/style.css')));
+    ok('and it is named for what it shuffles',
+       /id="chk-drill-random"[^>]*data-i18n-attr="aria-label:editor\.random"/.test(realHtml));
 
     const menu = document.getElementById('theme-menu');
     const header = document.getElementById('harness-header');

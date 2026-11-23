@@ -381,7 +381,12 @@ Two traps here, both of which cost a debugging round:
   registered first, closes Statistics, and then Settings sees a closed
   Statistics and closes itself too — one keypress, both screens. The same goes
   for `aiUi.js`. The order in that one handler **is** the z-order: assistant
-  170, Statistics 160, Settings 150.
+  170, Statistics 160, Settings 150. The editor's `⋯` menu is above all three,
+  so it is the handler's *first* check and it `return`s: it dispatches
+  `editor-dismiss` and `editor.js` closes the menu and restores the focus. A
+  second listener on `document` cannot be ordered reliably against that one —
+  module evaluation order decides who wins, and this module is imported from
+  `main.js` after `editor.js` only by luck.
 
 `--danger` is a *fill* colour and text on it is `--on-accent`, not white —
 white is 3.9:1 on the danger red. Destructive **labels** use `--danger-ink`,
@@ -1000,13 +1005,14 @@ the layout below is built on, not decoration.
   it is the only thing that dims when disconnected). Row body = edit it, with a
   pencil and an `aria-label`. Grip = reorder on desktop. A custom set also
   carries a "+" at the end of its list to create a drill.
-- **The ball editor.** One card per step: a header (number, on/off, scatter) and
-  a body with rotation, six fields and two controls - `Test`, and one `⋯` that
-  holds Variant, Duplicate, Save as preset and Delete. The colours are the
-  semantic ones only: amber top, blue back, danger ink for destructive text.
-  It used to be five separately coloured buttons per ball (a blue clone, a red
-  delete, a filled star) beside the six fields, which is what made the screen
-  read as a control panel rather than a form.
+- **The ball editor.** One card per step: a header (number against the cap,
+  on/off, scatter) and a body with rotation, six fields, their `− / +` pairs and
+  two controls - `Test`, and one `⋯` that holds Variant, Duplicate, Save as
+  preset and Delete. The colours are the semantic ones only: amber top, blue
+  back, danger ink for destructive text. It used to be five separately coloured
+  buttons per ball (a blue clone, a red delete, a filled star) beside the six
+  fields, which is what made the screen read as a control panel rather than a
+  form. See "The editor card" below for what each of those does.
 - **Preset sheet.** Inserting closes the sheet, so the balls that just arrived
   are visible. Leaving it open hid the result behind the thing that produced it.
   The three insert modes stay on every card (single, variants, sequence) and are
@@ -1129,20 +1135,73 @@ at ~650px; it now begins at ~300px.
 
 A ball card is a form with one toolbar, not five coloured buttons:
 
-- the ball header carries the number, the active switch and (single-variant
-  steps only) scatter;
+- the ball header carries `Ball 3 of 20` (`MAX_STEPS_PER_DRILL`, which is a
+  warning and not a cap — the `+` is deliberately uncapped), the active switch
+  and (single-variant steps only) scatter;
 - the body is the six fields in the same order as always - speed, spin,
   height, drop, bpm, reps - and the tests index them, so **do not reorder
   them**;
+- each field is a card you can tap anywhere on (a `<label for>` names the
+  input, the card's `onclick` focuses it, and anything interactive — the input,
+  the steppers, the label — keeps its own behaviour), holding the number and a
+  `− / +` pair;
 - the toolbar is `Test` plus one `⋯` list holding Variant, Duplicate, Save as
   preset and Delete. There is no second blue, no filled red delete and no
   inline red field for backspin: rotation is stated by the TOP/BACK capsule,
   which is the only place in the card where colour means something. Delete
   keeps `--danger-ink` as text, never a filled block.
 
+Rules that have bitten people before:
+
+- **The `− / +` are `<button>`s, never extra `<input>`s.** `.editor-field
+  input` is indexed by position (2 = height, 3 = drop) by the suite and the
+  order is the order coaches read. They take their step, floor and ceiling from
+  the input's own `step`/`min`/`max` and then call the same handler typing
+  does, so a stepper cannot walk past `maxSpinFor()` or out of `-50..100`. They
+  are also the only way to reach a negative height on a phone, whose decimal
+  keypad has no minus.
+- **A drop or scatter edit patches the controls that depend on it; it never
+  re-renders.** `change` fires during the blur that precedes the next tap, so
+  the old `renderEditor()` replaced the DOM under the user's finger: the tap
+  was swallowed, focus fell to `<body>` and the list jumped to the top.
+  Speed → spin already worked this way and is the model to copy: set the
+  dependent control's `max`/`value` in place. `renderEditor()` is for
+  structural changes only.
+- **The `⋯` menu's direction is decided when it opens** (`onBallMenuToggle`),
+  from the menu's measured height against the `#editor-body` scrollport. It was
+  upward-only, so a card near the top of the scrollport opened 186px of menu
+  entirely above the visible area, with no hit-test point in it. Opening one
+  closes the others, a tap outside closes it, and Escape closes it through the
+  single handler above.
+- **A menu action that re-renders restores the focus** to the same step's `⋯`
+  summary (or to the card a handler names), and `scrollIntoView`s it when the
+  step is new. Without that a keyboard or switch-access user was dropped on
+  `<body>`, outside the modal.
+- **`Test drill` is the drill you are about to play.** It goes through
+  `stepsForTest()`, which draws one variant per step at random and applies the
+  same Fisher-Yates shuffle the runner does when the order toggle is on
+  (`runner.js`, `runIteration`). It used to fire variant 1 in stored order,
+  which proved the one thing the user already knew. The order toggle is called
+  `Random order` / `Orden aleatorio` because the variants are random either
+  way; its checkbox is visually hidden, not `display:none`, or it would leave
+  the tab order.
+- **Both Test controls are disabled without a robot and the reason is a line of
+  text** (`editor.connectToTest`), not a title: the per-ball one already was
+  disabled, the footer one used to answer with a toast, and a dim button on a
+  phone explains nothing. `updateEditorConnection()` drives all three from
+  `bleState`.
+- **The × asks before discarding.** `editorDirty` is set by every edit and
+  cleared by `openEditor`/`closeEditor`; `requestCloseEditor()` is what the ×
+  calls, and `closeEditor()` stays the unconditional primitive that Save,
+  Delete and the tests use. Deleting a ball is the opposite trade — immediate,
+  with a `Bola eliminada · Deshacer` toast (`showToast(text, { label, onClick })`,
+  the only action the toast carries).
+
 The modal footer is still four controls because they are four different jobs,
 but only Save is filled; Delete is a borderless red glyph and Test drill is an
-outline.
+outline. At 365px and below Save takes its own full-width row: in Spanish the
+four `nowrap` labels pushed `Guardar` 41px past the edge of a 320px screen,
+where `.modal`'s `overflow: hidden` clipped it unreachably.
 
 **Inserting a preset closes the sheet.** It used to stay open on top of the
 editor, so the balls you had just added were behind it and the insert looked
@@ -1192,6 +1251,12 @@ Rules that have bitten people before:
 - **No text below 10px.** The micro-label floor is `0.65rem` (10.4px). The
   suite fails the build on any preset-UI text under 10px, and the app is read
   at a table.
+- **Every × in a modal is a real `<button class="modal-close">`.** They were
+  `<div tabIndex="-1">`s of 20×22px, which made the only way out of the editor
+  without saving invisible to a keyboard and to a screen reader. 40×40 with a
+  translated `aria-label` (`data-i18n-attr="aria-label:action.close"`); the
+  glyph stays small, the hit area does not. A `<button>` is also the only way
+  the suite's 40px sweep can see the control at all.
 - **The suite re-checks contrast in all four themes** for the preset and
   statistics screens, so a bad pair fails the build instead of shipping. It
   also enforces 32px minimum tap targets there and 40px in Statistics.

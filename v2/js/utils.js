@@ -16,13 +16,37 @@ export function log(msg) {
     console.log(`[${t}] ${msg}`);
 }
 
-export function showToast(text) {
+/**
+ * Show the one toast. The second argument is optional and backward compatible:
+ * `{ label, onClick }` adds one action button to the toast (the undo on a
+ * deleted ball), and the toast outlives it exactly as long. A bare string -
+ * every other caller - behaves as it always did.
+ */
+export function showToast(text, action = null) {
     const t = document.getElementById('toast');
     if (t) {
         // Clear existing timer if one is running (Race condition fix)
         if (toastTimer) clearTimeout(toastTimer);
-        
+        toastTimer = null;
+
+        // textContent, not innerHTML: it also removes the previous action's
+        // button in one step, so a stale Undo can never fire on a new toast.
         t.textContent = text;
+
+        if (action && typeof action.label === 'string' && typeof action.onClick === 'function') {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'toast-action';
+            btn.textContent = action.label;
+            btn.onclick = () => {
+                if (toastTimer) clearTimeout(toastTimer);
+                toastTimer = null;
+                t.classList.remove('show');
+                action.onClick();
+            };
+            t.appendChild(btn);
+        }
+
         t.classList.add('show');
         
         toastTimer = setTimeout(() => {
