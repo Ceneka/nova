@@ -12,6 +12,10 @@
  * These are the English strings as they already appear in the app. Keys are
  * grouped by the screen that uses them, and the comment above each group says
  * which module owns them.
+ *
+ * Sentence case, and an ellipsis character (…) rather than three dots: a toast
+ * is read at arm's length next to a table, and "Drill Deleted" reads like a
+ * heading, not like something the app just told you.
  */
 
 export const en = {
@@ -42,7 +46,9 @@ export const en = {
         'custom-a': 'Custom A',
         'custom-b': 'Custom B',
         'custom-c': 'Custom C',
-        ia: 'IA'
+        // "AI" here, "IA" in Spanish: the abbreviation is not a brand mark, it
+        // is the local spelling of the same two words.
+        ia: 'AI'
     },
 
     // --- ui.js: the connection card, and index.html controls on it ---
@@ -63,7 +69,7 @@ export const en = {
         drillSelection: 'Drill Selection',
         shareCode: 'Share Code',
         selectDestination: 'Select Destination',
-        drillNameMax40: 'Drill Name (Max 40)',
+        drillNameMax40: 'Drill name (max 40 characters)',
         // The collapsed session-setup row. The "short" forms are one line of
         // prose ("Pos 8 · ★★ · Reps 10 · Pause 0.0s"), not field labels.
         runSetup: 'Session setup',
@@ -327,7 +333,7 @@ export const en = {
         placement: 'Placement',
         depth: 'Depth',
         placementAxis: 'Placement (Drop L/R)',
-        placementHint: 'Sideways target. Named from the receiver’s view, right-handed: backhand is a negative drop, forehand positive.',
+        placementHint: 'Which way the ball goes, seen by the receiver (right-handed): backhand is negative, forehand positive.',
         addPlacement: '+ Add placement',
         useStandardPlacements: 'Use BH / Center / FH',
         depthAxis: 'Depth (Height)',
@@ -335,8 +341,8 @@ export const en = {
         addDepth: '+ Add depth',
         useStandardDepths: 'Use Short / Mid / Long',
         useServeDepths: 'Use serve short / mid / long',
-        overrideDrop: 'The base drop only reaches “+ Ball”: the placement axis below decides the rest.',
-        overrideHeight: 'The base height only reaches “+ Ball”: the depth axis below decides the rest.',
+        overrideDrop: 'The base drop only reaches “+ Ball · 1”: the placement axis below decides the rest.',
+        overrideHeight: 'The base height only reaches “+ Ball · 1”: the depth axis below decides the rest.',
         // Each insert button states the shape it produces. Three buttons with
         // one "9 balls" line above them read as three ways to add nine balls.
         addBallOne: '+ Ball · 1',
@@ -345,7 +351,7 @@ export const en = {
             one: 'Sequence · {n} step',
             other: 'Sequence · {n} steps'
         },
-        empty: 'No presets yet.<br> Create one here, or save any ball from the drill editor as a preset.',
+        empty: 'No presets yet.<br>Create one here, or save any ball from the drill editor as a preset.',
         titleOpenDrill: 'Open a drill to add presets',
         titleDrillFull: 'Drill is full ({max} balls)',
         bannerOpenDrill: 'Open a drill to add presets.',
@@ -355,7 +361,7 @@ export const en = {
         spot: 'Spot {n}',
         depthLabel: 'Depth {n}',
         addsOneBall: 'Adds 1 ball',
-        addsBalls: 'Adds {n} balls ({placements} placements x {depths} depths)',
+        addsBalls: 'Adds {n} balls: {placements} × {depths}',
         describe: 'Speed {speed} · Spin {spin} · {type} · {bpm} bpm',
         newName: 'New preset',
         // Display names for an untouched built-in, exactly like the factory
@@ -470,7 +476,9 @@ export const en = {
         },
         offlineReadyShort: 'Ready offline',
         offlinePreparingShort: 'Preparing…',
-        installUnsupported: 'This browser is not offering it. In Chrome, use the ⋮ menu → Add to Home screen.',
+        // Chrome and Safari hide this in different menus, and Chrome's
+        // instruction does not exist on an iPhone. It is HTML (data-i18n-html).
+        installUnsupported: 'This browser is not offering it. In Chrome, use the ⋮ menu → Add to Home screen. On iPhone, Share → Add to Home Screen.',
         resetStats: 'Reset statistics',
         resetStatsDesc: '{balls} balls · {drills} drills · clears the history too.',
         factoryReset: 'Factory reset',
@@ -744,7 +752,7 @@ export const en = {
         screenLockUnsupported: 'This browser cannot keep the screen on.',
         screenLockDenied: 'The browser would not grant it; the screen will sleep as usual.',
         confirmDiscard: 'Throw this draft away?',
-        clearCategory: 'Clear the IA category',
+        clearCategory: 'Clear the AI category',
         confirmClearCategory: 'Delete every drill the assistant built? This cannot be undone.',
         promptRename: 'Name for this drill:',
         // The spoken readout, one sentence per step. Built from the same
@@ -795,12 +803,12 @@ export const en = {
         pendingExpired: 'The robot did not connect, so the drill did not start. Tap ▶ to try again.',
         favouriteAdded: 'Added to favorites',
         favouriteRemoved: 'Removed from favorites',
-        configSaved: 'Configuration saved',
+        configSaved: 'Settings saved',
         openDrillFirst: 'Open a drill first',
         presetNotFound: 'Preset not found',
         ballDeleted: 'Ball deleted',
         drillFull: 'Drill is full ({max} balls)',
-        onlyLeft: 'Only {n} left in this drill',
+        onlyLeft: 'Only {n} more balls fit in this drill',
         ballsAdded: {
             one: '+{n} ball from “{name}”',
             other: '+{n} balls from “{name}”'
@@ -816,25 +824,26 @@ export const en = {
             one: '1 step with {n} variant from “{name}”',
             other: '1 step with {n} variants from “{name}”'
         },
-        scatterLimit: 'Limit is {n} for this Drop position',
+        scatterLimit: 'The limit is {n} for this Drop position',
         cannotDeleteLastBall: 'Cannot delete last ball',
         enterAName: 'Enter a name',
-        nameTooLong: 'Name too long',
-        nameTooLong25: 'Name too long (Max 25)',
-        nameTooLong30: 'Name too long (max 30)',
-        bankFull: 'Bank {bank} is full!',
-        bankFullMax100: 'That bank is full (Max 100)!',
-        categoryFull: 'Category is full (Max 100)',
-        savedTo: 'Saved to {bank}',
-        movedTo: 'Moved to {bank}',
+        nameTooLong: 'Name too long (max 40 characters)',
+        nameTooLong25: 'Name too long (max 25 characters)',
+        nameTooLong30: 'Name too long (max 30 characters)',
+        // The tab is called "Custom A", so a toast saying "A" names nothing.
+        bankFull: 'Custom {bank} is full!',
+        bankFullMax100: 'That custom set is full (max 100)!',
+        categoryFull: 'Category is full (max 100)',
+        savedTo: 'Saved to Custom {bank}',
+        movedTo: 'Moved to Custom {bank}',
         created: 'Created {name}',
-        drillDeleted: 'Drill Deleted',
+        drillDeleted: 'Drill deleted',
         renamed: 'Renamed',
-        testBallFired: 'Test Ball Fired',
-        testFailed: 'Test Failed',
+        testBallFired: 'Test ball fired',
+        testFailed: 'Test failed',
         noActiveBalls: 'No active balls',
         noActiveBallsToPlay: 'no active balls to play',
-        testingDrill: 'Testing Drill...',
+        testingDrill: 'Testing the drill…',
         shareFailed: 'Share failed. Check network.',
         givePresetName: 'Give the preset a name',
         presetSaved: 'Preset “{name}” saved',
@@ -844,31 +853,31 @@ export const en = {
         nothingNewToImport: 'Nothing new to import',
         noPresetsInFile: 'No presets found in file',
         importFailed: 'Import failed',
-        aiSaved: 'Saved to the IA tab',
-        aiCleared: 'IA drills cleared',
+        aiSaved: 'Saved to the AI tab',
+        aiCleared: 'AI drills cleared',
         aiMoved: 'Moved to Custom {bank}',
         presetsReset: 'Presets reset to defaults',
         maxPerAxis: 'Max 6 per axis',
         sessionDeleted: 'Session deleted',
         sessionNotFound: 'Session not found',
         historyDeleted: 'History deleted',
-        savedAsDefault: 'Saved as Default',
+        savedAsDefault: 'Saved as default',
         restored: 'Restored',
-        statsReset: 'Statistics Reset',
-        drillsImported: 'Imported Successfully',
-        drillsImportFailed: 'Import Failed',
-        invalidCode: 'Invalid code (Must be 6 chars)',
-        searching: 'Searching...',
+        statsReset: 'Statistics reset',
+        drillsImported: 'Imported successfully',
+        drillsImportFailed: 'Import failed',
+        invalidCode: 'Invalid code (must be 6 characters)',
+        searching: 'Searching…',
         codeNotFound: 'Code not found',
-        importedTo: 'Imported to {bank}',
-        downloadError: 'Download Error'
+        importedTo: 'Imported to Custom {bank}',
+        downloadError: 'Download error'
     },
 
     // --- prompt() captions ---
     prompt: {
-        newDrillName: 'Enter Name for New Drill:',
-        renameDrill: 'Rename Drill:',
-        shareCopy: 'Drill Shared! Copy this code:'
+        newDrillName: 'Enter a name for the new drill:',
+        renameDrill: 'Rename drill:',
+        shareCopy: 'Drill shared! Copy this code:'
     },
 
     // --- confirm() messages ---
@@ -889,7 +898,7 @@ export const en = {
 
     // --- alert() after a successful share ---
     alert: {
-        shareSuccess: 'Drill Shared Successfully!\n\nCode: {code}\n\n(Copied to clipboard)'
+        shareSuccess: 'Drill shared!\n\nCode: {code}\n\n(Copied to clipboard)'
     },
 
     // --- index.html: aria-labels and tooltips that are not visible text ---
@@ -907,9 +916,9 @@ export const en = {
         playDrill: 'Play drill',
         editDrill: 'Edit drill',
         installApp: 'Install Nova',
-        star1: 'One star: easiest',
-        star2: 'Two stars: a little faster and more spin',
-        star3: 'Three stars: fastest and most spin',
+        star1: 'One star: the easiest level',
+        star2: 'Two stars: a little more speed and spin',
+        star3: 'Three stars: the fastest level and the most spin',
         openAi: 'Open the AI assistant',
         talk: 'Talk to the assistant',
         send: 'Send what you typed',

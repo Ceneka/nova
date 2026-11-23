@@ -40,6 +40,13 @@
  * `parseUtterance()` records which reading it took, so the assistant can say so
  * out loud instead of silently picking one.
  *
+ * **"corte" is the other half of that collision.** An Argentine player asks for
+ * a backspin push by saying "corte" - it is the push stroke's own name - but
+ * the word used to fill only the ROTATION slot, leaving the role to default to
+ * a serve. So "corte" and "cortes" are in `role.push` as well: a bare "corte al
+ * revés" is a rally push, and the same depth-word rule still turns "corte
+ * corto" into a serve. The two readings stay in step because it is one rule.
+ *
  * ## The `drop` sign
  *
  * `side` uses the app's own vocabulary - `bh` / `center` / `fh` - which
@@ -197,7 +204,12 @@ const VOCAB = {
             label: { es: 'saque', en: 'serve' }
         },
         push: {
-            es: ['push', 'pushea', 'pushear', 'empuje', 'empuja', 'empujado'],
+            // "corte" / "cortes" are here as well as under `rotation`, on
+            // purpose: it is what an Argentine player calls the push stroke,
+            // and a role word outranks the rotation slot in SLOT_PRIORITY, so
+            // "corte al revés" fills both and reads as a backspin push. A
+            // depth word still makes it a serve (one rule, see the header).
+            es: ['push', 'pushea', 'pushear', 'empuje', 'empuja', 'empujado', 'empujes', 'corte', 'cortes'],
             en: ['push', 'pushes'],
             label: { es: 'push', en: 'push' }
         },
@@ -724,6 +736,10 @@ const FILLER = new Set([
     'genera', 'generame', 'haz', 'hazme', 'dame', 'quiero', 'necesito', 'pon',
     'agrega', 'anade', 'añade', 'sigue', 'continue', 'drill', 'drills',
     'ejercicio', 'ejercicios', 'ronda', 'serie', 'vez', 'veces', 'va', 'venga',
+    // The ball itself is not a shot modifier. "pelota" is the word the app and
+    // the audience use ("bola" survives from the Peninsular build), and a
+    // sentence that names it is not asking for anything the vocabulary missed.
+    'bola', 'bolas', 'pelota', 'pelotas',
     'porfa', 'favor', 'gracias', 'nada', 'todo', 'solo', 'ahora', 'despues',
     'luego', 'entonces', 'finalmente', 'bien'
 ]);

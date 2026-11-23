@@ -4,28 +4,43 @@
  * Same keys as `en.js`, in the same order, so the two files can be diffed by
  * eye and the integration suite can walk both and fail on a gap.
  *
- * Terminology worth knowing before editing this file:
+ * The vocabulary is fixed. One concept, one word, everywhere in this file -
+ * the table in AGENTS.md ("Translations") is the same list, and a new string
+ * that uses a different word for one of these is a bug:
  *
- *   drill    -> ejercicio   "ejercicio" is what a coach calls a routine; "drill"
- *                          is left untranslated nowhere in this file, so the
- *                          app does not read half English.
+ *   drill    -> ejercicio   "ejercicio" is what a coach calls a routine; the
+ *                          English word survives only inside the brand name
+ *                          ("Nova Drill"), never in a sentence.
  *   preset   -> preset       Widely used untranslated in Spanish software, and
  *                          the term matches the JSON/CSV files on disk.
  *   speed    -> velocidad
- *   spin     -> efecto       "Efecto" is the standard table-tennis word (topspin,
- *                          backspin, sidespin). "Giro" would also work but
- *                          "efecto" is what a player expects to read here.
- *   drop     -> posición     In this app Drop is the *lateral* placement, not
- *                          the height, so "posición" says what the field
- *                          actually does where a literal "caída" would not.
+ *   spin     -> efecto       "Efecto" is the standard table-tennis word, and it
+ *                          is what a player expects to read over a number.
+ *   sidespin -> efecto lateral  The robot has no gear for it: turning its head
+ *                          by hand is the only way, and the copy says so.
+ *   drop     -> lateral      In this app Drop is the *lateral* placement, not
+ *                          the height. "Lateral" names the axis without
+ *                          colliding with "posición", which is the robot's
+ *                          nine-square grid and nothing else.
+ *   ball     -> pelota       Rioplatense says "pelota" for table tennis;
+ *                          "bola" reads Peninsular (and means other things),
+ *                          so every count, button and toast uses "pelota".
  *   reps     -> reps         Left as the abbreviation coaches already use.
  *   loop     -> Loop         The stroke name stays: "loop" is the term in use
  *                          on Spanish tables, and translating it to "globo"
  *                          would not match what players say out loud.
+ *   drive    -> drive        A forehand stroke, not "golpe" (any hit) and not
+ *                          "derecha" (a side).
+ *   set      -> Personal A/B/C  Never "banco" and never a bare letter.
  *
- * TOP and BACK are also left alone, deliberately: those are the two spin
- * types the machine itself distinguishes, and the two words are the same in
- * every language the app is likely to be used in.
+ * TOP and CORTE are the two spin capsules. "top" is the word players say; the
+ * machine's other spin is "cortado", so "CORTE" reads as the spin where "BACK"
+ * reads as "atrás" in Spanish. The stored ball type is still `'back'` - only
+ * the label moves.
+ *
+ * The imperatives are voseo ("tocá", "elegí", "probá", "acá"), because the
+ * audience is a club player in Argentina. A "tú" form is as wrong here as an
+ * English word.
  */
 
 export const es = {
@@ -56,7 +71,8 @@ export const es = {
         'custom-a': 'Personal A',
         'custom-b': 'Personal B',
         'custom-c': 'Personal C',
-        // "IA" is a brand mark, not a word: it is the same in both languages.
+        // "IA" is the Spanish abbreviation, so it only lives here; English
+        // says "AI" (see en.js, where the tab used to read IA too).
         ia: 'IA'
     },
 
@@ -65,7 +81,7 @@ export const es = {
         disconnected: 'Desconectado',
         connected: 'Conectado',
         connecting: 'Conectando…',
-        picking: 'Elige tu robot…',
+        picking: 'Elegí tu robot…',
         authorising: 'Autorizando…',
         failed: 'Error de conexión'
     },
@@ -78,7 +94,7 @@ export const es = {
         drillSelection: 'Selección de ejercicio',
         shareCode: 'Código para compartir',
         selectDestination: 'Elegir destino',
-        drillNameMax40: 'Nombre (máx. 40)',
+        drillNameMax40: 'Nombre (máx. 40 caracteres)',
         runSetup: 'Ajustes de sesión',
         ballLevel: 'Dificultad',
         robotPosition: 'Posición del robot',
@@ -169,8 +185,11 @@ export const es = {
         install: 'Instalar',
         newPreset: '+ Nuevo preset',
         savePreset: 'Guardar preset',
-        on: 'On',
-        off: 'Off',
+        // Un interruptor que muestra su estado, no una acción: "Sí" en el
+        // botón se lee como "está activado", y entra en los 74px que la fila
+        // le deja a 320px, donde "Desactivado" la partiría en dos líneas.
+        on: 'Sí',
+        off: 'No',
         undo: 'Deshacer'
     },
 
@@ -178,7 +197,7 @@ export const es = {
     modal: {
         importDrill: 'Importar ejercicio',
         saveAsNew: 'Guardar como nuevo',
-        ballPresets: 'Presets de bola',
+        ballPresets: 'Presets de pelota',
         newPreset: 'Nuevo preset',
         editPreset: 'Editar preset',
         about: 'Acerca de',
@@ -200,7 +219,7 @@ export const es = {
         close: 'CERRAR',
         time: 'TIEMPO',
         unitSeries: { one: 'serie', other: 'series' },
-        unitBalls: { one: 'bola', other: 'bolas' },
+        unitBalls: { one: 'pelota', other: 'pelotas' },
         unitTime: 'restante',
         // El descanso se dice dos veces a propósito: la línea de estado dice
         // DESCANSO y la frase debajo dice qué serie viene.
@@ -240,7 +259,7 @@ export const es = {
 
     // --- ui.js: the footer counter ---
     footer: {
-        totals: 'Bolas: {balls} | Ejercicios: {drills}',
+        totals: 'Pelotas: {balls} | Ejercicios: {drills}',
         version: 'Versión 2.5a'
     },
 
@@ -248,11 +267,11 @@ export const es = {
     ble: {
         pickerFailed: 'No se pudo abrir el selector de dispositivos',
         unsupported: 'Este navegador no puede hablar con el robot. Abrí la app en Chrome en Android.',
-        noAnswer: 'El robot no respondió. Acércalo, comprueba que está encendido y vuelve a intentarlo.',
-        noAuthorise: 'Conectado al robot, pero no terminó la autorización. Inténtalo de nuevo.',
-        alreadyConnected: 'Ese robot sigue conectado en otra pestaña. Desconéctalo e inténtalo de nuevo.',
+        noAnswer: 'El robot no respondió. Acercalo, fijate que esté encendido y probá de nuevo.',
+        noAuthorise: 'Conectado al robot, pero no terminó la autorización. Probá de nuevo.',
+        alreadyConnected: 'Ese robot sigue conectado en otra pestaña. Desconectalo y probá de nuevo.',
         notNova: 'Ese dispositivo no parece un robot Nova.',
-        noService: 'El robot respondió, pero no ofreció el servicio Nova. Comprueba que elegiste el dispositivo correcto.',
+        noService: 'El robot respondió, pero no ofreció el servicio Nova. Fijate que elegiste el dispositivo correcto.',
         generic: 'No se pudo conectar: {reason}'
     },
 
@@ -265,15 +284,15 @@ export const es = {
         // para las dos cosas no decía ninguna.
         random: 'Orden aleatorio',
         testDrill: 'Probar',
-        ball: 'Bola {n}',
-        ballOfMax: 'Bola {n} de {max}',
+        ball: 'Pelota {n}',
+        ballOfMax: 'Pelota {n} de {max}',
         variant: 'Variante {n}',
         variantHint: 'Se juega una variante al azar en cada repetición',
-        addFromPreset: 'Añadir desde preset',
-        duplicateBall: 'Duplicar bola',
-        duplicateLastBall: 'Duplicar la última bola',
+        addFromPreset: 'Agregar desde preset',
+        duplicateBall: 'Duplicar pelota',
+        duplicateLastBall: 'Duplicar la última pelota',
         addVariant: '+ Variante',
-        saveBallAsPreset: 'Guardar esta bola como preset',
+        saveBallAsPreset: 'Guardar esta pelota como preset',
         rotation: 'Rotación:',
         // Un ejercicio de fábrica abre uno de los tres niveles guardados; uno
         // propio o de la IA es un solo ejercicio y las estrellas son un
@@ -290,13 +309,15 @@ export const es = {
         speed: 'Velocidad',
         spin: 'Efecto',
         height: 'Altura',
-        drop: 'Posición',
+        // El eje lateral de la pelota. "Posición" quedó para la grilla del
+        // robot, que también se elige en esta pantalla.
+        drop: 'Lateral',
         bpm: 'BPM',
         reps: 'Reps',
         scatter: 'Dispersión',
         dropHint: 'I/D',
-        // Un saque es una altura negativa: la bola pica en la mitad del robot,
-        // pasa la red y vuelve a picar. Nada en pantalla lo decía.
+        // Un saque es una altura negativa: la pelota pica en la mitad del
+        // robot, pasa la red y vuelve a picar. Nada en pantalla lo decía.
         heightHint: 'Negativo = saque (dos piques)'
     },
 
@@ -305,9 +326,11 @@ export const es = {
         // field header at 320px, so the hint spilled into the next card.
         max: '\u2264{n}',
         top: 'TOP',
-        back: 'BACK',
+        // El rótulo de la rotación, no la dirección: "BACK" se lee como
+        // "atrás" en castellano. El tipo guardado sigue siendo 'back'.
+        back: 'CORTE',
         drills: 'Ejercicios',
-        balls: 'Bolas',
+        balls: 'Pelotas',
         time: 'Tiempo',
         sessions: 'Sesiones',
         countDrills: {
@@ -315,8 +338,8 @@ export const es = {
             other: '{n} ejercicios'
         },
         countBalls: {
-            one: '{n} bola',
-            other: '{n} bolas'
+            one: '{n} pelota',
+            other: '{n} pelotas'
         },
         countCombinations: {
             one: '{n} combinación',
@@ -326,36 +349,42 @@ export const es = {
 
     // --- presetUi.js + presets.js: the preset sheet and editor ---
     preset: {
-        placement: 'Posición',
+        placement: 'Lateral',
         depth: 'Profundidad',
-        placementAxis: 'Posición (Drop I/D)',
-        placementHint: 'Objetivo lateral. Se nombra desde el punto de vista del receptor, diestro: el revés es un drop negativo y la derecha positivo.',
-        addPlacement: '+ Añadir posición',
+        // El eje lateral, con la misma palabra que el campo del editor. "Drop"
+        // es vocabulario interno y "posición" es la grilla del robot.
+        placementAxis: 'Lateral (I/D)',
+        placementHint: 'Hacia dónde va la pelota, visto por el que la recibe (diestro): al revés el valor es negativo; a la derecha, positivo.',
+        addPlacement: '+ Agregar lateral',
         useStandardPlacements: 'Usar Rev. / Centro / Der.',
         depthAxis: 'Profundidad (Altura)',
-        depthHint: 'Hasta dónde lleva la bola. Úsalo para sacar corto / medio / largo desde el mismo saque.',
-        addDepth: '+ Añadir profundidad',
+        depthHint: 'Hasta dónde lleva la pelota. Usalo para sacar corto / medio / largo desde el mismo saque.',
+        addDepth: '+ Agregar profundidad',
         useStandardDepths: 'Usar Corto / Medio / Largo',
         useServeDepths: 'Usar saque corto / medio / largo',
-        overrideDrop: 'La posición base solo la usa «+ Bola»: las posiciones de abajo definen el resto.',
-        overrideHeight: 'La altura base solo la usa «+ Bola»: las profundidades de abajo definen el resto.',
-        addBallOne: '+ Bola · 1',
+        overrideDrop: 'El lateral base solo lo usa «+ Pelota · 1»: los laterales de abajo definen el resto.',
+        overrideHeight: 'La altura base solo lo usa «+ Pelota · 1»: las profundidades de abajo definen el resto.',
+        addBallOne: '+ Pelota · 1',
         addVariants: 'Variantes · 1 paso, {n} al azar',
         addSequence: {
             one: 'Secuencia · {n} paso',
             other: 'Secuencia · {n} pasos'
         },
-        empty: 'Todavía no hay presets.<br> Crea uno aquí, o guarda cualquier bola del editor de ejercicios como preset.',
-        titleOpenDrill: 'Abre un ejercicio para añadir presets',
-        titleDrillFull: 'El ejercicio está lleno ({max} bolas)',
-        bannerOpenDrill: 'Abrí un ejercicio para añadir presets.',
-        bannerFull: 'El ejercicio está lleno ({max} bolas). Quitá alguna para hacer lugar.',
+        empty: 'Todavía no hay presets.<br>Creá uno acá, o guardá cualquier pelota del editor de ejercicios como preset.',
+        titleOpenDrill: 'Abrí un ejercicio para agregar presets',
+        titleDrillFull: 'El ejercicio está lleno ({max} pelotas)',
+        bannerOpenDrill: 'Abrí un ejercicio para agregar presets.',
+        bannerFull: 'El ejercicio está lleno ({max} pelotas). Quitá alguna para hacer lugar.',
         bannerRoom: 'Quedan {n} pasos en este ejercicio: las secuencias más largas no entran.',
         editTitle: 'Editar preset',
         spot: 'Punto {n}',
         depthLabel: 'Profundidad {n}',
-        addsOneBall: 'Añade 1 bola',
-        addsBalls: 'Añade {n} bolas ({placements} posiciones x {depths} profundidades)',
+        addsOneBall: 'Agrega 1 pelota',
+        addsBalls: 'Agrega {n} pelotas: {placements} × {depths}',
+        // El {type} que llega acá es el tipo guardado en mayúsculas
+        // ("BACK"), no una etiqueta traducida: `describePreset()` en
+        // presets.js todavía no pasa por t('unit.*'). El día que lo haga, esta
+        // línea dirá TOP / CORTE como la cápsula del editor.
         describe: 'Velocidad {speed} · Efecto {spin} · {type} · {bpm} bpm',
         newName: 'Nuevo preset',
         // Solo se muestra; el nombre guardado sigue en inglés (ver
@@ -387,12 +416,17 @@ export const es = {
         sep: ' · ',
         stroke: {
             push: 'Saque',
-            drive: 'Golpe',
+            // "Golpe" es cualquier golpe; el golpe de derecha que este token
+            // nombra es el drive, y es la palabra que usa el jugador.
+            drive: 'Drive',
             loop: 'Loop'
         },
         side: {
-            b: '(Rev.)',
-            f: '(Der.)'
+            // Con un espacio adelante: drillDisplayName concatena golpe y lado
+            // sin separador, y "Saque(Rev.)" se leía como una clave interna.
+            // El inglés conserva "(B)" / "(F)" byte por byte (lo fija el test).
+            b: ' (Rev.)',
+            f: ' (Der.)'
         },
         word: {
             random: 'Aleatorio',
@@ -400,7 +434,7 @@ export const es = {
         },
         newDrill: 'Nuevo ejercicio',
         sharedDrill: 'Ejercicio compartido',
-        noBalls: 'Sin bolas todavía'
+        noBalls: 'Sin pelotas todavía'
     },
 
     // --- settingsUi.js: the Settings screen ---
@@ -441,7 +475,7 @@ export const es = {
         exportPresetsCsvDesc: 'Formato para hoja de cálculo.',
         importPresets: 'Importar presets',
         importPresetsDesc: 'JSON o CSV. Los nombres que ya existen se omiten.',
-        resetPresets: 'Restablecer la biblioteca de presets',
+        resetPresets: 'Restablecer presets',
         resetPresetsDesc: 'Vuelve a los 8 presets incluidos.',
         saveAsDefault: 'Guardar como predeterminado',
         saveAsDefaultDesc: 'Guarda una copia de tus ejercicios actuales para recuperarlos tras un restablecimiento.',
@@ -457,18 +491,23 @@ export const es = {
         offlinePreparing: 'Preparando la copia sin conexión…',
         installApp: 'Instalar la app',
         installed: 'Instalada',
-        installedDesc: 'Abre Nova desde tu pantalla de inicio. Funciona sin navegador y sin señal.',
-        installableDesc: 'Coloca Nova en tu pantalla de inicio para que se abra como una app normal.',
+        installedDesc: 'Abrí Nova desde tu pantalla de inicio. Funciona sin navegador y sin señal.',
+        installableDesc: 'Colocá Nova en tu pantalla de inicio para que se abra como una app normal.',
         installDeclined: 'Ahora no. Tus ejercicios y ajustes están a salvo de todos modos.',
         sessionCount: {
             one: '{n} sesión',
             other: '{n} sesiones'
         },
-        offlineReadyShort: 'Lista sin conexión',
+        // La nota del grupo Aplicación, recortada a 45% de la fila: a 320px
+        // "Disponible sin conexión" (137px) no entra en 116px, y "Lista sin
+        // conexión" se leía como "lista". Esta sí entra y dice lo mismo.
+        offlineReadyShort: 'Funciona sin señal',
         offlinePreparingShort: 'Preparando…',
-        installUnsupported: 'Este navegador no lo ofrece. En Chrome, usa el menú ⋮ → Añadir a pantalla de inicio.',
+        // Chrome y Safari lo esconden en menús distintos, y la instrucción de
+        // Chrome no existe en un iPhone. Es HTML (data-i18n-html).
+        installUnsupported: 'Este navegador no lo ofrece. En Chrome, usá el menú ⋮ → Agregar a la pantalla principal. En iPhone, Compartir → Agregar a inicio.',
         resetStats: 'Restablecer estadísticas',
-        resetStatsDesc: '{balls} bolas · {drills} ejercicios · también borra el historial.',
+        resetStatsDesc: '{balls} pelotas · {drills} ejercicios · también borra el historial.',
         factoryReset: 'Restablecer de fábrica',
         factoryResetDesc: 'Borra todo, incluidos los presets.',
         foot: 'Nova Drill | Tenisdemesa.ar · Versión 2.5a'
@@ -477,7 +516,7 @@ export const es = {
     // --- account.js / sync.js: la cuenta de tenisdemesa.ar ---
     //
     // Todo esto es opcional. La app guarda todo en localStorage y funciona sin
-    // cuenta, así que esta sección es sólo un respaldo y el texto nunca da a
+    // cuenta, así que esta sección es solo un respaldo y el texto nunca da a
     // entender que la app la necesite.
     account: {
         section: 'Cuenta y respaldo',
@@ -486,7 +525,7 @@ export const es = {
         signIn: 'Iniciar sesión',
         signInDesc: 'Opcional: la app funciona sin cuenta. Usá tu cuenta de tenisdemesa.ar para tener un respaldo de tus ejercicios. Te lleva a tenisdemesa.ar y volvés solo.',
         signOut: 'Cerrar sesión',
-        signOutDesc: 'Tus ejercicios quedan en este dispositivo. Sólo se borra el respaldo.',
+        signOutDesc: 'Tus ejercicios quedan en este dispositivo. Solo se borra el respaldo.',
         backupNow: 'Respaldar ahora',
         backupNowDesc: 'Envía tus ejercicios, presets e historial a tu cuenta.',
         backupAction: 'Respaldar',
@@ -663,7 +702,7 @@ export const es = {
         example1: 'saque cortado corto al revés',
         example2: 'drive a la derecha, loop al revés',
         example3: 'push revés, drive derecha',
-        // El chip significa "no encontré un preset, la app armó la bola".
+        // El chip significa "no encontré un preset, la app armó la pelota".
         // "generado" se lee como "lo inventó el modelo", que es falso sin
         // modelo configurado y no es lo que pasó igual.
         generated: 'sin preset',
@@ -692,10 +731,10 @@ export const es = {
         micNeedsModel: 'El micrófono necesita el modelo configurado: lo que decís nunca se adivina.',
         voiceTranscribing: 'Escuchando…',
         voiceNoRecord: 'Este navegador no puede grabar audio, así que el micrófono está apagado. Escribí el ejercicio en su lugar — todo lo demás funciona igual.',
-        wakeNeedsBrowser: 'La palabra de activación necesita el micrófono del navegador. Con un modelo de voz configurado, el micrófono graba y envía el clip, así que no queda nada escuchando una frase. Usá otro modelo de voz en Ajustes para recuperar la palabra de activación.',
+        wakeNeedsBrowser: 'La palabra de activación necesita el micrófono del navegador. Con un modelo de voz configurado, el micrófono graba y manda lo que decís, así que no queda nada escuchando una frase. Usá otro modelo de voz en Ajustes para recuperar la palabra de activación.',
         chipGenerated: {
-            one: '{n} bola generada',
-            other: '{n} bolas generadas'
+            one: '{n} pelota generada',
+            other: '{n} pelotas generadas'
         },
         play: 'Jugar',
         openEditor: 'Abrir en el editor',
@@ -776,15 +815,15 @@ export const es = {
         pendingExpired: 'El robot no se conectó, así que el ejercicio no arrancó. Tocá ▶ para probar de nuevo.',
         favouriteAdded: 'Agregado a favoritos',
         favouriteRemoved: 'Quitado de favoritos',
-        configSaved: 'Configuración guardada',
-        ballDeleted: 'Bola eliminada',
-        openDrillFirst: 'Abre un ejercicio primero',
+        configSaved: 'Ajustes guardados',
+        ballDeleted: 'Pelota eliminada',
+        openDrillFirst: 'Abrí un ejercicio primero',
         presetNotFound: 'Preset no encontrado',
-        drillFull: 'El ejercicio está lleno ({max} bolas)',
-        onlyLeft: 'Solo quedan {n} en este ejercicio',
+        drillFull: 'El ejercicio está lleno ({max} pelotas)',
+        onlyLeft: 'Solo caben {n} pelotas más en este ejercicio',
         ballsAdded: {
-            one: '+{n} bola de «{name}»',
-            other: '+{n} bolas de «{name}»'
+            one: '+{n} pelota de «{name}»',
+            other: '+{n} pelotas de «{name}»'
         },
         stepsAdded: {
             one: '{n} paso de «{name}»',
@@ -794,29 +833,33 @@ export const es = {
             one: '1 paso con {n} variante de «{name}»',
             other: '1 paso con {n} variantes de «{name}»'
         },
-        scatterLimit: 'El límite es {n} para esta posición',
-        cannotDeleteLastBall: 'No se puede eliminar la última bola',
-        enterAName: 'Escribe un nombre',
-        nameTooLong: 'Nombre demasiado largo',
-        nameTooLong25: 'Nombre demasiado largo (máx. 25)',
-        nameTooLong30: 'Nombre demasiado largo (máx. 30)',
-        bankFull: '¡El banco {bank} está lleno!',
-        bankFullMax100: '¡Ese banco está lleno (máx. 100)!',
+        scatterLimit: 'El límite es {n} para esta posición lateral',
+        cannotDeleteLastBall: 'No se puede eliminar la última pelota',
+        enterAName: 'Escribí un nombre',
+        nameTooLong: 'Nombre demasiado largo (máx. 40 caracteres)',
+        nameTooLong25: 'Nombre demasiado largo (máx. 25 caracteres)',
+        nameTooLong30: 'Nombre demasiado largo (máx. 30 caracteres)',
+        // El nombre de la pestaña, no el "banco" interno ni una letra sola: un
+        // toast que dice "A" no dice a qué.
+        bankFull: '¡Personal {bank} está lleno!',
+        bankFullMax100: '¡Esa categoría Personal está llena (máx. 100)!',
         categoryFull: 'La categoría está llena (máx. 100)',
-        savedTo: 'Guardado en {bank}',
-        movedTo: 'Movido a {bank}',
-        created: '{name} creado',
+        savedTo: 'Guardado en Personal {bank}',
+        movedTo: 'Movido a Personal {bank}',
+        // "Se creó" / "Se eliminó" en vez de un participio: el nombre es texto
+        // libre y "Bandeja creado" concuerda con nada.
+        created: 'Se creó {name}',
         drillDeleted: 'Ejercicio eliminado',
         renamed: 'Renombrado',
-        testBallFired: 'Bola de prueba enviada',
-        testFailed: 'La prueba falló',
-        noActiveBalls: 'No hay bolas activas',
-        noActiveBallsToPlay: 'no hay bolas activas para jugar',
-        testingDrill: 'Probando el ejercicio...',
-        shareFailed: 'No se pudo compartir. Revisa la conexión.',
-        givePresetName: 'Ponle un nombre al preset',
+        testBallFired: 'Pelota de prueba enviada',
+        testFailed: 'Falló la prueba',
+        noActiveBalls: 'No hay pelotas activas',
+        noActiveBallsToPlay: 'no hay pelotas activas para jugar',
+        testingDrill: 'Probando el ejercicio…',
+        shareFailed: 'No se pudo compartir. Revisá la conexión.',
+        givePresetName: 'Ponele un nombre al preset',
         presetSaved: 'Preset «{name}» guardado',
-        presetDeleted: '«{name}» eliminado',
+        presetDeleted: 'Se eliminó «{name}»',
         presetsExported: 'Presets exportados',
         presetsImported: '{added} nuevos importados, {updated} actualizados',
         nothingNewToImport: 'No hay nada nuevo que importar',
@@ -836,17 +879,17 @@ export const es = {
         drillsImported: 'Importado correctamente',
         drillsImportFailed: 'La importación falló',
         invalidCode: 'Código no válido (debe tener 6 caracteres)',
-        searching: 'Buscando...',
+        searching: 'Buscando…',
         codeNotFound: 'Código no encontrado',
-        importedTo: 'Importado en {bank}',
+        importedTo: 'Importado en Personal {bank}',
         downloadError: 'Error de descarga'
     },
 
     // --- prompt() captions ---
     prompt: {
-        newDrillName: 'Escribe el nombre del ejercicio nuevo:',
+        newDrillName: 'Escribí el nombre del ejercicio nuevo:',
         renameDrill: 'Renombrar ejercicio:',
-        shareCopy: '¡Ejercicio compartido! Copia este código:'
+        shareCopy: '¡Ejercicio compartido! Copiá este código:'
     },
 
     // --- confirm() messages ---
@@ -881,13 +924,15 @@ export const es = {
         deleteSessionFrom: 'Eliminar la sesión del {when}',
         deleteSessionTitle: 'Eliminar esta sesión',
         createNewDrill: 'Crear un ejercicio nuevo',
-        dragToReorder: 'Arrastra para reordenar',
+        dragToReorder: 'Arrastrá para reordenar',
         playDrill: 'Iniciar ejercicio',
         editDrill: 'Editar ejercicio',
         installApp: 'Instalar Nova',
-        star1: 'Una estrella: el más fácil',
-        star2: 'Dos estrellas: un poco más rápido y con más efecto',
-        star3: 'Tres estrellas: el más rápido y con más efecto',
+        // Los tres nombres tienen que ser paralelos: "el más fácil" no
+        // concuerda con nada y mezclaba dos ejes (nivel y velocidad) en uno.
+        star1: 'Una estrella: el nivel más fácil',
+        star2: 'Dos estrellas: un poco más de velocidad y efecto',
+        star3: 'Tres estrellas: el nivel más rápido y con más efecto',
         openAi: 'Abrir el asistente IA',
         talk: 'Hablarle al asistente',
         send: 'Enviar lo que escribiste',
@@ -901,7 +946,7 @@ export const es = {
     },
 
     placeholder: {
-        myNewDrill: 'Mi ejercicio nuevo',
+        myNewDrill: 'Mi nuevo ejercicio',
         presetName: 'Nombre del preset',
         label: 'Etiqueta',
         shareCode: 'ABC123'
