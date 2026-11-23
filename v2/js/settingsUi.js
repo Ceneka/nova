@@ -160,7 +160,6 @@ function languageRowHtml() {
     return `
         <div class="settings-row" data-row="language">
             <div class="settings-row-main">
-                <div class="settings-row-title">${t('settings.language')}</div>
                 <div class="settings-row-desc">${t('settings.languageDesc')}</div>
             </div>
             <div class="mode-switch" data-lang-switch>${options}</div>
@@ -497,12 +496,12 @@ function accountHtml() {
                 <div class="settings-row-title">${t('account.backupNow')}</div>
                 <div class="settings-row-desc">${t('account.backupNowDesc')}</div>
             </div>
-            <button class="settings-btn" onclick="window.handleCloudBackup()">${t('action.save')}</button>
+            <button class="settings-btn" onclick="window.handleCloudBackup()">${t('account.backupAction')}</button>
         </div>
         <div class="settings-row" data-row="restore-backup">
             <div class="settings-row-main">
                 <div class="settings-row-title">${t('account.restore')}</div>
-                <div class="settings-row-desc">${t('account.restoreDesc')}</div>
+                <div class="settings-row-desc danger-text">${t('account.restoreDesc')}</div>
             </div>
             <button class="settings-btn" onclick="window.handleCloudRestore()">${t('action.restore')}</button>
         </div>
@@ -517,7 +516,12 @@ function accountHtml() {
 
 /** What the closed row says, per the rule that a collapsed group is scannable. */
 function accountGroupNote() {
-    return isSignedIn() ? t('account.signedInShort') : t('account.signedOutShort');
+    if (!isSignedIn()) return t('account.signedOutShort');
+    // The backup time is the thing a returning user scans for; "signed in" is
+    // a state they can infer from the fact that the row exists at all.
+    const lastSync = getLastSyncAt();
+    const when = lastSync ? formatNoteWhen(lastSync) : '';
+    return when ? t('account.backupAtShort', { when }) : t('account.backupNever');
 }
 
 /**
@@ -535,6 +539,24 @@ function formatWhen(iso) {
             dateStyle: 'medium',
             timeStyle: 'short'
         });
+    } catch {
+        return '';
+    }
+}
+
+/**
+ * The compact form for a group's status note.
+ *
+ * The note is capped at 45% of the summary row and ellipsised, so
+ * "21/11/2026, 1:08" would lose the part that matters - and at 320px even
+ * "21 nov" overflows. The full timestamp is still inside the group; this is the
+ * bit that answers "did I back this up recently?" at a glance.
+ */
+function formatNoteWhen(iso) {
+    try {
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime())) return '';
+        return date.toLocaleDateString(getLang(), { day: 'numeric', month: 'numeric' });
     } catch {
         return '';
     }
@@ -607,6 +629,20 @@ export function renderSettings() {
                         </div>
         `, t('settings.presetsInLibrary', { n: presetCount }))}
         ${group('drills', 'settings.drills', `
+                        <div class="settings-row" data-row="export-drills">
+                            <div class="settings-row-main">
+                                <div class="settings-row-title">${t('settings.exportDrills')}</div>
+                                <div class="settings-row-desc">${t('settings.exportDrillsDesc')}</div>
+                            </div>
+                            <button class="settings-btn" onclick="exportCustomDrills()">${t('action.export')}</button>
+                        </div>
+                        <div class="settings-row" data-row="import-drills">
+                            <div class="settings-row-main">
+                                <div class="settings-row-title">${t('settings.importDrills')}</div>
+                                <div class="settings-row-desc">${t('settings.importDrillsDesc')}</div>
+                            </div>
+                            <button class="settings-btn" onclick="document.getElementById('csv-input').click()">${t('action.import')}</button>
+                        </div>
                         <div class="settings-row" data-row="save-default">
                             <div class="settings-row-main">
                                 <div class="settings-row-title">${t('settings.saveAsDefault')}</div>
@@ -621,7 +657,7 @@ export function renderSettings() {
                             </div>
                             <button class="settings-btn" onclick="window.resetToDefault()">${t('action.restore')}</button>
                         </div>
-        `, )}
+        `, t('settings.drillsNote'))}
         ${group('statistics', 'settings.statistics', `
                         <div class="settings-row" data-row="open-stats">
                             <div class="settings-row-main">
@@ -658,7 +694,7 @@ export function renderSettings() {
                             </div>
                             <button class="settings-btn danger" onclick="window.factoryReset()">${t('action.erase')}</button>
                         </div>
-        `, )}
+        `, t('settings.dataNote'))}
         <div class="settings-foot">${footHtml()}</div>`;
 
     revealPendingGroup();
@@ -987,7 +1023,7 @@ export async function handleCloudRestore() {
     // localStorage once at start-up and held in memory. Writing the values
     // back without reloading would restore the data and leave the screen
     // showing what was there before.
-    showToast(t('account.restoreDone', { n: result.applied }));
+    showToast(t('account.restoreDone'));
     setTimeout(() => location.reload(), 600);
 }
 

@@ -128,6 +128,7 @@ export const es = {
         close: 'Cerrar',
         open: 'Abrir',
         import: 'Importar',
+        export: 'Exportar',
         reset: 'Restablecer',
         restore: 'Restaurar',
         erase: 'Borrar',
@@ -161,7 +162,8 @@ export const es = {
 
     // --- index.html: the session summary pills ---
     summary: {
-        complete: '¡Sesión de entrenamiento completada!'
+        complete: '¡Sesión de entrenamiento completada!',
+        topDrills: 'Lo más jugado de la sesión'
     },
 
     // --- index.html: the About modal ---
@@ -307,21 +309,27 @@ export const es = {
         languageDesc: 'En qué idioma está la aplicación.',
         presets: 'Presets',
         drills: 'Ejercicios',
+        drillsNote: 'Predeterminados',
+        exportDrills: 'Exportar ejercicios (CSV)',
+        exportDrillsDesc: 'El archivo completo, compatible con otras apps.',
+        importDrills: 'Importar ejercicios (CSV)',
+        importDrillsDesc: 'Reemplaza tus ejercicios personalizados por los del archivo.',
         statistics: 'Estadísticas',
         app: 'Aplicación',
         data: 'Datos',
+        dataNote: 'Borra todo',
         managePresets: 'Gestionar presets',
         presetsInLibrary: '{n} en tu biblioteca',
         exportPresets: 'Exportar presets',
-        exportPresetsJsonDesc: 'El JSON lo guarda todo. El CSV se puede leer.',
+        exportPresetsJsonDesc: 'El JSON guarda todo; el CSV se abre en una planilla.',
         exportPresetsCsvDesc: 'Formato para hoja de cálculo.',
         importPresets: 'Importar presets',
         importPresetsDesc: 'JSON o CSV. Los nombres que ya existen se omiten.',
         resetPresets: 'Restablecer la biblioteca de presets',
         resetPresetsDesc: 'Vuelve a los 8 presets incluidos.',
         saveAsDefault: 'Guardar como predeterminado',
-        saveAsDefaultDesc: 'Restaura los ejercicios actuales tras un restablecimiento de fábrica.',
-        restoreDefaults: 'Restaurar predeterminados',
+        saveAsDefaultDesc: 'Guarda una copia de tus ejercicios actuales para recuperarlos tras un restablecimiento.',
+        restoreDefaults: 'Volver a los incluidos',
         restoreDefaultsDesc: 'Vuelve a los ejercicios incluidos, conservando los tuyos.',
         trainingHistory: 'Historial de entrenamiento',
         trainingHistoryDesc: {
@@ -357,24 +365,26 @@ export const es = {
     // entender que la app la necesite.
     account: {
         section: 'Cuenta y respaldo',
-        signedInShort: 'Sesión iniciada',
-        signedOutShort: 'Sin sesión',
+        signedInShort: 'Con cuenta',
+        signedOutShort: 'Sin cuenta',
         signIn: 'Iniciar sesión',
-        signInDesc: 'Usá tu cuenta de tenisdemesa.ar para tener un respaldo de tus drills.',
+        signInDesc: 'Opcional: la app funciona sin cuenta. Usá tu cuenta de tenisdemesa.ar para tener un respaldo de tus ejercicios. Te lleva a tenisdemesa.ar y volvés solo.',
         signOut: 'Cerrar sesión',
-        signOutDesc: 'Tus drills quedan en este dispositivo. Sólo se borra el respaldo.',
+        signOutDesc: 'Tus ejercicios quedan en este dispositivo. Sólo se borra el respaldo.',
         backupNow: 'Respaldar ahora',
-        backupNowDesc: 'Envía tus drills, presets e historial a tu cuenta.',
+        backupNowDesc: 'Envía tus ejercicios, presets e historial a tu cuenta.',
+        backupAction: 'Respaldar',
         restore: 'Restaurar respaldo',
         restoreDesc: 'Reemplaza lo que hay en este dispositivo por el último respaldo.',
         backupNever: 'Todavía sin respaldo',
         backupAt: 'Respaldado {when}',
+        backupAtShort: 'Respaldo {when}',
         backupFailed: 'No se pudo hacer el respaldo.',
         backupDone: 'Respaldo hecho.',
         restoreNone: 'Todavía no hay ningún respaldo para restaurar.',
         restoreFailed: 'No se pudo restaurar.',
-        restoreConfirm: '¿Reemplazar los drills de este dispositivo por tu último respaldo?',
-        restoreDone: 'Se restauraron {n} cosas.',
+        restoreConfirm: '¿Reemplazar tus ejercicios, presets, historial, idioma y tema por tu último respaldo? Lo que hiciste después del respaldo se pierde.',
+        restoreDone: 'Se restauró tu respaldo.',
         needAccount: 'Primero iniciá sesión.',
         // Lo único que alguien podría suponer que el respaldo se lleva.
         keyStaysHere: 'Tu clave de IA queda en este dispositivo y nunca se respalda.'
@@ -455,18 +465,34 @@ export const es = {
 
     // --- statsUi.js: the statistics screen ---
     stats: {
-        empty: 'Todavía no hay entrenamiento registrado.<br><br>Las sesiones se registran solas mientras el robot está conectado, una por sesión de juego. No hay nada que configurar.',
-        emptySessions: 'Todavía no hay sesiones. Juega un ejercicio con el robot conectado y aparecerá aquí.',
-        live: 'Registrando una sesión mientras el robot está conectado.',
-        mostPlayed: 'Más usados',
+        empty: 'Todavía no hay entrenamiento registrado.<br><br>Las sesiones se registran solas mientras el robot está conectado, una por cada vez que conectás el robot. No hay nada que configurar.',
+        emptyLive: 'La sesión en curso se guarda cuando te desconectás. No hay nada que configurar.',
+        emptySessions: 'Todavía no hay sesiones. Jugá un ejercicio con el robot conectado y va a aparecer acá.',
+        live: {
+            one: 'Entrenando ahora · {n} ejercicio · {balls} pelotas',
+            other: 'Entrenando ahora · {n} ejercicios · {balls} pelotas'
+        },
+        lastTrained: 'Último entrenamiento: {when}',
+        thisWeek: {
+            one: 'Esta semana: {n} sesión · {balls} pelotas',
+            other: 'Esta semana: {n} sesiones · {balls} pelotas'
+        },
+        streak: {
+            one: 'Racha de {n} día',
+            other: 'Racha de {n} días'
+        },
+        mostPlayed: 'Más jugados',
         lastDays: 'Últimos {n} días',
         today: 'Hoy {time}',
         yesterday: 'Ayer {time}',
+        todayShort: 'hoy',
+        chartRange: '{from} – {to}',
         chartLabel: {
             one: '{date}: {n} ejercicio',
             other: '{date}: {n} ejercicios'
         },
         deleteAll: 'Eliminar todo el historial',
+        showingLast: 'Mostrando las últimas {n}.',
         keepingLast: 'Se conservan las últimas {n} sesiones.'
     },
 
@@ -649,11 +675,12 @@ export const es = {
         deleteDrill: '¿Eliminar este ejercicio?',
         deletePreset: '¿Eliminar el preset «{name}»?',
         resetPresets: '¿Sustituir la biblioteca de presets por los originales? Los presets ya usados en ejercicios no se ven afectados.',
-        saveAsDefault: '¿Guardar los ajustes actuales como tu nuevo predeterminado?',
+        saveAsDefault: '¿Guardar los ejercicios actuales como tu predeterminado?',
         restoreSaved: '¿Restaurar los predeterminados guardados?',
         restoreFactory: '¿Restaurar los ajustes de fábrica?',
         factoryReset: 'AVISO: ¿Eliminar TODOS los datos guardados y volver al estado original de fábrica?',
         resetStats: '¿Restablecer las estadísticas? Esto borra los contadores y todo el historial de entrenamiento.',
+        deleteSession: '¿Eliminar esta sesión de entrenamiento? No se puede deshacer.',
         deleteAllSessions: '¿Eliminar todo el historial de entrenamiento? Esto no se puede deshacer.'
     },
 

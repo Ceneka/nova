@@ -61,6 +61,17 @@
     <div class="settings-body" id="stats-body"></div>
 </div></div>
 <div id="preset-file-input" type="file" hidden></div>
+<!-- The session-summary modal, reduced to the nodes showSessionSummary()
+     reads and appends to. The real markup lives in v2/index.html. -->
+<div id="summary-modal" class="modal-overlay">
+    <div class="modal">
+        <div class="modal-body">
+            <div id="sum-drills-val">0</div>
+            <div id="sum-balls-val">0</div>
+            <div id="sum-time-val">0:00</div>
+        </div>
+    </div>
+</div>
 <div id="ai-view" class="ai-view" hidden><div class="settings-shell">
     <header class="settings-header">
         <button class="settings-back" onclick="window.closeAiView()"><span data-i18n="ai.back">Drills</span></button>
@@ -74,7 +85,7 @@
 <pre id="out"></pre>
 
 <script type="module">
-import { initData, currentDrills, userCustomDrills, importCustomDrills, exportCustomDrills, resolveDrillLevel } from '../../v2/js/state.js';
+import { initData, currentDrills, userCustomDrills, importCustomDrills, exportCustomDrills, resolveDrillLevel, startSession } from '../../v2/js/state.js';
 import { openEditor, closeEditor, saveDrillChanges, insertPresetIntoDrill } from '../../v2/js/editor.js';
 import * as P from '../../v2/js/presets.js';
 import { B, normalizeBall, makeBall, freqToBpm, applyStarLevel } from '../../v2/js/ball.js';
@@ -82,7 +93,7 @@ import { getRobotPosition, setRobotPosition, normalizePosition, applyRobotPositi
 import { asciiSlug, drillKeyName } from '../../v2/js/utils.js';
 import { DEFAULT_DRILLS, CATEGORIES } from '../../v2/js/constants.js';
 import { bleState, connectDevice, setConnectTimeouts } from '../../v2/js/bluetooth.js';
-import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow } from '../../v2/js/ui.js';
+import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary } from '../../v2/js/ui.js';
 // Imported for its side effects only. Loading the PWA module on a page that is
 // not index.html - no service worker registration is made, but the theme-colour
 // observer and the install listeners all attach - is part of what is checked.
@@ -632,13 +643,18 @@ ok('every row is a comfortable tap target',
 // add and remove presets, so a hard-coded "8" would fail for the right reason
 // at the wrong time.
 const groupNotes = settingsGroups.map(g => g.querySelector('.settings-group-note')?.textContent.trim() || '');
+const noteOf = (id) => settingsGroups.find(g => g.dataset.group === id)
+    ?.querySelector('.settings-group-note')?.textContent.trim() || '';
 ok('a closed group shows what is inside it',
-   new RegExp(`^${P.getPresets().length} in your library$`).test(groupNotes[3])
-   && groupNotes[2] === 'Not set up'
-   && /sessions?$/.test(groupNotes[5]),
+   new RegExp(`^${P.getPresets().length} in your library$`).test(noteOf('presets'))
+   && noteOf('ai') === 'Not set up'
+   && /sessions?$/.test(noteOf('statistics')),
    JSON.stringify(groupNotes));
-ok('and the ones with nothing to say simply have no note',
-   groupNotes[4] === '' && groupNotes[8] === '', JSON.stringify(groupNotes));
+// Drills and Data used to render an empty note, which among nine rows reads as
+// missing data. Every closed group now says something.
+ok('every closed group carries a note',
+   groupNotes.every(n => n !== '') && noteOf('drills') === 'Defaults' && noteOf('data') === 'Erases everything',
+   JSON.stringify(groupNotes));
 
 // --- the account group ------------------------------------------------------
 //
@@ -647,7 +663,7 @@ ok('and the ones with nothing to say simply have no note',
 const accountGroup = document.querySelector('[data-group="account"]');
 ok('the account group is on the screen', !!accountGroup);
 ok('its row says what state it is in, closed',
-   accountGroup.querySelector('.settings-group-note')?.textContent.trim() === 'Not signed in',
+   accountGroup.querySelector('.settings-group-note')?.textContent.trim() === 'No account',
    accountGroup.querySelector('.settings-group-note')?.textContent);
 ok('signed out it offers exactly one action: sign in',
    !!accountGroup.querySelector('[data-row="sign-in"]')
@@ -680,13 +696,25 @@ ok('signed in, the backup and sign-out rows appear',
    && !!accountAfter.querySelector('[data-row="restore-backup"]')
    && !!accountAfter.querySelector('[data-row="sign-out"]')
    && !accountAfter.querySelector('[data-row="sign-in"]'));
-ok('and the closed row now says so',
-   accountAfter.querySelector('.settings-group-note')?.textContent.trim() === 'Signed in',
+ok('and the closed row shows the backup state',
+   accountAfter.querySelector('.settings-group-note')?.textContent.trim() === 'Not backed up yet',
    accountAfter.querySelector('.settings-group-note')?.textContent);
 // Signed in but never backed up, which is the state every first session is in.
 ok('an account with no backup says so rather than showing a blank',
    (accountAfter.querySelector('[data-row="account-state"] .settings-row-desc')?.textContent || '')
        .includes('Not backed up yet'));
+// The button says what it does: "Save" on a screen that also saves settings is
+// the one word that cannot appear here.
+ok('the backup button says back up, not save',
+   (accountAfter.querySelector('[data-row="backup-now"] .settings-btn')?.textContent || '').trim() === 'Back up',
+   accountAfter.querySelector('[data-row="backup-now"] .settings-btn')?.textContent);
+// A last-backup date is the thing the closed row is scanned for.
+localStorage.setItem('nova_last_sync', new Date().toISOString());
+renderSettings();
+ok('a backed-up account shows when, not just that it is signed in',
+   /^Backup /.test(document.querySelector('[data-group="account"] .settings-group-note')?.textContent.trim() || ''),
+   document.querySelector('[data-group="account"] .settings-group-note')?.textContent);
+localStorage.removeItem('nova_last_sync');
 
 // Signing out is the one button that can be pressed without a server.
 localStorage.removeItem('nova_account');
@@ -749,10 +777,56 @@ document.querySelector('[data-group="presets"] .settings-group-head').click();
 
 const rows = [...document.querySelectorAll('#settings-body [data-row]')].map(r => r.dataset.row);
 for (const want of ['manage-presets', 'export-presets-json', 'export-presets-csv', 'import-presets',
-                    'reset-presets', 'save-default', 'restore-default',
+                    'reset-presets', 'export-drills', 'import-drills', 'save-default', 'restore-default',
                     'install-app', 'offline-ready', 'reset-stats', 'factory-reset']) {
     ok(`settings has a "${want}" row`, rows.includes(want), rows.join(','));
 }
+
+// The Drills group is where a user looks for their drills, so it offers the
+// same CSV import/export the hamburger menu does - one implementation, two
+// doors. The menu rows stay; this only adds a second way in.
+{
+    const realExport = window.exportCustomDrills;
+    let exported = 0;
+    window.exportCustomDrills = () => { exported += 1; };
+    document.querySelector('#settings-body [data-row="export-drills"] .settings-btn').click();
+    window.exportCustomDrills = realExport;
+    eq('the export row runs the same exporter as the menu', exported, 1);
+    eq('the import row points at the same file input as the menu',
+       document.querySelector('#settings-body [data-row="import-drills"] .settings-btn')
+           .getAttribute('onclick'),
+       "document.getElementById('csv-input').click()");
+}
+
+// The row used to be titled "Language" inside the group titled "Language".
+ok('the language row does not repeat its group title',
+   !document.querySelector('#settings-body [data-row="language"] .settings-row-title')
+   || document.querySelector('#settings-body [data-row="language"] .settings-row-title')
+       .textContent.trim() !== 'Language');
+
+// --- the account copy: optional, honest, and not about "drills" ---
+ok('sign-in says it is optional and where it goes, in both languages',
+   /optional/i.test(en.account.signInDesc) && /tenisdemesa\.ar/.test(en.account.signInDesc)
+   && /Opcional/.test(es.account.signInDesc) && /tenisdemesa\.ar/.test(es.account.signInDesc)
+   && /volv[eé]s solo/.test(es.account.signInDesc),
+   es.account.signInDesc);
+ok('signed out means no account, not no training session',
+   en.account.signedOutShort === 'No account' && es.account.signedOutShort === 'Sin cuenta');
+ok('the restore confirm names everything it replaces',
+   /drills/.test(en.account.restoreConfirm) && /presets/.test(en.account.restoreConfirm)
+   && /history/.test(en.account.restoreConfirm) && /language/.test(en.account.restoreConfirm)
+   && /theme/.test(en.account.restoreConfirm)
+   && /ejercicios/.test(es.account.restoreConfirm) && /presets/.test(es.account.restoreConfirm)
+   && /historial/.test(es.account.restoreConfirm) && /idioma/.test(es.account.restoreConfirm)
+   && /tema/.test(es.account.restoreConfirm),
+   es.account.restoreConfirm);
+ok('restore done no longer counts storage keys',
+   !/\{n\}/.test(en.account.restoreDone) && !/\{n\}/.test(es.account.restoreDone),
+   es.account.restoreDone);
+ok('the Spanish account copy says ejercicios, not drills',
+   !/drills/i.test(es.account.signInDesc + es.account.signOutDesc
+       + es.account.backupNowDesc + es.account.restoreConfirm),
+   es.account.signInDesc);
 
 // picking a theme must not bounce the user out of Settings
 const themeBefore = document.documentElement.getAttribute('data-theme');
@@ -843,9 +917,16 @@ ok('the most played drill is ranked first',
 eq('totals sum the log', S.getTotals().drills, 4);
 eq('ball totals sum the log', S.getTotals().balls, 240);
 
-// Delete exactly one row, the way a user does, by clicking its button.
+// Delete exactly one row, the way a user does, by clicking its button. A
+// session is a whole sitting, so it asks first - the same as delete-all.
 const sessionRows = [...document.querySelectorAll('#stats-body .session-row')];
+const confirmBefore = window.confirm;
+window.confirm = () => false;
 sessionRows[0].querySelector('.session-del').click();
+eq('deleting one session asks first', document.querySelectorAll('#stats-body .session-row').length, 3);
+window.confirm = () => true;
+sessionRows[0].querySelector('.session-del').click();
+window.confirm = confirmBefore;
 eq('deleting a session removes exactly that one',
    document.querySelectorAll('#stats-body .session-row').length, 2);
 eq('and the totals follow it', S.getTotals().balls, 200);
@@ -985,6 +1066,166 @@ const footerLink = document.getElementById('harness-stats-link');
 eq('the footer entry point is a real button', footerLink.tagName, 'BUTTON');
 ok('and is a usable tap target', footerLink.getBoundingClientRect().height >= 32,
    `${Math.round(footerLink.getBoundingClientRect().height)}px`);
+
+/* ---- 19b2. statistics: the live session, the facts, and the names ---- */
+{
+    // A first-time user who is training has no finished sessions yet. The
+    // screen used to return its empty state before it ever asked.
+    S.clearSessions();
+    localStorage.removeItem('nova_active_session');
+    window.openStatsFromDrills();
+    S.beginSession();
+    S.noteSessionDrill('push(b)');
+    S.noteSessionDrill('push(f)');
+    S.noteSessionDrill('serve(1)');
+    S.noteSessionBalls(120);
+    window.renderStats();
+    const liveCard = document.querySelector('#stats-body .stats-live');
+    ok('a first live session is shown, not an empty screen', !!liveCard);
+    ok('and it says what is being played right now',
+       /3/.test(liveCard?.textContent || '') && /120/.test(liveCard?.textContent || ''),
+       liveCard?.textContent);
+    ok('the empty state explains the live session instead of denying it',
+       /saved when you disconnect/.test(document.querySelector('#stats-body .stats-empty')?.textContent || ''),
+       document.querySelector('#stats-body .stats-empty')?.textContent);
+    ok('the live session is not folded into the lifetime totals', S.getTotals().sessions === 0);
+    S.endSession();
+    eq('a session with drills is stored', S.getSessions().length, 1);
+
+    // The same card has to appear above a screen that already has history.
+    S.beginSession();
+    S.noteSessionDrill('serve(1)');
+    S.noteSessionBalls(3);
+    window.renderStats();
+    ok('a live session also shows its card above a history',
+       !!document.querySelector('#stats-body .stats-live'));
+    ok('and the finished totals stay at one session', S.getTotals().sessions === 1);
+    S.endSession();
+    eq('ending it stores a second session', S.getSessions().length, 2);
+
+    // 0 drills is not a session: no empty row in the history.
+    S.beginSession();
+    S.endSession();
+    eq('connecting and disconnecting without a drill stores nothing', S.getSessions().length, 2);
+    ok('and leaves no open session behind',
+       !S.isSessionOpen() && !localStorage.getItem('nova_active_session'));
+
+    // Seeded history, built from local dates rather than fixed timestamps: a
+    // DST day is 23 or 25 hours long and the streak has to survive both.
+    S.clearSessions();
+    localStorage.removeItem('nova_active_session');
+    const atDay = (offset) => {
+        const d = new Date();
+        d.setDate(d.getDate() - offset);
+        d.setHours(0, 5, 0, 0);       // always in the past, always local
+        return d.getTime();
+    };
+    const mk = (id, offset, drills, balls, byDrill) => ({
+        id,
+        startedAt: atDay(offset),
+        endedAt: atDay(offset) + 1800000,
+        lastActivity: atDay(offset) + 1800000,
+        drills, balls, byDrill
+    });
+    localStorage.setItem('nova_sessions', JSON.stringify([
+        mk(7001, 0, 1, 40, { 'push(b)': 1 }),
+        mk(7002, 1, 1, 30, { 'push(b)': 1 }),
+        mk(7003, 3, 1, 20, { 'push(b)': 1 }),
+        mk(7004, 10, 1, 10, { 'push(b)': 1 })
+    ]));
+    S.initStats();
+    window.renderStats();
+    eq('this week counts the last seven local days', S.getWeekTotals().sessions, 3);
+    eq('the streak is the run of consecutive training days', S.getStreak(), 2);
+    const facts = document.querySelector('#stats-body .stats-facts')?.textContent || '';
+    ok('the screen says when the last training was', /Last training: Today \d/.test(facts), facts);
+    ok('and how much this week', /This week: 3 sessions/.test(facts), facts);
+    ok('and the current streak', /2-day streak/.test(facts), facts);
+
+    // The chart: a value a thumb can read, today marked, the month on the axis.
+    eq('every bar with training shows its value',
+       [...document.querySelectorAll('#stats-body .chart-value')].map(e => e.textContent).join(','),
+       '1,1,1,1');
+    ok('today is marked on the chart',
+       !!document.querySelector('#stats-body .chart-col.today')
+       && !!document.querySelector('#stats-body .chart-label.today')
+       && /today$/.test(document.querySelector('#stats-body .chart-range')?.textContent || ''));
+    const series14 = S.getDailySeries(14);
+    const fmtEn = (ts) => new Date(ts).toLocaleDateString('en', { day: 'numeric', month: 'short' });
+    eq('the axis names the month', document.querySelector('#stats-body .chart-range')?.textContent,
+       `${fmtEn(series14[0].dayStart)} – ${fmtEn(series14[13].dayStart)} · today`);
+    setLang('es');
+    const seriesEs = S.getDailySeries(14);
+    const fmtEs = (ts) => new Date(ts).toLocaleDateString('es', { day: 'numeric', month: 'short' });
+    eq('chart dates follow the app language, not the browser',
+       document.querySelector('#stats-body .chart-range')?.textContent,
+       `${fmtEs(seriesEs[0].dayStart)} – ${fmtEs(seriesEs[13].dayStart)} · hoy`);
+    setLang('en');
+
+    // The ranking resolves the key into what the player called the drill.
+    const customKey = 'cust_A_Ranking_Probe_1';
+    userCustomDrills['custom-a'].push({ name: 'Prueba de ranking', key: customKey });
+    localStorage.setItem('nova_ai_drills', JSON.stringify([{
+        key: 'ai_rank1', name: 'Desde el asistente', createdAt: Date.now(), source: 'text', plan: [],
+        steps: [[[500, 500, 10, 0, 50, 1, 1, 5, 2, 'top']]]
+    }]));
+    AIS.loadAiDrills();
+    localStorage.setItem('nova_sessions', JSON.stringify([
+        mk(8001, 0, 7, 70, { [customKey]: 3, ai_rank1: 2, 'push(b)': 1, cust_DELETED: 1 })
+    ]));
+    S.initStats();
+    window.renderStats();
+    const rankNames = [...document.querySelectorAll('#stats-body .rank-name')].map(e => e.textContent);
+    ok('the ranking shows the name of a custom drill', rankNames.includes('Prueba de ranking'), rankNames.join('|'));
+    ok('and the name of an AI drill', rankNames.includes('Desde el asistente'), rankNames.join('|'));
+    ok('a deleted custom drill falls back to its key, never a renamed one', rankNames.includes('cust_DELETED'));
+    ok('factory drills keep their label', rankNames.includes('Push(B)'));
+
+    // The list cap: 50 shown, 500 kept, and the footer has to say both.
+    const many = [];
+    for (let i = 0; i < 51; i += 1) many.push(mk(9000 + i, 0, 1, 10, { 'push(b)': 1 }));
+    localStorage.setItem('nova_sessions', JSON.stringify(many));
+    S.initStats();
+    window.renderStats();
+    eq('the list stops at the display cap', document.querySelectorAll('#stats-body .session-row').length, 50);
+    ok('and the footer says what is shown, not only what is kept',
+       /Showing the last 50/.test(document.querySelector('#stats-body .stats-foot-note')?.textContent || ''),
+       document.querySelector('#stats-body .stats-foot-note')?.textContent);
+
+    // An empty sitting is not celebrated; a real one names its top three.
+    S.clearSessions();
+    const sumModal = document.getElementById('summary-modal');
+    sumModal.classList.remove('open');
+    startSession();
+    showSessionSummary();
+    ok('a session with nothing played is not celebrated', !sumModal.classList.contains('open'));
+
+    S.beginSession();
+    S.noteSessionDrill('push(b)');
+    S.noteSessionDrill('push(b)');
+    S.noteSessionDrill('push(f)');
+    S.noteSessionDrill('serve(1)');
+    S.noteSessionBalls(24);
+    showSessionSummary();
+    ok('a real session still shows its summary', sumModal.classList.contains('open'));
+    eq('with the counts of the session', document.getElementById('sum-drills-val').textContent, '4');
+    eq('including its balls', document.getElementById('sum-balls-val').textContent, '24');
+    const topRows = [...document.querySelectorAll('#summary-modal .summary-top-row')];
+    eq('and the top three drills of the session', topRows.length, 3);
+    eq('ranked by how often they were played',
+       topRows.map(r => r.querySelector('.summary-top-name').textContent).join('|'),
+       'Push(B)|Push(F)|Serve(1)');
+
+    // Clean up, so the checks that follow start from a blank history.
+    sumModal.classList.remove('open');
+    S.endSession();
+    S.clearSessions();
+    localStorage.removeItem('nova_active_session');
+    userCustomDrills['custom-a'] = userCustomDrills['custom-a'].filter(d => d.key !== customKey);
+    AIS.clearAiDrills();
+    localStorage.removeItem('nova_ai_drills');   // absent, not an empty array
+    window.closeStatsView();
+}
 
 /* ---- 19c. the AI assistant panel ---- */
 // The panel is the one screen in the app that renders text from a remote

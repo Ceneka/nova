@@ -116,6 +116,7 @@ export const en = {
         close: 'Close',
         open: 'Open',
         import: 'Import',
+        export: 'Export',
         reset: 'Reset',
         restore: 'Restore',
         erase: 'Erase',
@@ -149,7 +150,8 @@ export const en = {
 
     // --- index.html: the session summary pills ---
     summary: {
-        complete: 'Training session complete!'
+        complete: 'Training session complete!',
+        topDrills: 'Most played this session'
     },
 
     // --- index.html: the About modal ---
@@ -301,20 +303,26 @@ export const en = {
         languageDesc: 'Which language the app speaks.',
         presets: 'Presets',
         drills: 'Drills',
+        drillsNote: 'Defaults',
+        exportDrills: 'Export drills (CSV)',
+        exportDrillsDesc: 'The complete file, compatible with other apps.',
+        importDrills: 'Import drills (CSV)',
+        importDrillsDesc: 'Replaces your custom drills with the ones in the file.',
         statistics: 'Statistics',
         app: 'App',
         data: 'Data',
+        dataNote: 'Erases everything',
         managePresets: 'Manage presets',
         presetsInLibrary: '{n} in your library',
         exportPresets: 'Export presets',
-        exportPresetsJsonDesc: 'JSON keeps everything. CSV is readable.',
+        exportPresetsJsonDesc: 'JSON keeps every detail; CSV opens in a spreadsheet.',
         exportPresetsCsvDesc: 'Spreadsheet-friendly format.',
         importPresets: 'Import presets',
         importPresetsDesc: 'JSON or CSV. Names that already exist are skipped.',
         resetPresets: 'Reset preset library',
         resetPresetsDesc: 'Back to the 8 shipped presets.',
         saveAsDefault: 'Save as default',
-        saveAsDefaultDesc: 'Restores the current drills on a factory reset.',
+        saveAsDefaultDesc: 'Saves the current drills so a factory reset can bring them back.',
         restoreDefaults: 'Restore defaults',
         restoreDefaultsDesc: 'Back to the shipped drills, keeping your custom ones.',
         trainingHistory: 'Training history',
@@ -352,23 +360,25 @@ export const en = {
     account: {
         section: 'Account & backup',
         signedInShort: 'Signed in',
-        signedOutShort: 'Not signed in',
+        signedOutShort: 'No account',
         signIn: 'Sign in',
-        signInDesc: 'Use your tenisdemesa.ar account to keep a backup of your drills.',
+        signInDesc: 'Optional: the app works without an account. Use your tenisdemesa.ar account to keep a backup of your drills. It takes you to tenisdemesa.ar and brings you back.',
         signOut: 'Sign out',
         signOutDesc: 'Your drills stay on this device. Only the backup is removed.',
         backupNow: 'Back up now',
         backupNowDesc: 'Sends your drills, presets and history to your account.',
+        backupAction: 'Back up',
         restore: 'Restore backup',
         restoreDesc: 'Replaces what is on this device with the last backup.',
         backupNever: 'Not backed up yet',
         backupAt: 'Backed up {when}',
+        backupAtShort: 'Backup {when}',
         backupFailed: 'The backup did not go through.',
         backupDone: 'Backed up.',
         restoreNone: 'There is no backup to restore yet.',
         restoreFailed: 'The restore did not go through.',
-        restoreConfirm: 'Replace the drills on this device with your last backup?',
-        restoreDone: 'Restored {n} items.',
+        restoreConfirm: 'Replace your drills, presets, history, language and theme with your last backup? Anything done since that backup is lost.',
+        restoreDone: 'Your backup was restored.',
         needAccount: 'Sign in first.',
         // The one thing somebody might assume a backup sweeps up.
         keyStaysHere: 'Your AI API key stays on this device and is never backed up.'
@@ -454,18 +464,34 @@ export const en = {
 
     // --- statsUi.js: the statistics screen ---
     stats: {
-        empty: 'No training recorded yet.<br><br>Sessions are logged automatically while the robot is connected, one per sitting. Nothing to set up.',
+        empty: 'No training recorded yet.<br><br>Sessions are logged automatically while the robot is connected, one per connection. Nothing to set up.',
+        emptyLive: 'The session in progress is saved when you disconnect. Nothing to set up.',
         emptySessions: 'No sessions yet. Play a drill with the robot connected and it will show up here.',
-        live: 'Recording a session while the robot is connected.',
+        live: {
+            one: 'Training now · {n} drill · {balls} balls',
+            other: 'Training now · {n} drills · {balls} balls'
+        },
+        lastTrained: 'Last training: {when}',
+        thisWeek: {
+            one: 'This week: {n} session · {balls} balls',
+            other: 'This week: {n} sessions · {balls} balls'
+        },
+        streak: {
+            one: '{n}-day streak',
+            other: '{n}-day streak'
+        },
         mostPlayed: 'Most played',
         lastDays: 'Last {n} days',
         today: 'Today {time}',
         yesterday: 'Yesterday {time}',
+        todayShort: 'today',
+        chartRange: '{from} – {to}',
         chartLabel: {
             one: '{date}: {n} drill',
             other: '{date}: {n} drills'
         },
         deleteAll: 'Delete all history',
+        showingLast: 'Showing the last {n}.',
         keepingLast: 'Keeping the last {n} sessions.'
     },
 
@@ -660,11 +686,12 @@ export const en = {
         deleteDrill: 'Delete this drill?',
         deletePreset: 'Delete the preset “{name}”?',
         resetPresets: 'Replace the preset library with the shipped defaults? Presets already used in drills are not affected.',
-        saveAsDefault: 'Save current settings as your new personal default?',
+        saveAsDefault: 'Save the current drills as your default?',
         restoreSaved: 'Restore saved defaults?',
         restoreFactory: 'Restore factory settings?',
         factoryReset: 'WARNING: Delete ALL saved data and return to original factory state?',
         resetStats: 'Reset stats? This clears the lifetime counters and all training history.',
+        deleteSession: 'Delete this training session? This cannot be undone.',
         deleteAllSessions: 'Delete all training history? This cannot be undone.'
     },
 

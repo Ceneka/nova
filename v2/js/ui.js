@@ -10,6 +10,8 @@ import {
     resolveDrillLevel
 } from './state.js';
 import { bleState } from './bluetooth.js';
+import { getSessions, getActiveSession } from './stats.js';
+import { drillNameFor } from './statsUi.js';
 import { makeBall } from './ball.js';
 import { showToast, formatDuration, drillKeyName } from './utils.js'; 
 import { openEditor } from './editor.js';
@@ -600,15 +602,76 @@ window.closeAboutModal = () => {
 // --- NEW: Session Summary UI ---
 export function showSessionSummary() {
     const summary = getSessionSummary();
-    
+
+    // The statistics session is the same sitting and it is the one that knows
+    // which drills were played. On a disconnect it is usually still open (the
+    // GATT event arrives a tick later); if it has just been sealed, the newest
+    // finished session is it. Either way this is the record the history stores,
+    // so the modal and the statistics screen cannot tell different stories.
+    const now = Date.now();
+    const active = getActiveSession();
+    const finished = getSessions();
+    const latest = finished.length ? finished[finished.length - 1] : null;
+    const recent = latest && now - (latest.endedAt ?? latest.lastActivity) < 60000 ? latest : null;
+    const statsSession = active || recent;
+
+    const drills = statsSession ? statsSession.drills : summary.drills;
+    const balls = statsSession ? statsSession.balls : summary.balls;
+    const duration = statsSession
+        ? Math.max(0, (statsSession.endedAt ?? statsSession.lastActivity ?? now) - statsSession.startedAt)
+        : summary.duration;
+
+    // Connecting and disconnecting without playing is not a session. A modal
+    // that celebrates 0 / 0 / 0:00 teaches the user that these numbers mean
+    // nothing, and it is the state every first connection is in.
+    if (drills <= 0 && balls <= 0) return;
+
     const dVal = document.getElementById('sum-drills-val');
     const bVal = document.getElementById('sum-balls-val');
     const tVal = document.getElementById('sum-time-val'); // <--- NEW
-    
-    if(dVal) dVal.textContent = summary.drills;
-    if(bVal) bVal.textContent = summary.balls;
-    if(tVal) tVal.textContent = formatDuration(summary.duration); // <--- NEW
-    
+
+    if(dVal) dVal.textContent = drills;
+    if(bVal) bVal.textContent = balls;
+    if(tVal) tVal.textContent = formatDuration(duration); // <--- NEW
+
+    // The top three drills of the sitting, from the session's byDrill map. The
+    // modal used to be three numbers and no way to tell what you had played.
+    const bodyEl = document.querySelector('#summary-modal .modal-body');
+    document.getElementById('sum-top-drills')?.remove();
+    const byDrill = statsSession && statsSession.byDrill && typeof statsSession.byDrill === 'object'
+        ? statsSession.byDrill : null;
+    const top = byDrill
+        ? Object.entries(byDrill)
+            .filter(([, n]) => Number(n) > 0)
+            .sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]))
+            .slice(0, 3)
+        : [];
+    if (bodyEl && top.length) {
+        // Built with createElement/textContent: a custom or AI drill name is
+        // free text and the AI one came from a model.
+        const section = document.createElement('div');
+        section.id = 'sum-top-drills';
+        section.className = 'summary-top';
+        const title = document.createElement('div');
+        title.className = 'summary-top-title';
+        title.textContent = t('summary.topDrills');
+        section.appendChild(title);
+        for (const [key, count] of top) {
+            const row = document.createElement('div');
+            row.className = 'summary-top-row';
+            const name = document.createElement('span');
+            name.className = 'summary-top-name';
+            name.textContent = drillNameFor(key);
+            const n = document.createElement('span');
+            n.className = 'summary-top-count';
+            n.textContent = `${Number(count)}×`;
+            row.appendChild(name);
+            row.appendChild(n);
+            section.appendChild(row);
+        }
+        bodyEl.appendChild(section);
+    }
+
     const modal = document.getElementById('summary-modal');
     if(modal) modal.classList.add('open');
 }

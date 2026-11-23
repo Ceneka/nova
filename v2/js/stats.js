@@ -140,9 +140,18 @@ export function initStats() {
     persistSessions();
 }
 
-/** Move the in-progress session into the log, if there is one. */
+/** Move the in-progress session into the log, if there is one worth keeping. */
 function sealActive() {
     if (!active) return;
+    // Connecting and disconnecting without playing a drill is not a training
+    // session: it has no drills, no balls and nothing to celebrate. Storing it
+    // would put an empty row in the history and a 0/0/0:00 "session complete"
+    // on screen, which reads as a bug rather than as a fact.
+    if (active.drills <= 0) {
+        active = null;
+        persistActive();
+        return;
+    }
     const finished = {
         ...active,
         // A session still open when the app next runs never got a clean
@@ -233,14 +242,28 @@ export function getTotals() {
         const end = s.endedAt ?? s.lastActivity;
         if (end > s.startedAt) durationMs += end - s.startedAt;
     }
+    const last = sessions.length ? sessions[sessions.length - 1] : null;
     return {
         sessions: sessions.length,
         drills,
         balls,
         durationMs,
         firstAt: sessions.length ? sessions[0].startedAt : null,
-        lastAt: sessions.length ? sessions[sessions.length - 1].endedAt : null
+        // Same fallback as the duration: an older build could leave `endedAt`
+        // null on a finished session, and "last trained" must not be null
+        // while the list below it shows a date.
+        lastAt: last ? (last.endedAt ?? last.lastActivity) : null
     };
+}
+
+/**
+ * The session in progress, or null. Deliberately separate from getTotals():
+ * the lifetime counters are what Settings and the reset copy talk about, and a
+ * session that has not been sealed yet must not move them.
+ */
+export function getActiveSession() {
+    if (!active) return null;
+    return { ...active, byDrill: { ...active.byDrill } };
 }
 
 /**
@@ -302,4 +325,39 @@ function dailyIndex(ts, first, count) {
     const perDay = 86400000;
     const idx = Math.round(diff / perDay);
     return idx < count ? idx : -1;
+}
+
+/**
+ * Sessions, drills and balls over the last `days` local days, ending today.
+ * Derived from the same series the chart draws, so "this week" can never
+ * disagree with the bars beside it.
+ */
+export function getWeekTotals(days = 7) {
+    return getDailySeries(days).reduce((acc, d) => {
+        acc.sessions += d.sessions;
+        acc.drills += d.drills;
+        acc.balls += d.balls;
+        return acc;
+    }, { sessions: 0, drills: 0, balls: 0 });
+}
+
+/**
+ * Consecutive training days, counting back from today.
+ *
+ * Built on getDailySeries() and its local-midnight buckets rather than on
+ * `Date.now() - n * 86400000`, so a 23- or 25-hour DST day neither creates a
+ * gap nor counts a day twice. Today without training does not break yesterday's
+ * run - the streak is only lost once a full day has gone by - and the series is
+ * as long as the history cap, because a streak cannot be longer than the log.
+ */
+export function getStreak(days = MAX_SESSIONS) {
+    const series = getDailySeries(days);
+    let i = series.length - 1;
+    if (i >= 0 && series[i].sessions === 0) i -= 1;
+    let streak = 0;
+    while (i >= 0 && series[i].sessions > 0) {
+        streak += 1;
+        i -= 1;
+    }
+    return streak;
 }

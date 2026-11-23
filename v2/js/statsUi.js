@@ -1,9 +1,11 @@
 import {
-    getSessions, getTotals, getDrillRanking, getDailySeries,
-    deleteSession, clearSessions, isSessionOpen, MAX_SESSIONS
+    getSessions, getTotals, getDrillRanking, getDailySeries, getWeekTotals, getStreak,
+    getActiveSession, deleteSession, clearSessions, MAX_SESSIONS
 } from './stats.js';
+import { userCustomDrills } from './state.js';
+import { getAiDrills } from './aiStore.js';
 import { showToast, formatDuration } from './utils.js';
-import { t, drillDisplayName } from './i18n.js';
+import { t, getLang, drillDisplayName } from './i18n.js';
 
 /**
  * The statistics screen: a full screen above Settings, mirroring how Settings
@@ -93,38 +95,109 @@ export function closeStatsView() {
 
 const DAY_MS = 86400000;
 
-/** "Today 18:40" / "Tue 3 Sep". */
+/**
+ * "Today 18:40" / "Tue 3 Sep", in the app's own language.
+ *
+ * The app language, not the browser's: the statistics screen is read in
+ * Spanish by an Argentine player even when the phone is set to English, and a
+ * date in the wrong language on a screen full of Spanish is the kind of bug
+ * that looks like a broken translation.
+ */
 function formatWhen(ts) {
     const d = new Date(ts);
-    const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const lang = getLang();
+    const time = d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
     const today = new Date();
     const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
     if (ts >= startOfToday) return t('stats.today', { time });
     if (ts >= startOfToday - DAY_MS) return t('stats.yesterday', { time });
-    return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`;
+    return `${d.toLocaleDateString(lang, { day: 'numeric', month: 'short' })} ${time}`;
+}
+
+function renderFacts(totals) {
+    const week = getWeekTotals(7);
+    const streak = getStreak();
+    const lang = getLang();
+    const rows = [];
+    if (totals.lastAt) rows.push(t('stats.lastTrained', { when: formatWhen(totals.lastAt) }));
+    rows.push(t('stats.thisWeek', {
+        n: week.sessions,
+        balls: Number(week.balls).toLocaleString(lang)
+    }));
+    // A zero streak is not news, and a row that says "0 days" every Monday
+    // morning is a row a player stops reading.
+    if (streak > 0) rows.push(t('stats.streak', { n: streak }));
+    return `<div class="stats-facts">${rows.map(row => `<div class="stats-fact">${esc(row)}</div>`).join('')}</div>`;
 }
 
 function renderChart(series) {
+    const lang = getLang();
     const max = Math.max(1, ...series.map(d => d.drills));
-    const bars = series.map((d) => {
+    const fmtDate = (ts) => new Date(ts).toLocaleDateString(lang, { day: 'numeric', month: 'short' });
+    const bars = series.map((d, i) => {
+        const isToday = i === series.length - 1;
         // A day with no training still gets a stub, so a gap in the record
         // reads as a gap rather than as a rendering failure.
-        const h = d.drills > 0 ? Math.max(6, Math.round((d.drills / max) * 100)) : 2;
-        const day = new Date(d.dayStart);
-        const date = day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+        const h = d.drills > 0 ? Math.max(8, Math.round((d.drills / max) * 78)) : 2;
+        const date = fmtDate(d.dayStart);
         const label = t('stats.chartLabel', { date, n: d.drills });
-        return `<div class="chart-col" title="${esc(label)}" aria-label="${esc(label)}">
+        // The count used to live in a `title`, which a thumb cannot hover. It
+        // is drawn on the bar now: 14 days of shape with no magnitude is a
+        // chart you can only read on a desktop.
+        const value = d.drills
+            ? `<span class="chart-value" style="bottom:calc(${h}% + 2px)">${esc(Number(d.drills).toLocaleString(lang))}</span>`
+            : '';
+        return `<div class="chart-col${isToday ? ' today' : ''}" title="${esc(label)}"
+                     aria-label="${esc(label)}"${isToday ? ' aria-current="date"' : ''}>
+                    ${value}
                     <div class="chart-bar${d.drills ? '' : ' empty'}" style="height:${h}%"></div>
                 </div>`;
     }).join('');
-    // The day numbers, every other one so they do not collide on a phone.
+    // The day numbers, every other one so they do not collide on a phone. Today
+    // is always labelled and accented; the word "today" lives in the range line
+    // below, because a 16px-wide column cannot hold a word without clipping.
     const labels = series.map((d, i) => {
+        const isToday = i === series.length - 1;
+        const show = isToday || i % 2 === 0;
         const day = new Date(d.dayStart).getDate();
-        const show = i === series.length - 1 || i % 2 === 0;
-        return `<span class="chart-label">${show ? day : ''}</span>`;
+        return `<span class="chart-label${isToday ? ' today' : ''}">${show ? day : ''}</span>`;
     }).join('');
+    // The axis says the months too: fourteen bare day numbers from "10" to "23"
+    // do not say whether that is this month or the turn of one.
+    const range = `${t('stats.chartRange', {
+        from: fmtDate(series[0].dayStart),
+        to: fmtDate(series[series.length - 1].dayStart)
+    })} · ${t('stats.todayShort')}`;
 
-    return `<div class="chart">${bars}</div><div class="chart-labels">${labels}</div>`;
+    return `<div class="chart">${bars}</div>
+            <div class="chart-labels">${labels}</div>
+            <div class="chart-range">${esc(range)}</div>`;
+}
+
+/**
+ * A stored drill key as the player knows it.
+ *
+ * The keys in `nova_sessions` are the join key for the ranking and must never
+ * be renamed or translated - a custom key is `cust_...` and an AI one
+ * `ai_...`, neither of which is a name. Resolve them against the lists that own
+ * them; a drill that has since been deleted falls back to the key, which is
+ * what this screen used to show for every custom drill.
+ */
+export function drillNameFor(key) {
+    if (!key) return '';
+    const raw = String(key);
+    if (raw.startsWith('cust_')) {
+        for (const list of Object.values(userCustomDrills)) {
+            const found = Array.isArray(list) ? list.find(d => d && d.key === raw) : null;
+            if (found && found.name) return String(found.name);
+        }
+        return raw;
+    }
+    if (raw.startsWith('ai_')) {
+        const found = getAiDrills().find(d => d && d.key === raw);
+        return found && found.name ? String(found.name) : raw;
+    }
+    return drillDisplayName(raw);
 }
 
 function renderRanking(ranking) {
@@ -133,9 +206,9 @@ function renderRanking(ranking) {
     const rows = ranking.map((r, i) => `
         <div class="rank-row">
             <span class="rank-pos">${i + 1}</span>
-            <span class="rank-name" title="${esc(r.key)}">${esc(drillDisplayName(r.key))}</span>
+            <span class="rank-name" title="${esc(r.key)}">${esc(drillNameFor(r.key))}</span>
             <span class="rank-bar"><span style="width:${Math.max(6, Math.round((r.count / max) * 100))}%"></span></span>
-            <span class="rank-count">${r.count}</span>
+            <span class="rank-count">${Number(r.count).toLocaleString(getLang())}</span>
         </div>`).join('');
     return `<section class="stats-section">
                 <div class="settings-section-title">${t('stats.mostPlayed')}</div>
@@ -179,21 +252,29 @@ export function renderStats() {
 
     const sessions = getSessions();
     const totals = getTotals();
+    // Read the live session BEFORE the empty branch: a first-time user who is
+    // connected and training has zero finished sessions, and telling them there
+    // is no training while the robot is throwing balls is the one answer this
+    // screen must never give.
+    const live = getActiveSession();
+    const liveHtml = live
+        ? `<div class="stats-live">${esc(t('stats.live', { n: live.drills, balls: Number(live.balls).toLocaleString(getLang()) }))}</div>`
+        : '';
 
     if (!totals.sessions) {
-        body.innerHTML = `
+        body.innerHTML = `${liveHtml}
             <div class="stats-empty">
-                ${t('stats.empty')}
+                ${t(live ? 'stats.emptyLive' : 'stats.empty')}
             </div>`;
         return;
     }
 
     const series = getDailySeries(CHART_DAYS);
-    const active = isSessionOpen();
+    const lang = getLang();
     const tiles = [
-        { label: t('unit.sessions'), value: totals.sessions },
-        { label: t('unit.drills'), value: totals.drills },
-        { label: t('unit.balls'), value: totals.balls },
+        { label: t('unit.sessions'), value: Number(totals.sessions).toLocaleString(lang) },
+        { label: t('unit.drills'), value: Number(totals.drills).toLocaleString(lang) },
+        { label: t('unit.balls'), value: Number(totals.balls).toLocaleString(lang) },
         { label: t('unit.time'), value: formatDuration(totals.durationMs) }
     // The callback parameter must not be called `t`: that is the translation
     // function imported above, and shadowing it here would break the moment
@@ -202,9 +283,16 @@ export function renderStats() {
                     <div class="stat-value">${tile.value}</div>
                     <div class="stat-label">${tile.label}</div>
                 </div>`).join('');
+    // The list holds 500 and shows 50; saying only "keeping 500" over a list
+    // that stops at 50 reads as 450 missing rows.
+    const footNote = sessions.length > LIST_LIMIT
+        ? `${t('stats.showingLast', { n: LIST_LIMIT })} ${t('stats.keepingLast', { n: MAX_SESSIONS })}`
+        : t('stats.keepingLast', { n: MAX_SESSIONS });
 
     body.innerHTML = `
-        ${active ? `<div class="stats-live">${t('stats.live')}</div>` : ''}
+        ${liveHtml}
+
+        ${renderFacts(totals)}
 
         <div class="stat-tiles">${tiles}</div>
 
@@ -219,7 +307,7 @@ export function renderStats() {
             <div class="settings-section-title">${t('unit.sessions')}</div>
             <div class="session-list">${renderSessions(sessions)}</div>
             <button class="stats-clear" onclick="window.deleteAllSessions()">${t('stats.deleteAll')}</button>
-            <div class="stats-foot-note">${t('stats.keepingLast', { n: MAX_SESSIONS })}</div>
+            <div class="stats-foot-note">${esc(footNote)}</div>
         </section>`;
 }
 
@@ -227,6 +315,10 @@ export function renderStats() {
 
 export function deleteStatsSession(id) {
     const sid = Number(id);
+    // One session is a whole sitting of training, not a row in a list. The
+    // delete-all button has always asked; deleting exactly one used to be a
+    // single unguarded tap on a trash icon.
+    if (!confirm(t('confirm.deleteSession'))) return;
     if (deleteSession(sid)) {
         showToast(t('toast.sessionDeleted'));
     } else {
