@@ -511,6 +511,25 @@ h1 {
     stroke-linejoin: round;
     transition: transform 0.2s;
 }
+/* The collapsed row is the values, not the title. Below ~500px the title and
+   the four values cannot both fit: the Spanish title alone is ~134px, and the
+   longest value line (Spanish time mode, "Tiempo 600s · Pausa 5.0s") needs
+   ~265px. Measured, not guessed - at 430px the title left 215px for a 237px
+   line, which is the ellipsis this row exists to avoid. The title is still the
+   summary's accessible name (aria-label), so hiding it costs a screen reader
+   nothing, and the chevron already says "this opens".
+   The values are allowed to WRAP here rather than ellipsise: at 320px the
+   Spanish time mode is one word wider than the row, and a second line inside
+   the same 44px row is honest where a hidden value is not. */
+@media (max-width: 500px) {
+    .setup-title { display: none; }
+    .setup-summary { gap: 6px; padding: 0 10px; }
+    .setup-values {
+        white-space: normal;
+        text-overflow: clip;
+        line-height: 1.3;
+    }
+}
 .session-setup[open] .setup-chevron { transform: rotate(180deg); }
 .session-setup[open] .setup-summary { border-bottom: 1px solid var(--border); }
 
@@ -528,6 +547,25 @@ h1 {
     text-transform: uppercase;
     letter-spacing: 0.1em;
     color: var(--text-light);
+}
+.setup-field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+/* The one-line explanation under the stars. A row of its own, full width,
+   because "Más estrellas: más velocidad y efecto." does not fit beside the
+   label on a 320px phone and a hint that wraps is a hint nobody reads. */
+.setup-hint {
+    font-size: 0.65rem;
+    color: var(--text-light);
+    line-height: 1.35;
+}
+.setup-field-stars {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
 }
 .setup-field .level-select { margin: 0; gap: 8px; }
 .setup-field .mode-switch { width: 190px; margin: 0; }
@@ -626,6 +664,18 @@ input[type="number"]:disabled { opacity: 0.5; cursor: not-allowed; color: var(--
     color: var(--primary);
 }
 
+/* The run-mode switch is a pair of real buttons now (`<button role="radio">`),
+   so the UA's chrome has to be turned off. The category pickers in the download
+   and save-as modals are still divs with the same class, so this targets the
+   element, not the class. 44px because it is tapped with a thumb, one-handed,
+   at a table. */
+button.mode-option {
+    border: 0;
+    background: transparent;
+    font-family: var(--font-sans);
+    min-height: 44px;
+}
+
 /* The language picker reuses .mode-switch inside a settings row, which is a
    flex ROW with the description beside it. The standalone switch is width:100%
    with a bottom margin for the control card, and both of those squeeze the
@@ -652,13 +702,19 @@ input[type="number"]:disabled { opacity: 0.5; cursor: not-allowed; color: var(--
     justify-content: center;
 }
 
-/* --- DIFFICULTY --- */
+/* --- DIFFICULTY ---
+   A one-line control: three real buttons with radio semantics. 44px is the tap
+   floor for a control used at the table with one hand; `box-sizing` is not
+   global here, so the border has to live inside that number or the pill comes
+   out 2px taller than the box it was measured in. */
 .level-select { display: flex; justify-content: center; gap: 10px; margin-bottom: 10px; }
 
 .lvl-dot {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
+    min-width: 44px;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 0 8px;
+    border-radius: 22px;
     background: var(--input-bg);
     border: 1px solid var(--border);
     display: flex;
@@ -678,22 +734,20 @@ input[type="number"]:disabled { opacity: 0.5; cursor: not-allowed; color: var(--
     color: var(--primary);
 }
 
-/* Stars are wider than a single digit, so the same control becomes a pill.
-   The minimum width keeps a one-star target as tappable as the old circle. */
+/* Stars are wider than a single digit, so the same control becomes a pill. */
 .level-select.stars .lvl-dot {
-    width: auto;
-    min-width: 34px;
-    padding: 0 7px;
-    border-radius: 17px;
     font-family: var(--font-sans);
     font-size: 0.8rem;
     letter-spacing: -1px;
 }
 
 /* --- ROBOT POSITION ---
-   A 3x3 keypad: near the net at the top, the back edge at the bottom, so the
-   picture is the table as the player sees it. The cells are fixed-size and
-   get no horizontal padding, because this stylesheet is content-box. */
+   The robot's half of the table, drawn the way the manufacturer's app draws it:
+   the back edge at the top (where the robot stands), the net line at the
+   bottom, and the player under it. The numbers are the manufacturer's - 9 8 7
+   across the back edge, 3 2 1 beside the net - and 8, the standard position,
+   carries a small dot so the neutral square is findable without reading the
+   hint first. Cells are 44x44 for the same reason the stars are. */
 .position-field {
     align-items: flex-start;
 }
@@ -718,31 +772,44 @@ input[type="number"]:disabled { opacity: 0.5; cursor: not-allowed; color: var(--
     line-height: 1.35;
 }
 
-.position-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 36px);
-    gap: 4px;
+.position-widget {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     flex-shrink: 0;
 }
 
+.position-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 44px);
+    gap: 5px;
+}
+
 .position-net {
-    grid-column: 1 / -1;
-    height: 14px;
-    border-bottom: 2px solid var(--border);
+    margin-top: 8px;
+    border-top: 2px solid var(--border);
+    padding-top: 3px;
     color: var(--text-light);
     font-size: 0.65rem;
     font-weight: 700;
     letter-spacing: 0.1em;
     text-transform: uppercase;
     text-align: center;
-    line-height: 1;
-    padding-bottom: 3px;
+    line-height: 1.2;
+}
+
+.position-you {
+    text-align: center;
+    color: var(--text-light);
+    font-size: 0.65rem;
+    line-height: 1.4;
 }
 
 .pos-cell {
-    width: 36px;
-    height: 36px;
-    border-radius: 8px;
+    width: 44px;
+    height: 44px;
+    box-sizing: border-box;
+    border-radius: 9px;
     background: var(--input-bg);
     border: 1px solid var(--border);
     color: var(--text-light);
@@ -752,6 +819,19 @@ input[type="number"]:disabled { opacity: 0.5; cursor: not-allowed; color: var(--
     cursor: pointer;
     transition: all var(--trans-speed);
     -webkit-tap-highlight-color: transparent;
+    position: relative;
+}
+
+.pos-cell[data-standard]::after {
+    content: '';
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.7;
 }
 
 .pos-cell.active {

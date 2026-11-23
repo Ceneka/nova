@@ -8,9 +8,77 @@ import { t } from './i18n.js';
 export let currentDrills = {};
 export let userCustomDrills = { "custom-a": [], "custom-b": [], "custom-c": [] };
 export let drillOrder = JSON.parse(JSON.stringify(CATEGORIES)); 
-export let selectedLevel = 1;
-export let runMode = "reps";
 export let appStats = { balls: 0, drills: 0 };
+
+// --- The run setup: stars, mode and the three numbers ----------------------
+// One object under one key. The numbers are read from the inputs at run time
+// (the runner reads them from the DOM), but they are written back here on every
+// change, so a reload does not silently reset what the last session was doing.
+export const RUN_SETUP_KEY = 'nova_run_setup';
+
+export const DEFAULT_RUN_SETUP = Object.freeze({
+    stars: 1,
+    mode: 'reps',
+    reps: 10,
+    time: 60,
+    pause: 0
+});
+
+/** `Number(null)` is 0 and `Number(true)` is 1, so only a number or a numeric string counts. */
+function finiteOr(value, fallback) {
+    if (typeof value !== 'number' && typeof value !== 'string') return fallback;
+    if (value === '') return fallback;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * Coerce anything into a run setup. Every field is clamped to what the run
+ * actually accepts, because this is fed from localStorage and from three
+ * `<input type="number">` fields, and neither is trusted.
+ */
+export function normalizeRunSetup(value) {
+    const raw = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    return {
+        stars: clamp(Math.round(finiteOr(raw.stars, 1)), 1, 3),
+        mode: raw.mode === 'time' ? 'time' : 'reps',
+        // The runner reads reps with `parseInt(...) || 1` and the pause with
+        // `isNaN(v) ? 1.0 : v`, so these are the numbers it will really use.
+        reps: clamp(Math.round(finiteOr(raw.reps, 10)), 1, 200),
+        time: clamp(Math.round(finiteOr(raw.time, 60)), 1, 600),
+        pause: clamp(Math.round(finiteOr(raw.pause, 0) * 10) / 10, 0, 5)
+    };
+}
+
+/** Never throws: a broken or absent entry is the defaults, not an exception. */
+export function loadRunSetup() {
+    try {
+        const raw = localStorage.getItem(RUN_SETUP_KEY);
+        if (!raw) return { ...DEFAULT_RUN_SETUP };
+        return normalizeRunSetup(JSON.parse(raw));
+    } catch {
+        return { ...DEFAULT_RUN_SETUP };
+    }
+}
+
+/** Merge a patch into the stored setup and write it back. Returns the result. */
+export function saveRunSetup(patch = {}) {
+    const merged = loadRunSetup();
+    for (const key of Object.keys(DEFAULT_RUN_SETUP)) {
+        if (patch && patch[key] !== undefined) merged[key] = patch[key];
+    }
+    const next = normalizeRunSetup(merged);
+    try {
+        localStorage.setItem(RUN_SETUP_KEY, JSON.stringify(next));
+    } catch {
+        /* a full store costs the remembered setup, not the session */
+    }
+    return next;
+}
+
+const initialRunSetup = loadRunSetup();
+export let selectedLevel = initialRunSetup.stars;
+export let runMode = initialRunSetup.mode;
 
 // --- NEW: Session Summary State ---
 let sessionSnapshot = { balls: 0, drills: 0 };
@@ -66,8 +134,10 @@ export function initData() {
                    (userDefaults ? JSON.parse(userDefaults) : JSON.parse(JSON.stringify(DEFAULT_DRILLS)));
     if (customData) userCustomDrills = JSON.parse(customData);
     loadPresets();
-    normalizeDrills();
-    if (migrateLegacyFactoryDrills(currentDrills)) saveDrillsToStorage();
+    // Both normalisations can change `custom_drills`, so both report it and the
+    // store is written once here rather than by each caller.
+    const normalized = normalizeDrills();
+    if (migrateLegacyFactoryDrills(currentDrills) || normalized) saveDrillsToStorage();
 }
 
 /**
@@ -107,49 +177,111 @@ export function migrateLegacyFactoryDrills(target = currentDrills) {
     return changed;
 }
 
+/** Every key a factory drill can have, so a custom drill can be told apart. */
+const FACTORY_KEYS = new Set(['basic', 'combined', 'complex'].flatMap(cat => CATEGORIES[cat] || []));
+
+/**
+ * Bring old shapes forward. Returns true when it changed something, so the
+ * caller can persist the repair.
+ *
+ * Two migrations, both idempotent:
+ *
+ *  - pre-v2 storage kept a step as a flat array of balls; it is now an array of
+ *    steps, each of which is an array of balls (variants);
+ *  - a custom drill written by an older build could have its content ONLY at
+ *    level 2 or 3 (`performDownload` used to write to the selected factory
+ *    level), which made it invisible from the star control's default level 1.
+ *    A custom drill's level 1 is its base ball, so the first non-empty level
+ *    moves there and 2/3 are cleared. Factory drills are never touched.
+ */
 function normalizeDrills() {
+    let changed = false;
+    const customKeys = new Set();
+    for (const cat in userCustomDrills) {
+        for (const drill of userCustomDrills[cat] || []) customKeys.add(drill.key);
+    }
+
     for (let key in currentDrills) {
         if(key === 'random') continue; 
         for (let lvl = 1; lvl <= 3; lvl++) {
             if (currentDrills[key] && currentDrills[key][lvl]) {
                 const steps = currentDrills[key][lvl];
-                currentDrills[key][lvl] = steps.map(step => {
+                const upgraded = steps.map(step => {
                     if (step.length > 0 && typeof step[0] === 'number') return [step];
                     return step;
                 });
+                if (upgraded.some((step, i) => step !== steps[i])) {
+                    currentDrills[key][lvl] = upgraded;
+                    changed = true;
+                }
             }
         }
+
+        if (!customKeys.has(key)) continue;
+        const drill = currentDrills[key];
+        if (!drill || (Array.isArray(drill[1]) && drill[1].length)) continue;
+        const source = [2, 3].find(lvl => Array.isArray(drill[lvl]) && drill[lvl].length);
+        if (!source) continue;
+        drill[1] = drill[source];
+        drill[2] = [];
+        drill[3] = [];
+        changed = true;
     }
+    return changed;
 }
 
-export function setLevel(lvl) { selectedLevel = lvl; }
-export function setMode(mode) { runMode = mode; }
+/**
+ * A level is two different things, and both live in the same 1/2/3 control:
+ *
+ *  - For a FACTORY drill it picks one of the three hand-tuned stored levels.
+ *    Its balls are already calibrated, so stars stay 1 even when the selected
+ *    level happens to be empty and the fallback below picks another one. This
+ *    is the contract the runner relies on: `stars > 1` only ever reaches a
+ *    base-1 drill, because the star modifier is "the same ball, harder" and a
+ *    hand-tuned factory ball is not that.
+ *  - For a CUSTOM or AI drill there is only level 1, so the selected level is a
+ *    star setting and `applyStarLevel()` adds to it at playback.
+ */
+export function setLevel(lvl) {
+    selectedLevel = clamp(Math.round(Number(lvl) || 1), 1, 3);
+    saveRunSetup({ stars: selectedLevel });
+    return selectedLevel;
+}
+
+export function setMode(mode) {
+    runMode = mode === 'time' ? 'time' : 'reps';
+    saveRunSetup({ mode: runMode });
+    return runMode;
+}
 
 /**
  * What a drill at the selected level actually plays.
  *
- * Factory drills ship a hand-tuned ball for each of the three levels, so the
- * selected level picks one of them. Custom and AI drills have only level 1 -
- * their levels 2/3 are empty - so the same control becomes the star setting:
- * level 1 is the base ball, and `stars` is how much `applyStarLevel()` adds on
- * top at playback.
- *
  * Falling back to level 1 also fixes a real trap: the level selector used to
  * be hidden for custom tabs but its value is global, so a custom drill played
  * after choosing factory level 3 looked for an empty level 3 and did nothing.
+ * The fallback now walks the other stored levels too, so a drill with content
+ * only at level 2/3 (an old download, which `normalizeDrills()` migrates for
+ * custom drills but cannot for a hand-edited factory one) still plays
+ * something rather than nothing.
  */
 export function resolveDrillLevel(key, level = selectedLevel) {
     const drill = currentDrills[key];
     const wanted = clamp(Math.round(Number(level) || 1), 1, 3);
     if (!drill) return { steps: null, level: 1, stars: 1, stored: false };
 
-    if (Array.isArray(drill[wanted]) && drill[wanted].length) {
-        return { steps: drill[wanted], level: wanted, stars: 1, stored: true };
-    }
-    if (Array.isArray(drill[1]) && drill[1].length) {
-        return { steps: drill[1], level: 1, stars: wanted, stored: false };
-    }
-    return { steps: null, level: 1, stars: 1, stored: false };
+    const candidate = [wanted, 1, 2, 3].find(lvl =>
+        Array.isArray(drill[lvl]) && drill[lvl].length
+    );
+    if (candidate === undefined) return { steps: null, level: 1, stars: 1, stored: false };
+
+    const factory = FACTORY_KEYS.has(key);
+    return {
+        steps: drill[candidate],
+        level: candidate,
+        stars: !factory && candidate === 1 ? wanted : 1,
+        stored: candidate === wanted
+    };
 }
 export function saveDrillsToStorage() { localStorage.setItem('custom_drills', JSON.stringify(currentDrills)); }
 

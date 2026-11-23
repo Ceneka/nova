@@ -149,6 +149,28 @@ test('a restore of junk changes nothing', () => {
     }
 });
 
+test('an older backup’s robot position is ignored, not converted', () => {
+    // The square is a fact about the table in front of you, and the old key's
+    // numbers mean the opposite numbering. Restoring one would silently re-aim
+    // every drill at a square nobody chose, so it is not on the list any more.
+    reset();
+    const result = applyBundle({ nova_robot_position: 2, custom_data: {} });
+    assert.equal(result.applied, 1);
+    assert.equal(local.getItem('nova_robot_position'), null);
+    assert.equal(local.getItem('nova_robot_square'), null);
+});
+
+test('the table-specific setup keys never travel', () => {
+    reset();
+    local.setItem('nova_robot_square', '7');
+    local.setItem('nova_run_setup', JSON.stringify({ stars: 2, mode: 'time' }));
+
+    const bundle = collectBundle();
+
+    assert.equal(bundle.nova_robot_square, undefined);
+    assert.equal(bundle.nova_run_setup, undefined);
+});
+
 // --- stored session shape ----------------------------------------------------
 
 test('a hand-edited account entry is normalized, never trusted', () => {
