@@ -1447,10 +1447,14 @@ A ball card is a form with one toolbar, not five coloured buttons:
 - the body is the six fields in the same order as always - speed, spin,
   height, drop, bpm, reps - and the tests index them, so **do not reorder
   them**;
-- each field is a card you can tap anywhere on (a `<label for>` names the
-  input, the card's `onclick` focuses it, and anything interactive — the input,
-  the steppers, the label — keeps its own behaviour), holding the number and a
-  `− / +` pair;
+- each field is a card you can tap anywhere on. The card **is** the `<label>`,
+  wrapping its number, so a tap on the padding or the hint focuses the input
+  natively; it used to be a `div[onclick]`, which was a click-only affordance
+  and invisible to a keyboard and a screen reader. Anything interactive — the
+  input, the steppers — keeps its own behaviour, and the number carries an
+  explicit `aria-label` because the card's text also holds the range hint.
+  The ball title above the cards is a real `<button>` too: it is the only way
+  to rename a custom drill, and `disabled` when the drill is a factory one;
 - the toolbar is `Test` plus one `⋯` list holding Variant, Duplicate, Save as
   preset and Delete. There is no second blue, no filled red delete and no
   inline red field for backspin: rotation is stated by the TOP/BACK capsule,
@@ -1562,6 +1566,7 @@ preprocessor, so a theme is a block of declarations and nothing else:
 | `--bg` / `--surface` / `--card-bg` / `--input-bg` | the four dark surfaces |
 | `--text` / `--text-light` | body copy, muted labels |
 | `--border` | the hairline everything is divided by |
+| `--control-line` | the boundary of a control whose outline *is* its affordance |
 | `--primary` | the neon accent, and the theme's identity |
 | `--accent-fill` / `--accent-line` | the "this one is on" pill |
 | `--on-accent` | text that sits **on** `--primary` or `--danger` |
@@ -1587,19 +1592,68 @@ Rules that have bitten people before:
   (`.sc-opt:first-child` / `:last-child`) and let the template emit classes.
   `settingsUi.js`'s `THEMES` swatches are the one deliberate exception — they
   are a *picture* of a theme, not a themed value.
+- **`--control-line` is not `--border`, and the difference is measurable.**
+  `--border` is a divider (1.24:1 on `--surface`); a control whose *only* cue
+  is its outline needs 3:1 (WCAG 1.4.11), so `#5e6e75` gives 3.15:1 on
+  `--surface`, 3.38 on `--card-bg` and 3.44 on `--input-bg`. It is
+  theme-independent, like the other neutrals, and it is for **inputs, the
+  robot grid, the stars, the mode/tab switches, the rotation capsule, the
+  theme cards and toggle tracks** — the controls that were 1.09–1.42:1 and
+  therefore invisible rectangles. **Do not put it on labelled buttons**
+  (`.btn-modal`, `.btn-action`, `.settings-btn`, …): their text names them,
+  and a 3:1 outline on every button turns the app into a wireframe. A selected
+  option is `border-color: var(--primary)`, not `--accent-line`: the accent
+  at 1.45–1.92:1 was a state you could not see.
+- **A closed modal is hidden with `visibility: hidden`, not opacity.** Opacity
+  leaves the whole subtree in the keyboard tab order and the accessibility
+  tree — 57 controls across the closed overlays were tabbable, Enter activated
+  invisible buttons, and Tab could lose focus for a dozen presses. The
+  transition is `opacity .25s, visibility 0s linear .25s` on the closed state
+  and `visibility` with no delay on `.open`, so the fade-out survives and the
+  fade-in does not start from an invisible box. This is the whole mechanism;
+  there is no JS and no `inert`, so a modal closed by a class removal, by
+  `closeEditor()` or by a stray Escape is hidden the same way.
+- **No `outline: none` on a focus state, anywhere.** Five field rules
+  overrode the global `:focus-visible` ring and Count/Pause replaced it with
+  nothing at all. Fields also get a plain `:focus` ring, not only
+  `:focus-visible`: Chrome's heuristic covers text inputs but not `number`
+  ones, and nearly every field here is a number.
 - **No text below 10px.** The micro-label floor is `0.65rem` (10.4px). The
   suite fails the build on any preset-UI text under 10px, and the app is read
   at a table.
+- **A control with no text is named by `aria-label`, not by `title`.** A
+  tooltip does not exist on a phone. The × (`modal-close`) is a real
+  `<button>`; the editor title is one too (it is the only way to rename a
+  custom drill, and it was a `div[onclick]`), with `disabled` set for a
+  factory drill whose name is storage.
+- **No `div[onclick]` control is left in the app**, and the suite scans
+  `index.html` and the editor/preset/settings/UI templates for one. The ball
+  field card is a `<label>` wrapping its number, so tapping anywhere on the
+  card focuses the field without a click-only handler; the segmented switches
+  and the modal category pickers are `role="radio"` buttons whose
+  `aria-checked` follows the `.active` class.
+- **Every field is named programmatically** — a `<label for>` + `id`, or an
+  `aria-label` where there is no visible label (the preset axis rows, the
+  preset name). A sibling `<label>` with no `for` is not a name: it announces
+  "edit text, blank" and does not focus the field when tapped.
 - **Every × in a modal is a real `<button class="modal-close">`.** They were
   `<div tabIndex="-1">`s of 20×22px, which made the only way out of the editor
   without saving invisible to a keyboard and to a screen reader. 40×40 with a
   translated `aria-label` (`data-i18n-attr="aria-label:action.close"`); the
   glyph stays small, the hit area does not. A `<button>` is also the only way
   the suite's 40px sweep can see the control at all.
+- **44px is the floor for a control a thumb uses at the table**, 40px for
+  Settings chrome that has no room (`.modal-close`, `.settings-back`,
+  `.btn-connect`). The ball toggle, the reorder grip (`.btn-swap`), the
+  scatter field, the editor title, the preset edit/axis-delete buttons, the
+  editor header share/favourite icons and every modal footer button are 44.
+  The ball header wraps below ~350px rather than letting the 44px switch
+  overlap the word "Dispersión".
 - **The suite re-checks contrast in all four themes** for the preset and
-  statistics screens, so a bad pair fails the build instead of shipping. It
-  also enforces 32px minimum tap targets there and 40px in Statistics.
-  Changes outside those two screens are not covered — check them by hand.
+  statistics screens, and pins `--control-line` at ≥3:1 on every surface in
+  all four. It also enforces 32px minimum tap targets in the preset UI and
+  40px in Statistics. Changes elsewhere are checked by the metrics audit
+  (`scratchpad/swarm/metrics/audit.mjs`), not by the build.
 
 **Fonts are self-hosted under `fonts/`** — four `woff2` subsets, DM Sans and
 JetBrains Mono, latin and latin-ext, both SIL OFL 1.1. They are committed and
@@ -1736,6 +1790,8 @@ load-bearing rather than taste:
   Design for the tokens and the rules behind them.
 - **Modals** all share `.modal-overlay` at `z-index: 200`; a nested modal must
   appear **later in `index.html`** to stack on top. Toasts are `z-index: 300`.
+  A closed overlay is `visibility: hidden` and not merely transparent — see
+  Design.
 - **`#theme-menu` lives INSIDE `<header>`, and that is load-bearing.** The
   header is `position: sticky`, so it is the containing block for the
   absolutely-positioned dropdown and the menu follows the page down. It used to
@@ -1976,7 +2032,13 @@ is stubbed, because the app modules expect those ids to exist.
 It also enforces the UI rules that are easy to break by eye: no horizontal
 overflow, every control at least 32-40px tall, no icon relying on the SVG
 default paint, and WCAG AA contrast for the preset and statistics UI in all
-four themes.
+four themes. The last block is the accessibility debt the metrics audit found:
+a closed modal is `visibility: hidden` (so `checkVisibility({checkVisibilityCSS:
+true})` is false for its controls, which is what "not in the tab order" means),
+every field has a programmatic label, `--control-line` clears 3:1 on every
+surface in all four themes and the grid/stars/fields/tracks actually use it, a
+focused number field draws a 2px ring, and no `index.html`-or-template control
+is a `div[onclick]`.
 
 The i18n block is the other half of it, and it is the part that stops a
 translation rotting quietly: dictionary parity, every `data-i18n` key in the

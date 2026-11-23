@@ -1112,6 +1112,24 @@ window.deleteAiDrillRow = deleteAiDrillRow;
 window.clearIaCategory = clearIaCategory;
 window.toggleFavouritesView = toggleFavouritesView;
 
+// **A segmented switch's state has to be in the accessibility tree, not only on
+// the class.** The language picker re-renders itself and writes aria-checked at
+// render time; the two modal category pickers (Import Drill, Save As) are
+// `.mode-option` buttons whose handlers only know about `.active` - and one of
+// those handlers lives in main.js. One delegated listener keeps every
+// `role="radio"` in a `.mode-switch` in step with the class, wherever it was
+// clicked, instead of a second copy of the rule per handler.
+document.addEventListener('click', (event) => {
+    const opt = event.target && event.target.closest
+        ? event.target.closest('.mode-switch [role="radio"]') : null;
+    if (!opt || !opt.parentElement) return;
+    [...opt.parentElement.children].forEach((child) => {
+        if (child.getAttribute && child.getAttribute('role') === 'radio') {
+            child.setAttribute('aria-checked', child === opt ? 'true' : 'false');
+        }
+    });
+});
+
 // **Saving a drill from the assistant has to be visible without a reload.**
 // `saveAiDraft()` in aiUi.js dispatches this event, and nothing listened: the
 // record was in `nova_ai_drills`, the IA tab still said "nothing here yet", and

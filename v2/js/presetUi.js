@@ -115,7 +115,7 @@ function renderPresetSheet() {
                     <div class="preset-name">${esc(presetDisplayName(p))}</div>
                     <div class="preset-sub">${esc(describePreset(p))} &middot; ${t('unit.countCombinations', { n: count })}</div>
                 </div>
-                <button class="preset-edit-btn" onclick="window.openPresetEditor('${p.id}')" title="${t('preset.editTitle')}">${ICON_EDIT}</button>
+                <button class="preset-edit-btn" onclick="window.openPresetEditor('${p.id}')" title="${t('preset.editTitle')}" aria-label="${t('preset.editTitle')}">${ICON_EDIT}</button>
             </div>
             ${chips.length ? `<div class="preset-chips">${chips.join('')}</div>` : ''}
             <div class="preset-actions">
@@ -261,19 +261,28 @@ function renderPresetForm() {
     // field writes back to the model on every keystroke, so a translated
     // display value would overwrite the user's "BH" with "Rev." the moment
     // they touched it. The chips above are read-only and do get translated.
-    const axisRows = (items, axis) => items.map((it, i) => `
+    //
+    // Neither input in a row has a visible label of its own (the row's title is
+    // the axis), so each carries one: "Placement 1: name" / "...: value". A
+    // placeholder is not a name - it disappears on the first keystroke.
+    const axisRows = (items, axis, axisTitle) => items.map((it, i) => `
         <div class="axis-row">
             <input class="axis-label-input" type="text" maxlength="12" placeholder="${t('placeholder.label')}" value="${esc(it.label)}"
+                   aria-label="${esc(t('a11y.axisLabel', { axis: axisTitle, n: i + 1 }))}"
                    oninput="window.handlePresetAxisInput(${i}, '${axis}', 'label', this.value)">
             <input class="axis-value-input" type="number" inputmode="decimal" step="0.5"
                    min="${axis === 'placement' ? -10 : -50}" max="${axis === 'placement' ? 10 : 100}"
                    value="${axis === 'placement' ? it.drop : it.height}"
+                   aria-label="${esc(t('a11y.axisValue', { axis: axisTitle, n: i + 1 }))}"
                    onchange="window.handlePresetAxisInput(${i}, '${axis}', 'value', this.value)">
-            <button class="axis-del-btn" onclick="window.handlePresetAxisRemove(${i}, '${axis}')" title="${t('action.remove')}">${ICON_TRASH}</button>
+            <button class="axis-del-btn" onclick="window.handlePresetAxisRemove(${i}, '${axis}')"
+                    title="${t('action.remove')}" aria-label="${t('action.remove')}">${ICON_TRASH}</button>
         </div>`).join('');
 
     body.innerHTML = `
-        <input class="preset-name-input" type="text" id="pf-name" maxlength="30" placeholder="${t('placeholder.presetName')}" value="${esc(p.name)}"
+        <input class="preset-name-input" type="text" id="pf-name" maxlength="30"
+               placeholder="${t('placeholder.presetName')}" value="${esc(p.name)}"
+               aria-label="${t('placeholder.presetName')}"
                oninput="window.handlePresetName(this.value)">
 
         <div class="spin-row">
@@ -290,17 +299,17 @@ function renderPresetForm() {
 
         <div class="editor-grid">
             <div class="editor-field">
-                <div class="field-header"><label>${t('field.speed')}</label><span class="range-hint">0-10</span></div>
-                <input type="number" inputmode="decimal" value="${p.speed}" step="0.5" min="0" max="10"
+                <div class="field-header"><label for="pf-speed">${t('field.speed')}</label><span class="range-hint">0-10</span></div>
+                <input type="number" inputmode="decimal" id="pf-speed" value="${p.speed}" step="0.5" min="0" max="10"
                     onchange="window.handlePresetField('speed', this.value)">
             </div>
             <div class="editor-field">
-                <div class="field-header"><label>${t('field.spin')}</label><span class="range-hint" id="pf-spin-max">${t('unit.max', { n: maxSpin })}</span></div>
+                <div class="field-header"><label for="pf-spin">${t('field.spin')}</label><span class="range-hint" id="pf-spin-max">${t('unit.max', { n: maxSpin })}</span></div>
                 <input type="number" inputmode="decimal" id="pf-spin" value="${p.spin}" step="0.5" min="0" max="${maxSpin}"
                     onchange="window.handlePresetField('spin', this.value)">
             </div>
             <div class="editor-field">
-                <div class="field-header"><label>${t('field.height')}</label><span class="range-hint">-50/100</span></div>
+                <div class="field-header"><label for="pf-height">${t('field.height')}</label><span class="range-hint">-50/100</span></div>
                 <input type="number" inputmode="decimal" id="pf-height" value="${p.height}" step="1" min="-50" max="100"
                     onchange="window.handlePresetField('height', this.value)">
             </div>
@@ -308,25 +317,25 @@ function renderPresetForm() {
 
         <div class="editor-grid">
             <div class="editor-field">
-                <div class="field-header"><label>${t('field.drop')}</label><span class="range-hint">${t('field.dropHint')}</span></div>
-                <input type="number" inputmode="decimal" value="${p.drop}" step="0.5" min="-10" max="10"
+                <div class="field-header"><label for="pf-drop">${t('field.drop')}</label><span class="range-hint">${t('field.dropHint')}</span></div>
+                <input type="number" inputmode="decimal" id="pf-drop" value="${p.drop}" step="0.5" min="-10" max="10"
                     onchange="window.handlePresetField('drop', this.value)">
             </div>
             <div class="editor-field">
-                <div class="field-header"><label>${t('field.bpm')}</label><span class="range-hint">30-90</span></div>
-                <input type="number" inputmode="decimal" value="${p.bpm}" step="1" min="30" max="90"
+                <div class="field-header"><label for="pf-bpm">${t('field.bpm')}</label><span class="range-hint">30-90</span></div>
+                <input type="number" inputmode="decimal" id="pf-bpm" value="${p.bpm}" step="1" min="30" max="90"
                     onchange="window.handlePresetField('bpm', this.value)">
             </div>
             <div class="editor-field">
-                <div class="field-header"><label>${t('field.reps')}</label><span class="range-hint">#</span></div>
-                <input type="number" inputmode="decimal" value="${p.reps}" step="1" min="1" max="200"
+                <div class="field-header"><label for="pf-reps">${t('field.reps')}</label><span class="range-hint">#</span></div>
+                <input type="number" inputmode="decimal" id="pf-reps" value="${p.reps}" step="1" min="1" max="200"
                     onchange="window.handlePresetField('reps', this.value)">
             </div>
         </div>
         ${overrideNote}
 
         <div class="editor-field" style="margin-bottom:10px;">
-            <div class="field-header"><label>${t('field.scatter')}</label><span class="range-hint" id="pf-scatter-max">${t('unit.max', { n: scatterMax })}</span></div>
+            <div class="field-header"><label for="pf-scatter">${t('field.scatter')}</label><span class="range-hint" id="pf-scatter-max">${t('unit.max', { n: scatterMax })}</span></div>
             <input type="number" inputmode="decimal" id="pf-scatter" value="${p.scatter}" step="0.5" min="0" max="${scatterMax}"
                 onchange="window.handlePresetField('scatter', this.value)">
         </div>
@@ -334,7 +343,7 @@ function renderPresetForm() {
         <div class="axis-block">
             <div class="axis-head"><span class="axis-title">${t('preset.placementAxis')}</span></div>
             <div class="axis-hint">${t('preset.placementHint')}</div>
-            ${axisRows(p.placements, 'placement')}
+            ${axisRows(p.placements, 'placement', t('preset.placementAxis'))}
             <button class="btn-axis-add" onclick="window.handlePresetAxisAdd('placement')">${t('preset.addPlacement')}</button>
             <button class="axis-standard-btn" onclick="window.handlePresetAxisStandard('placement')">${t('preset.useStandardPlacements')}</button>
         </div>
@@ -342,7 +351,7 @@ function renderPresetForm() {
         <div class="axis-block">
             <div class="axis-head"><span class="axis-title">${t('preset.depthAxis')}</span></div>
             <div class="axis-hint">${t('preset.depthHint')}</div>
-            ${axisRows(p.depths, 'depth')}
+            ${axisRows(p.depths, 'depth', t('preset.depthAxis'))}
             <button class="btn-axis-add" onclick="window.handlePresetAxisAdd('depth')">${t('preset.addDepth')}</button>
             <button class="axis-standard-btn" onclick="window.handlePresetAxisStandard('depth')">${t('preset.useStandardDepths')}</button>
             <button class="axis-standard-btn axis-serve-btn" onclick="window.handlePresetAxisServe()">${t('preset.useServeDepths')}</button>
