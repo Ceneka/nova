@@ -206,14 +206,43 @@ height — the rotation term cannot object when the sentence never named one.
 
 ## Robot position
 
-The original app's nine-square grid, in `js/robotPosition.js`, numbered like a
-phone keypad seen from the **player's** end of the table:
+The manufacturer's nine-square grid, in `js/robotPosition.js`, drawn the way its
+own app draws it: the robot's half of the table with the back edge at the top,
+the net at the bottom, and the player under it. Numbers and names are from the
+**player's** end of the table:
 
 ```
-7 8 9   near the net
-4 5 6   middle
-1 2 3   back edge (2 = standard position, the calibrated origin)
+9 8 7   back edge (8 = standard position, the calibrated origin)
+6 5 4   middle
+3 2 1   near the net
+─────   the net
+  vos
 ```
+
+This numbering is the manufacturer's, and it is what ships. An earlier version
+of this app numbered the same picture the other way up — a phone keypad with the
+back edge at the bottom — so its square `n` was the manufacturer's `10 - n`, and
+"2" meant back-centre. **The renumbering changed which number names a square,
+never which square a ball is compensated for.** The test for that: the back-right
+square was 3 and is now 7, and both are the player's right column on the back
+row, so both get the same `drop` of -4 and no depth change
+(`tests/presets.test.mjs`).
+
+Because the old numbers mean the opposite corners, the stored square lives under
+a **new key**, `nova_robot_square`. `getRobotPosition()` reads that first; if it
+is absent and `nova_robot_position` holds a valid 1-9, it converts once
+(`10 - n`), writes the new key, and only then removes the old one. A store that
+refuses the write keeps the old key, and the next read converts the same value to
+the same square — the migration cannot be half-applied. A refused write also
+cannot revert the grid: `setRobotPosition()` keeps the tapped square in module
+state *before* persisting, which is the difference between "remembered next
+time" and "the tap did nothing".
+
+Both keys are **local-only** in `sync.js`, like `nova_run_setup`: the square is a
+fact about the table the phone is standing at, not content, and restoring
+somebody else's would silently re-aim and re-scale every drill. An older backup
+that still carries `nova_robot_position` is ignored rather than converted, for
+the same reason — the device's own old value is the one that is migrated.
 
 Where the robot stands changes where the same packet lands, and the robot has
 no position sensor: `packBall()` sends a head angle, a lateral angle, wheel
@@ -221,15 +250,21 @@ speeds and a frequency, nothing about the board. So the compensation is done
 here, at playback, and **the stored drill is never rewritten**:
 
 - **Lateral** is geometry: one column off-centre shifts every landing by the
-  same amount, so `applyRobotPosition()` adds the opposite `drop`.
+  same amount, so `applyRobotPosition()` adds the opposite `drop`. The shift can
+  consume the scatter at the edge of the table (`makeBall()` clamps it): that is
+  the table, not a lost setting.
 - **Longitudinal** is a first-pass approximation, not a measured projectile
   model. Moving toward the net scales the height's magnitude (keeping its sign,
   so a two-bounce serve never becomes a lofted one) and trims speed. The table
   is `ROW_PROFILE`; after a real-table session, tune that one table rather than
-  the call sites. Position 2 is byte-for-byte the stored ball.
+  the call sites. Square 8 is byte-for-byte the stored ball.
 - **Applied once per run**, in `startSequence()` and the editor's Test button,
   not per iteration. Tapping a square mid-drill changes the next run, not the
   ball in flight.
+- **`normalizePosition()` refuses, it does not clamp.** `0`, `10`, `'junk'`,
+  `true` and `[]` all mean the standard square, because `Number(null)` and
+  `Number([])` are 0 and that is exactly how "never chosen" used to read as
+  square 1.
 - **A custom drill has only level 1**, so `resolveDrillLevel()` falls back to
   it. This also fixes the old trap where the level selector was hidden for
   custom tabs but its global value still made playback look for an empty level
@@ -238,17 +273,45 @@ here, at playback, and **the stored drill is never rewritten**:
 The grid lives in the session-setup `<details>` on the main screen, because it
 is a physical setup you change between drills. The name under it and the
 `Pos n` in the collapsed summary are translated; the numbers are the model and
-the DOM only mirrors them.
+the DOM only mirrors them. Each cell's accessible name is built in
+`renderRobotPosition()` from **the number and the translated name**
+(`"7 · Fondo, derecha"`), because the visible label is the number and a
+voice-control user says "7" (WCAG 2.5.3). Do not move it back to
+`data-i18n-attr`: one attribute cannot carry both halves. The standard square
+carries a small dot, and `position.hint` names 8 in words.
 
 ### Difficulty stars
 
-The same `level` control is now rendered as 1/2/3 stars and is visible for
-every category. For a factory drill it selects one of the three hand-tuned
-stored levels. For a custom or AI drill it becomes the star modifier in
+The same `level` control is rendered as 1/2/3 stars and is visible for every
+category. For a factory drill it selects one of the three hand-tuned stored
+levels. For a custom or AI drill it becomes the star modifier in
 `applyStarLevel()`: +0.5 speed, +0.5 spin and +6 bpm per star, with
 `SPIN_LIMITS` still winning. Height and drop do not move — a star is the same
 ball played a little harder, not a different shot. The modifier is applied at
 playback and Test, so one saved drill covers all three stars.
+
+The control is a `role="radiogroup"` of three real `<button role="radio">` with
+`aria-checked`, not `<div>`s: a div has no tab stop, no Enter/Space and no
+selected state in the tree, so the only way to change difficulty was a pointing
+device and colour was the only signal. `window.setLevel()` repaints the class
+and `aria-checked` together, so a programmatic change is visible to a screen
+reader too. A one-line hint underneath says what a star does, because "+0.5
+speed" is not something a player should have to infer from a glyph.
+
+**`resolveDrillLevel()` has one contract, and it is easy to break: `stars` is
+never non-1 for a factory drill.** A factory drill's levels are hand-tuned
+balls, so when a level has been emptied by hand it falls back to another stored
+level with `stars: 1`; falling back with the requested level as stars would put
+"the same ball, harder" on top of a library ball, which is the one thing the
+design reserves for custom drills. `normalizeDrills()` handles the other legacy
+shape: a custom drill that an old build stored only at level 2/3 is moved to
+level 1 (its base ball) and the old levels are cleared, so the star control's
+default level can play it.
+
+Stars, mode, reps, time and pause are persisted together under `nova_run_setup`
+(`normalizeRunSetup()` clamps every field; a broken entry is the defaults and
+nothing throws). Stars and mode used to be session state, so a player who set
+three stars and reloaded got an easier drill with no explanation.
 
 ## Training history
 
@@ -910,8 +973,11 @@ the layout below is built on, not decoration.
 
 - **Main screen.** A compact status row (dot, state, Connect) and a collapsed
   `<details>` holding the run settings. The summary line always states the next
-  run (`Pos 2 · Lvl 1 · Reps 10 · 0.0s`) so the card is never a mystery box,
-  and `updateSetupSummary()` redraws it after an edit or a language switch. The
+  run (`Pos 8 · ★★ · Reps 10 · Pause 0.0s`) so the card is never a mystery box,
+  and `updateSetupSummary()` redraws it after an edit or a language switch. From
+  ~500px up it keeps its `.setup-title`; below that the title would leave the
+  line 215px for a 265px string, so it is visually hidden and survives as the
+  summary's `aria-label` — the values are the part that has to be readable. The
   settings used to be permanently open and pushed the first drill below the
   fold on every visit.
 - **Tabs.** Two rows: the three factory groups, then Custom A/B/C and IA. Seven
@@ -948,15 +1014,21 @@ at ~650px; it now begins at ~300px.
   from `bleState`; the dot is `aria-hidden` because the words say the same
   thing and colour alone is not a state.
 - **Run settings live in a native `<details>`.** The summary is a sentence -
-  `Pos 2 · Lvl 1 · Reps 10 · 0.0s` - rebuilt by `updateSetupSummary()` in
-  `main.js` on `input` and on `locale-changed`, so a collapsed row never
-  describes the last run. Native `<details>` again: keyboard support, the open
-  state in the accessibility tree, and no listener to keep working.
-  The panel now has the nine-square **robot position** grid and the
-  **difficulty stars**. `#grp-difficulty` is deliberately no longer hidden for
-  the custom and IA tabs: for those drills it is the modifier applied at
-  playback, not a stored factory level. See "Robot position" and "Difficulty
-  stars" above.
+  `Pos 8 · ★★ · Reps 10 · Pause 0.0s` - rebuilt by `updateSetupSummary()` in
+  `main.js` on `input`, on `change` and on `locale-changed`, so a collapsed row
+  never describes the last run. **It reads the fields through the same clamp the
+  change handler writes back** (`normalizeRunSetup()`), because the alternative
+  is a row that promises the typed `9s` while the blur rewrites the field to
+  `5.0` and the run plays 5. Each label is glued to its number with a
+  non-breaking space, so the narrowest phone wraps a whole value instead of
+  splitting "Pausa" from "0.0s". Native `<details>` again: keyboard support, the
+  open state in the accessibility tree, and no listener to keep working.
+  The panel has the nine-square **robot position** grid, the **difficulty
+  stars** (a radiogroup of real buttons, with a one-line hint) and the
+  **reps/time** switch (also real buttons, same radio shape). `#grp-difficulty`
+  is deliberately never hidden for the custom and IA tabs: for those drills it
+  is the modifier applied at playback, not a stored factory level. See "Robot
+  position" and "Difficulty stars" above.
 - **The tabs are two rows: three factory drills, then four user categories.**
   Seven pills in a 3x3 grid left two holes and cost ~220px; the two-row strip
   is ~96px and every cell is used. The seven identical dot icons are gone -
@@ -1162,8 +1234,10 @@ load-bearing rather than taste:
 - **Storage keys**: `custom_drills`, `custom_data`, `drill_order`,
   `user_defaults`, `nova_stats`, `nova_theme_pref`, `nova_last_played`,
   `nova_ball_presets`, `nova_sessions`, `nova_active_session`, `nova_lang`,
-  `nova_ai_drills`, `nova_ai_config`, `nova_robot_position`, plus the account
-  trio `nova_account`, `nova_last_sync`, `nova_api_base`.
+  `nova_ai_drills`, `nova_ai_config`, `nova_robot_square`, `nova_run_setup`,
+  plus the account trio `nova_account`, `nova_last_sync`, `nova_api_base`.
+  `nova_robot_position` is the pre-renumbering square: read once, converted to
+  `nova_robot_square`, then removed — see "Robot position".
   `factoryReset()` wipes all of them (it calls `localStorage.clear()`; the key
   list here is documentation, not a second implementation).
   `nova_api_base` is developer-only — there is no UI that writes it.

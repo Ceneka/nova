@@ -2,24 +2,36 @@
  * Where the robot stands on its half of the table, and what that does to a
  * ball.
  *
- * The nine-square grid is the original Pongbot app's idea, and it is numbered
- * like a phone keypad seen from the PLAYER's end of the table:
+ * ## The numbering is the manufacturer's
  *
- *      7  8  9      near the net
- *      4  5  6      middle
- *      1  2  3      back edge (the robot's standard position)
+ * The nine squares are the original Pongbot app's idea, and this is the way its
+ * "Select Robot Position" screen draws and numbers them: the robot's half of
+ * the table seen from above, the robot on the BACK edge at the top, the net at
+ * the bottom, and the player under the net.
  *
- * So 2 is the standard back-centre spot, 3 is back-right and 7 is near-net
- * left. Left and right are the player's left and right, which is the same
- * convention the `drop` axis uses (negative is the receiver's backhand).
+ *      9  8  7      back edge (8 = standard, the calibrated origin)
+ *      6  5  4      middle
+ *      3  2  1      near the net
+ *     ─────────      the net
+ *        vos
+ *
+ * Left and right are the PLAYER's, looking across the net: 9 is back-left, 7
+ * is back-right, 3 is near-net left, 1 is near-net right. That is the same
+ * convention `drop` uses (negative is the receiver's backhand).
+ *
+ * This app used to number the same picture the other way up, like a phone
+ * keypad with the back edge at the bottom, so its square `n` was the
+ * manufacturer's `10 - n`. The physical square a number names is unchanged by
+ * the renumbering - only the name is - and `getRobotPosition()` migrates a
+ * stored value once (see STORAGE_KEY below).
  *
  * ## Why a position is not just a label
  *
  * The robot has no position sensor and the packet (packBall in bluetooth.js)
  * carries no board coordinates: the app sends a head angle, a lateral angle,
  * wheel speeds and a frequency. Moving the robot changes where those numbers
- * land the ball, so a drill calibrated at position 2 does not mean the same
- * thing at position 8. This module compensates for that before the packet is
+ * land the ball, so a drill calibrated at square 8 does not mean the same
+ * thing at square 2. This module compensates for that before the packet is
  * built, so switching the grid changes how an existing drill plays without
  * rewriting the drill.
  *
@@ -45,12 +57,31 @@
 import { B, LIMITS, freqToBpm, makeBall, normalizeBall } from './ball.js';
 import { clamp } from './utils.js';
 
-export const STORAGE_KEY = 'nova_robot_position';
+/**
+ * The square is stored under a NEW key so the migration is unambiguous: the old
+ * key's numbers mean the opposite corner of the grid, and a value cannot be
+ * read correctly without knowing which numbering wrote it.
+ */
+export const STORAGE_KEY = 'nova_robot_square';
+
+/** The pre-renumbering key. Read once, converted, then removed. */
+export const LEGACY_STORAGE_KEY = 'nova_robot_position';
 
 /** Back-centre: the manual's "standard position", and the calibrated origin. */
-export const DEFAULT_POSITION = 2;
+export const DEFAULT_POSITION = 8;
 
 export const POSITION_COUNT = 9;
+
+/**
+ * The grid exactly as it is drawn and numbered, top row first. Reading a
+ * position's row and column out of this table is the whole model, and it
+ * cannot silently disagree with the picture the way arithmetic can.
+ */
+const GRID = [
+    [9, 8, 7], // back edge, where the robot stands
+    [6, 5, 4], // middle
+    [3, 2, 1]  // near the net
+];
 
 /**
  * Lateral offset of each column, in drop units, from the PLAYER's view.
@@ -75,44 +106,118 @@ const ROW_PROFILE = [
     { heightScale: 0.7, speedDelta: -1.0 }
 ];
 
-/** Coerce anything into a real grid square. */
+/**
+ * Coerce anything into a real grid square.
+ *
+ * Out-of-range is NOT clamped: `0` and `10` are not the nearest square, they
+ * are "not a square", and the honest answer is the standard position. The
+ * guard also has to be a type check, because `Number(null)`, `Number([])` and
+ * `Number(true)` are all a perfectly valid-looking number.
+ */
 export function normalizePosition(value) {
-    // `Number(null)` is 0, which would make "never chosen" read as square 1.
-    // An absent value means the standard position, not the back-left corner.
-    if (value === null || value === undefined || value === '') return DEFAULT_POSITION;
+    if (typeof value !== 'number' && typeof value !== 'string') return DEFAULT_POSITION;
+    if (value === '') return DEFAULT_POSITION;
     const n = Math.round(Number(value));
-    return Number.isFinite(n) ? clamp(n, 1, POSITION_COUNT) : DEFAULT_POSITION;
+    if (!Number.isFinite(n) || n < 1 || n > POSITION_COUNT) return DEFAULT_POSITION;
+    return n;
+}
+
+/**
+ * The old numbering is the new one rotated 180 degrees, so the square it named
+ * is `10 - n`. Anything that is not a square returns null rather than a
+ * default, so junk in the old key is not migrated into a real position.
+ */
+export function migrateLegacyPosition(value) {
+    if (typeof value !== 'number' && typeof value !== 'string') return null;
+    const n = Math.round(Number(value));
+    if (!Number.isFinite(n) || n < 1 || n > POSITION_COUNT) return null;
+    return POSITION_COUNT + 1 - n;
 }
 
 /** 0 (back) .. 2 (near net). */
 export function positionRow(value) {
-    return Math.floor((normalizePosition(value) - 1) / 3);
+    const n = normalizePosition(value);
+    return GRID.findIndex(row => row.includes(n));
 }
 
 /** 0 (player's left) .. 2 (player's right). */
 export function positionCol(value) {
-    return (normalizePosition(value) - 1) % 3;
+    const n = normalizePosition(value);
+    const row = GRID.findIndex(cells => cells.includes(n));
+    return GRID[row].indexOf(n);
 }
 
-export function getRobotPosition() {
+/**
+ * The square the user tapped in this session, kept even when the store refuses
+ * the write. Without it the grid, the summary and the run all fall back to
+ * storage and a refused write makes the tap look like it did nothing.
+ */
+let chosen = null;
+
+/**
+ * Read the stored square, migrating the pre-renumbering key exactly once.
+ *
+ * The old key is removed only AFTER the new value landed. A store that refuses
+ * the write therefore keeps the old key, and the next read migrates the same
+ * value again to the same square - which is why the migration cannot be
+ * half-applied.
+ */
+function readStoredPosition() {
     try {
         if (typeof localStorage === 'undefined' || !localStorage) return DEFAULT_POSITION;
-        return normalizePosition(localStorage.getItem(STORAGE_KEY));
+
+        const fresh = localStorage.getItem(STORAGE_KEY);
+        if (fresh !== null) return normalizePosition(fresh);
+
+        const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacy === null) return DEFAULT_POSITION;
+
+        const migrated = migrateLegacyPosition(legacy);
+        if (migrated === null) {
+            // Not a square. It is dead data; do not migrate it into a real one.
+            try { localStorage.removeItem(LEGACY_STORAGE_KEY); } catch { /* stays dead */ }
+            return DEFAULT_POSITION;
+        }
+
+        try {
+            localStorage.setItem(STORAGE_KEY, String(migrated));
+        } catch {
+            return migrated;
+        }
+        try { localStorage.removeItem(LEGACY_STORAGE_KEY); } catch { /* the new key wins anyway */ }
+        return migrated;
     } catch {
         return DEFAULT_POSITION;
     }
 }
 
+export function getRobotPosition() {
+    if (chosen !== null) return chosen;
+    return readStoredPosition();
+}
+
 export function setRobotPosition(value) {
     const n = normalizePosition(value);
+    // Before the write: a full store costs the remembered square, not the
+    // session, and the caller paints and plays from what this returns.
+    chosen = n;
     try {
         if (typeof localStorage !== 'undefined' && localStorage) {
             localStorage.setItem(STORAGE_KEY, String(n));
         }
     } catch {
-        /* a full store costs the remembered square, not the session */
+        /* see above */
     }
     return n;
+}
+
+/**
+ * Forget this session's tap so the next read comes from storage again. The app
+ * never needs it - a restore reloads the page - but the migration tests do,
+ * and they are the ones that have to prove it happens exactly once.
+ */
+export function forgetRobotPosition() {
+    chosen = null;
 }
 
 /** The raw compensation for a square, exposed so the UI can describe it. */
@@ -127,9 +232,13 @@ export function positionAdjustment(value) {
 }
 
 /**
- * A compensated copy of a ball. Position 2 is the calibrated origin and is
- * returned as a plain clone, so the common case is byte-for-byte the ball
- * that was stored - including a legacy raw-RPM array.
+ * A compensated copy of a ball. The standard square is the calibrated origin
+ * and is returned as a plain clone, so the common case is byte-for-byte the
+ * ball that was stored - including a legacy raw-RPM array.
+ *
+ * The lateral shift can consume the scatter when it reaches the edge of the
+ * table (`makeBall()` clamps it through `maxScatterFor()`): there is nowhere
+ * left to scatter, and that is the table rather than a lost setting.
  */
 export function applyRobotPosition(ball, position = DEFAULT_POSITION) {
     if (!Array.isArray(ball)) return ball;

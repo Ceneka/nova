@@ -428,19 +428,88 @@ test('a star is the same ball, a little faster and with more spin', () => {
     assert.equal(applyStarLevel(fast, 3)[B.SPIN], 0);
 });
 
-test('robot position 2 is the calibrated origin', () => {
+test('the robot grid is the manufacturer numbering, back edge at the top', () => {
+    // 9 8 7 across the back edge, 6 5 4 in the middle, 3 2 1 beside the net, all
+    // from the PLAYER's left to right. Row 0 is the back edge.
+    assert.deepEqual(
+        [9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => [R.positionRow(n), R.positionCol(n)]),
+        [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]]
+    );
+    assert.equal(R.DEFAULT_POSITION, 8, 'the standard square is back-centre');
+    assert.equal(R.STORAGE_KEY, 'nova_robot_square');
+});
+
+test('robot position 8 is the calibrated origin', () => {
     const ball = makeBall({ speed: 4, spin: 1.5, type: 'back', height: -35, drop: -5, bpm: 60, reps: 1 });
-    assert.equal(R.normalizePosition(2), 2);
-    assert.equal(R.normalizePosition(99), 9);
+    assert.equal(R.normalizePosition(8), 8);
     assert.equal(R.normalizePosition('junk'), R.DEFAULT_POSITION);
-    assert.equal(R.applyRobotPosition(ball, 2).join('|'), ball.join('|'));
+    assert.equal(R.applyRobotPosition(ball, 8).join('|'), ball.join('|'));
+});
+
+test('a value that is not a square falls back instead of clamping', () => {
+    // 0 is the one that used to read as square 1 - "never chosen" silently
+    // becoming the back-left corner. Out of range is not the nearest square.
+    for (const junk of [0, '0', 10, 99, -3, true, false, [], {}, NaN, Infinity, '', null, undefined]) {
+        assert.equal(R.normalizePosition(junk), R.DEFAULT_POSITION, `normalizePosition(${String(junk)})`);
+    }
+    // A numeric string is still a number the app wrote itself.
+    assert.equal(R.normalizePosition('3'), 3);
+    assert.equal(R.normalizePosition(3.4), 3);
+});
+
+test('the old keypad numbering is migrated once, as 10 - n', () => {
+    const cases = [[2, 8], [7, 3], [3, 7], [1, 9], [9, 1], [5, 5]];
+    for (const [old, now] of cases) {
+        store.clear();
+        R.forgetRobotPosition();
+        localStorage.setItem('nova_robot_position', String(old));
+        assert.equal(R.getRobotPosition(), now, `old ${old} means square ${now}`);
+        assert.equal(localStorage.getItem('nova_robot_square'), String(now));
+        assert.equal(localStorage.getItem('nova_robot_position'), null, 'the old key is consumed');
+    }
+
+    // Junk under the old key is a default and is not migrated into a square.
+    store.clear();
+    R.forgetRobotPosition();
+    localStorage.setItem('nova_robot_position', 'garbage');
+    assert.equal(R.getRobotPosition(), R.DEFAULT_POSITION);
+    assert.equal(localStorage.getItem('nova_robot_position'), null);
+
+    // A new key always wins, so a leftover old one is not applied on top of it.
+    store.clear();
+    R.forgetRobotPosition();
+    localStorage.setItem('nova_robot_square', '7');
+    localStorage.setItem('nova_robot_position', '2');
+    assert.equal(R.getRobotPosition(), 7);
+
+    store.clear();
+    R.forgetRobotPosition();
+});
+
+test('the physical square a number names is unchanged by the renumbering', () => {
+    // The old back-right square was number 3 and the new back-right square is
+    // number 7; it is the same piece of table, so it must get the same
+    // compensation: standing on the player's right means aiming left, with no
+    // depth change on the back row.
+    const ball = makeBall({ speed: 4, spin: 1.5, type: 'top', height: 50, drop: 0, bpm: 60, reps: 1 });
+    const backRight = R.applyRobotPosition(ball, 7);
+    assert.equal(backRight[B.DROP], -4, 'standing right means aiming left');
+    assert.equal(backRight[B.HEIGHT], ball[B.HEIGHT]);
+    assert.equal(backRight[B.SPEED], ball[B.SPEED]);
+
+    // The old near-net left square was number 7 and the new one is number 3:
+    // the near-net row lowers and slows the ball, and the left column aims right.
+    const nearNetLeft = R.applyRobotPosition(ball, 3);
+    assert.equal(nearNetLeft[B.DROP], 4);
+    assert.equal(nearNetLeft[B.HEIGHT], 35, 'height 50 x the near-net scale 0.7');
+    assert.equal(nearNetLeft[B.SPEED], 3, 'speed 4 minus the near-net 1.0');
 });
 
 test('moving the robot sideways compensates the drop, not the drill', () => {
     const ball = makeBall({ speed: 4, spin: 1.5, type: 'top', height: 50, drop: 0, bpm: 60, reps: 1 });
 
-    const left = R.applyRobotPosition(ball, 1);    // back left
-    const right = R.applyRobotPosition(ball, 3);   // back right
+    const left = R.applyRobotPosition(ball, 9);    // back left
+    const right = R.applyRobotPosition(ball, 7);   // back right
     assert.equal(left[B.DROP], 4, 'standing left means aiming right');
     assert.equal(right[B.DROP], -4, 'standing right means aiming left');
 
@@ -451,7 +520,7 @@ test('moving the robot sideways compensates the drop, not the drill', () => {
 
 test('moving the robot toward the net lowers and slows the same ball', () => {
     const ball = makeBall({ speed: 4, spin: 1.5, type: 'back', height: -35, drop: 0, bpm: 60, reps: 1 });
-    const near = R.applyRobotPosition(ball, 8); // near net, centre
+    const near = R.applyRobotPosition(ball, 2); // near net, centre
 
     assert.ok(near[B.HEIGHT] > ball[B.HEIGHT], 'less downward for a two-bounce serve');
     assert.equal(near[B.HEIGHT], -24.5);
@@ -473,4 +542,82 @@ test('every robot square produces a legal ball', () => {
         assert.ok(near[B.SPIN] <= maxSpinFor(near[B.SPEED]), `pos ${pos} spin`);
         assert.ok(near[B.TOP] >= 400 && near[B.BOT] >= 400, `pos ${pos} rpm`);
     }
+});
+
+// --- the setup panel's model -------------------------------------------------
+
+test('the run setup survives a reload, and hostile input is repaired', () => {
+    store.delete('nova_run_setup');
+    assert.deepEqual(S.loadRunSetup(), { stars: 1, mode: 'reps', reps: 10, time: 60, pause: 0 });
+
+    S.setLevel(3);
+    S.setMode('time');
+    S.saveRunSetup({ reps: 25, time: 120, pause: 1.5 });
+    assert.deepEqual(JSON.parse(store.get('nova_run_setup')),
+        { stars: 3, mode: 'time', reps: 25, time: 120, pause: 1.5 },
+        'stars, mode and the three numbers all travel together');
+
+    // A hand-edited entry is clamped to what the run accepts, never trusted.
+    store.set('nova_run_setup', JSON.stringify({ stars: 99, mode: 'nope', reps: -4, time: 'x', pause: 9 }));
+    assert.deepEqual(S.loadRunSetup(), { stars: 3, mode: 'reps', reps: 1, time: 60, pause: 5 });
+    store.set('nova_run_setup', 'not json at all');
+    assert.deepEqual(S.loadRunSetup(), { stars: 1, mode: 'reps', reps: 10, time: 60, pause: 0 });
+
+    // The setters normalise too: the star control can only say 1, 2 or 3.
+    assert.equal(S.setLevel('junk'), 1);
+    assert.equal(S.setLevel(2.4), 2);
+    assert.equal(S.setMode('sideways'), 'reps');
+    assert.equal(S.runMode, 'reps');
+
+    S.setLevel(1);
+    store.delete('nova_run_setup');
+});
+
+test('an emptied factory level falls back with no star modifier', () => {
+    store.clear();
+    S.initData();
+    const drill = S.currentDrills['push(b)'];
+    const levelThree = drill[3];
+
+    drill[3] = [];
+    const emptied = S.resolveDrillLevel('push(b)', 3);
+    // It still plays something, from a stored hand-tuned level, and NOT with
+    // the "same ball, more pace" modifier reserved for custom drills.
+    assert.equal(emptied.level, 1);
+    assert.equal(emptied.stars, 1);
+    assert.equal(emptied.stored, false);
+    assert.ok(Array.isArray(emptied.steps) && emptied.steps.length > 0);
+
+    drill[3] = levelThree;
+    const stored = S.resolveDrillLevel('push(b)', 3);
+    assert.deepEqual([stored.level, stored.stars, stored.stored], [3, 1, true]);
+});
+
+test('a custom drill stored only above level 1 is moved to level 1', () => {
+    store.clear();
+    store.set('custom_data', JSON.stringify({
+        'custom-a': [{ name: 'Mine', key: 'cust_A_mine' }],
+        'custom-b': [], 'custom-c': []
+    }));
+    store.set('custom_drills', JSON.stringify({
+        'cust_A_mine': {
+            1: [],
+            2: [[[400, 4283, 20, 0, 50, 1, 1, 2, 4, 'back']]],
+            3: [],
+            random: false
+        }
+    }));
+
+    S.initData();
+
+    assert.equal(S.currentDrills['cust_A_mine'][1].length, 1, 'level 1 is reachable');
+    assert.equal(S.currentDrills['cust_A_mine'][2].length, 0, 'and the old level is cleared');
+    // The repair is persisted, not only in memory: a reload must not undo it.
+    assert.equal(JSON.parse(store.get('custom_drills'))['cust_A_mine'][1].length, 1);
+
+    const resolved = S.resolveDrillLevel('cust_A_mine', 1);
+    assert.deepEqual([resolved.level, resolved.stars, resolved.stored], [1, 1, true]);
+    assert.ok(resolved.steps.length > 0);
+
+    store.clear();
 });

@@ -72,7 +72,6 @@ export const es = {
 
     // --- index.html: the control card and the footer ---
     label: {
-        difficulty: 'NIVEL DE DIFICULTAD',
         count: 'Cantidad',
         timeSeconds: 'Tiempo (s)',
         pauseSeconds: 'Pausa (s)',
@@ -81,31 +80,32 @@ export const es = {
         selectDestination: 'Elegir destino',
         drillNameMax40: 'Nombre (máx. 40)',
         runSetup: 'Ajustes de sesión',
-        level: 'Nivel',
         ballLevel: 'Dificultad',
         robotPosition: 'Posición del robot',
         mode: 'Modo',
-        levelShort: 'Niv {n}',
         positionShort: 'Pos {n}',
         repsShort: '{n} reps',
-        timeShort: '{n}s',
-        pauseShort: '{n}s'
+        timeShort: 'Tiempo {n}s',
+        pauseShort: 'Pausa {n}s',
+        starsHint: 'Más estrellas: más velocidad y efecto.'
     },
 
-    // --- index.html + main.js: la grilla de nueve posiciones del robot. Los
-    //     nombres son desde el punto de vista del JUGADOR, mirando al robot. ---
+    // --- index.html + main.js: la grilla de nueve posiciones del robot, como
+    //     la dibuja la app del fabricante: fondo arriba, la red abajo, y los
+    //     nombres desde el punto de vista del JUGADOR, mirando al robot. ---
     position: {
         net: 'Red',
-        hint: 'Los ejercicios se ajustan a esta posición.',
-        1: 'Atrás izquierda',
-        2: 'Atrás centro',
-        3: 'Atrás derecha',
-        4: 'Medio izquierda',
-        5: 'Medio centro',
-        6: 'Medio derecha',
-        7: 'Cerca de la red izquierda',
-        8: 'Cerca de la red centro',
-        9: 'Cerca de la red derecha'
+        you: 'Vos',
+        hint: 'Dónde está el robot, visto desde tu lado. El 8 es la posición normal.',
+        9: 'Fondo, izquierda',
+        8: 'Fondo, centro',
+        7: 'Fondo, derecha',
+        6: 'Medio, izquierda',
+        5: 'Medio, centro',
+        4: 'Medio, derecha',
+        3: 'Red, izquierda',
+        2: 'Red, centro',
+        1: 'Red, derecha'
     },
 
     mode: {

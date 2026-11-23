@@ -1,4 +1,4 @@
-import { 
+import {
     initData, 
     setLevel, 
     setMode, 
@@ -13,7 +13,10 @@ import {
     currentDrills,
     saveDrillsToStorage,
     selectedLevel,
-    runMode
+    runMode,
+    loadRunSetup,
+    saveRunSetup,
+    normalizeRunSetup
 } from './state.js';
 
 import { initStats } from './stats.js';
@@ -76,6 +79,12 @@ import { initI18n, applyI18n, t } from './i18n.js';
 // --- Initialization ---
 
 document.addEventListener('DOMContentLoaded', () => {
+    // `main.js` is also imported by tests/integration.html - which has no app
+    // shell - for the session-setup renderers. Booting there would register the
+    // service worker, and a successful registration never settles under
+    // --virtual-time-budget: the suite would hang instead of failing. One
+    // marker from the app's own document is the guard.
+    if (!document.getElementById('view-basic')) return;
     // First, and before anything renders: the drill list, the connection card
     // and every Settings row all label themselves with t(), so a language
     // decided here has to be decided before the first draw.
@@ -85,6 +94,9 @@ document.addEventListener('DOMContentLoaded', () => {
     initStats(); // seals any session a previous page left open
     renderDrillButtons();
     updateStatsUI();
+    // The remembered setup goes into the form before the first paint, so the
+    // collapsed row never shows the defaults and then jumps to the real values.
+    applyRunSetupToForm();
     renderRobotPosition();
     updateSetupSummary();
     setupEventListeners();
@@ -168,13 +180,10 @@ function setupEventListeners() {
         updateSetupSummary();
     });
 
-    // The collapsed setup line has to follow the three inputs it summarises.
-    // `input` rather than `change`: the number spinner and the keyboard both
-    // fire it, and the line is up on screen while the field is being edited.
-    for (const id of ['input-reps', 'input-time', 'input-pause']) {
-        const el = document.getElementById(id);
-        if (el) el.addEventListener('input', updateSetupSummary);
-    }
+    // The collapsed setup line and the three number fields it summarises. The
+    // clamping lives in `initRunSetupInputs()` so the suite can drive the real
+    // fields without booting the whole app.
+    initRunSetupInputs();
 
     document.addEventListener('connection-changed', () => {
         updateDrillButtonStates();
@@ -192,82 +201,163 @@ window.toggleMenu = toggleMenu;
 window.setTheme = setTheme;
 window.switchTab = switchTab;
 
-window.setLevel = (lvl, btn) => {
-    setLevel(lvl);
-    document.querySelectorAll('.lvl-dot').forEach(d => d.classList.remove('active'));
-    if(btn) btn.classList.add('active');
-    updateSetupSummary();
-};
+// --- The session setup: stars, mode, square, reps/time/pause ---------------
+//
+// Everything here paints from the model and writes to it; the DOM never decides
+// what the next run is. Stars and mode are live bindings from state.js, and the
+// three numbers are read through the same clamp that `initRunSetupInputs()`
+// writes back, so the field, the collapsed line and the runner cannot disagree.
 
-window.setMode = (mode, btn) => {
-    setMode(mode);
-    // Only the run-mode switch, never every .mode-option in the document: this
-    // used to clear the category picker inside the import/save-as modals too.
-    const group = btn ? btn.parentElement : document.querySelector('#session-setup .mode-switch');
-    group?.querySelectorAll('.mode-option').forEach(d => d.classList.remove('active'));
-    if(btn) btn.classList.add('active');
-    
-    const uiReps = document.getElementById('ui-reps');
-    const uiTime = document.getElementById('ui-time');
-    if(mode === 'reps') {
-        uiReps?.classList.remove('hidden');
-        uiTime?.classList.add('hidden');
-    } else {
-        uiReps?.classList.add('hidden');
-        uiTime?.classList.remove('hidden');
-    }
-    updateSetupSummary();
-};
+const NUMBER_FIELDS = { 'input-reps': 'reps', 'input-time': 'time', 'input-pause': 'pause' };
+
+/** The numbers the next run will use, whatever the fields currently say. */
+function readFormNumbers() {
+    const setup = normalizeRunSetup({
+        reps: document.getElementById('input-reps')?.value,
+        time: document.getElementById('input-time')?.value,
+        pause: document.getElementById('input-pause')?.value
+    });
+    // Only the three numbers: the stars and the mode are the model's, and a
+    // full setup object here would overwrite them with its defaults.
+    return { reps: setup.reps, time: setup.time, pause: setup.pause };
+}
+
+/** Move the star control to `stars`, in the class AND in the accessibility tree. */
+function paintLevel(stars) {
+    document.querySelectorAll('#session-setup .lvl-dot').forEach(btn => {
+        const on = Number(btn.dataset.stars) === stars;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+}
+
+/** The same for the reps/time switch, including which field is on screen. */
+function paintMode(mode) {
+    document.querySelectorAll('#session-setup .mode-switch .mode-option').forEach(btn => {
+        const on = btn.dataset.mode === mode;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    document.getElementById('ui-reps')?.classList.toggle('hidden', mode !== 'reps');
+    document.getElementById('ui-time')?.classList.toggle('hidden', mode !== 'time');
+}
 
 /**
- * The one line inside the collapsed "Session setup". The numbers are read from
- * the inputs, because those are the model for reps/time/pause; the level and
- * the mode are module state.
+ * Put the remembered setup into the form. Called once, on boot: the numbers are
+ * copied into the inputs because those are what the runner reads, and the two
+ * switches are painted from the model.
+ */
+export function applyRunSetupToForm() {
+    const setup = loadRunSetup();
+    const reps = document.getElementById('input-reps');
+    if (reps) reps.value = String(setup.reps);
+    const time = document.getElementById('input-time');
+    if (time) time.value = String(setup.time);
+    const pause = document.getElementById('input-pause');
+    if (pause) pause.value = setup.pause.toFixed(1);
+    paintLevel(selectedLevel);
+    paintMode(runMode);
+}
+
+/**
+ * Wire the three number fields.
+ *
+ * `input` keeps the collapsed line live while the field is being edited;
+ * `change` is where the value is clamped and written back, and it has to redraw
+ * the line too. Before this the summary kept whatever was typed - 9s - while the
+ * blur rewrote the field to 5.0 and the run used 5, so the collapsed row
+ * promised something the run would not do.
+ */
+export function initRunSetupInputs() {
+    for (const [id, field] of Object.entries(NUMBER_FIELDS)) {
+        const el = document.getElementById(id);
+        // Bound once: the suite calls this directly on its own stub, and the
+        // app calls it from setupEventListeners().
+        if (!el || el.dataset.runSetupBound) continue;
+        el.dataset.runSetupBound = '1';
+        el.addEventListener('input', updateSetupSummary);
+        el.addEventListener('change', () => {
+            const setup = readFormNumbers();
+            el.value = field === 'pause' ? setup.pause.toFixed(1) : String(setup[field]);
+            saveRunSetup({ stars: selectedLevel, mode: runMode, ...setup });
+            updateSetupSummary();
+        });
+    }
+}
+
+/**
+ * The one line inside the collapsed "Session setup".
+ *
+ * It states the next run in the player's words: the square, the stars, reps or
+ * time, and the pause. The three numbers are read through `normalizeRunSetup`,
+ * so a field that is mid-edit or holding junk shows what the run will actually
+ * use rather than what was typed.
+ *
+ * Each label is glued to its number with a non-breaking space. Below 500px the
+ * line is allowed to wrap rather than ellipsise, and without the glue it broke
+ * between "Pausa" and "0.0s" - a value on its own line with its label on the
+ * one above it.
  */
 export function updateSetupSummary() {
     const el = document.getElementById('setup-values');
     if (!el) return;
 
-    const reps = document.getElementById('input-reps')?.value || '10';
-    const secs = document.getElementById('input-time')?.value || '60';
-    const pause = document.getElementById('input-pause')?.value || '0.0';
+    const setup = readFormNumbers();
     const amount = runMode === 'time'
-        ? t('label.timeShort', { n: secs })
-        : t('label.repsShort', { n: reps });
+        ? t('label.timeShort', { n: setup.time })
+        : t('label.repsShort', { n: setup.reps });
+    const glued = (text) => String(text).replace(/ /g, '\u00a0');
 
     el.textContent = [
-        t('label.positionShort', { n: getRobotPosition() }),
-        t('label.levelShort', { n: selectedLevel }),
-        amount,
-        t('label.pauseShort', { n: pause })
+        glued(t('label.positionShort', { n: getRobotPosition() })),
+        glued('★'.repeat(selectedLevel)),
+        glued(amount),
+        glued(t('label.pauseShort', { n: setup.pause.toFixed(1) }))
     ].join(' · ');
 }
 
 /**
  * Paint the robot's square. The numbers are the model; this only moves the
- * `active` class and the name underneath, so the DOM is never the source of
- * truth for where the robot is standing.
+ * `active` class, the name underneath and each square's accessible name, so the
+ * DOM is never the source of truth for where the robot is standing.
  */
 export function renderRobotPosition() {
     const position = getRobotPosition();
 
     document.querySelectorAll('#position-grid .pos-cell').forEach(cell => {
-        const isActive = Number(cell.dataset.pos) === position;
+        const square = Number(cell.dataset.pos);
+        const isActive = square === position;
         cell.classList.toggle('active', isActive);
         cell.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        // The number AND the name. The visible label is the number, so a
+        // voice-control user says "9" (WCAG 2.5.3 Label in Name), and the name
+        // is what tells a screen reader where that square is. Built here rather
+        // than with data-i18n-attr because it needs both halves at once.
+        cell.setAttribute('aria-label', `${square} · ${t(`position.${square}`)}`);
     });
 
     const name = document.getElementById('position-name');
     if (name) name.textContent = t(`position.${position}`);
 }
 
+window.setLevel = (lvl) => {
+    const stars = setLevel(lvl);
+    paintLevel(stars);
+    updateSetupSummary();
+};
+
+window.setMode = (mode) => {
+    const next = setMode(mode);
+    paintMode(next);
+    updateSetupSummary();
+};
+
 window.setRobotPosition = (value) => {
+    // The store keeps a copy in module state, so a refused localStorage write
+    // still leaves the grid, the summary and the next run on the tapped square.
     const position = persistRobotPosition(value);
     renderRobotPosition();
     updateSetupSummary();
-    // The editor's Test button and the runner both read this on their next
-    // ball, so a screen that is still open has to be told it changed.
-    document.dispatchEvent(new CustomEvent('robot-position-changed', { detail: { position } }));
     return position;
 };
 

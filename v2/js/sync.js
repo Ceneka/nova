@@ -21,6 +21,10 @@
  * `nova_account` and `nova_api_base` are excluded for the obvious reasons: one
  * is the credential used to talk to the server, the other points at it.
  *
+ * `nova_robot_square` and `nova_run_setup` are excluded too: they describe the
+ * table and the session in front of you, not content worth carrying to another
+ * phone (see LOCAL_ONLY_KEYS).
+ *
  * Nothing in this module runs unless somebody is signed in and asks for it.
  */
 
@@ -46,12 +50,28 @@ export const SYNC_KEYS = [
     'nova_active_session',
     'nova_lang',
     'nova_theme_pref',
-    'nova_last_played',
-    'nova_robot_position'
+    'nova_last_played'
 ];
 
-/** Keys that must never leave the device, restated so the pairing is visible. */
-export const LOCAL_ONLY_KEYS = ['nova_ai_config', 'nova_account', 'nova_api_base'];
+/**
+ * Keys that never travel, restated so the pairing is visible.
+ *
+ * The first three are credentials or a pointer at the server. The last two are
+ * the session's physical setup and belong to the TABLE, not to the person: a
+ * restore made at another table would silently re-aim and re-scale every drill,
+ * and the collapsed summary is the only place that would say so. An older
+ * backup that still carries `nova_robot_position` is ignored rather than
+ * converted - that key is not on the list any more, and a square from somebody
+ * else's table is not a preference to inherit. The device's own old value is
+ * migrated once by `getRobotPosition()`.
+ */
+export const LOCAL_ONLY_KEYS = [
+    'nova_ai_config',
+    'nova_account',
+    'nova_api_base',
+    'nova_robot_square',
+    'nova_run_setup'
+];
 
 const LAST_SYNC_KEY = 'nova_last_sync';
 

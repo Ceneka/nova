@@ -57,7 +57,6 @@ export const en = {
 
     // --- index.html + ui.js: the control card and the footer ---
     label: {
-        difficulty: 'DIFFICULTY LEVEL',
         count: 'Count',
         timeSeconds: 'Time (s)',
         pauseSeconds: 'Pause (s)',
@@ -66,33 +65,34 @@ export const en = {
         selectDestination: 'Select Destination',
         drillNameMax40: 'Drill Name (Max 40)',
         // The collapsed session-setup row. The "short" forms are one line of
-        // prose ("Pos 2 · Lvl 1 · Reps 10 · 0.0s"), not field labels.
+        // prose ("Pos 8 · ★★ · Reps 10 · Pause 0.0s"), not field labels.
         runSetup: 'Session setup',
-        level: 'Level',
         ballLevel: 'Difficulty',
         robotPosition: 'Robot position',
         mode: 'Mode',
-        levelShort: 'Lvl {n}',
         positionShort: 'Pos {n}',
         repsShort: 'Reps {n}',
         timeShort: 'Time {n}s',
-        pauseShort: '{n}s'
+        pauseShort: 'Pause {n}s',
+        starsHint: 'More stars: more speed and spin.'
     },
 
-    // --- index.html + main.js: the nine-square robot position grid. The names
-    //     are from the PLAYER's view, looking across the table at the robot. ---
+    // --- index.html + main.js: the nine-square robot position grid, drawn the
+    //     way the manufacturer's app draws it: back edge at the top, the net at
+    //     the bottom, and the names from the PLAYER's view across the net. ---
     position: {
         net: 'Net',
-        hint: 'Drills adjust to this position.',
-        1: 'Back left',
-        2: 'Back center',
-        3: 'Back right',
-        4: 'Middle left',
-        5: 'Middle center',
-        6: 'Middle right',
-        7: 'Near net left',
-        8: 'Near net center',
-        9: 'Near net right'
+        you: 'You',
+        hint: 'Where the robot stands, seen from your end. 8 is the standard position.',
+        9: 'Back, left',
+        8: 'Back, center',
+        7: 'Back, right',
+        6: 'Middle, left',
+        5: 'Middle, center',
+        4: 'Middle, right',
+        3: 'Near net, left',
+        2: 'Near net, center',
+        1: 'Near net, right'
     },
 
     mode: {

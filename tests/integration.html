@@ -68,6 +68,87 @@
     </header>
     <div class="settings-body" id="ai-body"></div>
 </div></div>
+<!-- The real session-setup panel, in miniature: tests/integration.html does not
+     load index.html (that is tools/check-app.mjs's job), but main.js IS imported
+     below for the four renderers the panel is built from, so the panel's ids and
+     data attributes have to exist here. A check further down pins these ids
+     against the real index.html so the copy cannot drift silently. `open`
+     because a closed <details> has no geometry to measure. -->
+<section class="session-card" id="session-card">
+    <details class="session-setup" id="session-setup" open>
+        <summary class="setup-summary" data-i18n-attr="aria-label:label.runSetup">
+            <span class="setup-title" data-i18n="label.runSetup">Session setup</span>
+            <span class="setup-values" id="setup-values"></span>
+            <svg class="setup-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </summary>
+        <div class="setup-panel">
+            <div class="setup-field position-field">
+                <div class="position-copy">
+                    <span class="setup-field-label" data-i18n="label.robotPosition">Robot position</span>
+                    <span class="position-name" id="position-name">Back, center</span>
+                    <span class="position-hint" data-i18n="position.hint">Where the robot stands, seen from your end. 8 is the standard position.</span>
+                </div>
+                <div class="position-widget">
+                    <div class="position-grid" id="position-grid" role="group"
+                         data-i18n-attr="aria-label:label.robotPosition">
+                        <button type="button" class="pos-cell" data-pos="9" onclick="setRobotPosition(9)">9</button>
+                        <button type="button" class="pos-cell" data-pos="8" data-standard onclick="setRobotPosition(8)">8</button>
+                        <button type="button" class="pos-cell" data-pos="7" onclick="setRobotPosition(7)">7</button>
+                        <button type="button" class="pos-cell" data-pos="6" onclick="setRobotPosition(6)">6</button>
+                        <button type="button" class="pos-cell" data-pos="5" onclick="setRobotPosition(5)">5</button>
+                        <button type="button" class="pos-cell" data-pos="4" onclick="setRobotPosition(4)">4</button>
+                        <button type="button" class="pos-cell" data-pos="3" onclick="setRobotPosition(3)">3</button>
+                        <button type="button" class="pos-cell" data-pos="2" onclick="setRobotPosition(2)">2</button>
+                        <button type="button" class="pos-cell" data-pos="1" onclick="setRobotPosition(1)">1</button>
+                    </div>
+                    <span class="position-net" data-i18n="position.net">Net</span>
+                    <span class="position-you" data-i18n="position.you">You</span>
+                </div>
+            </div>
+
+            <div class="setup-field setup-field-stars" id="grp-difficulty">
+                <div class="setup-field-head">
+                    <span class="setup-field-label" data-i18n="label.ballLevel">Difficulty</span>
+                    <div class="level-select stars" role="radiogroup"
+                         data-i18n-attr="aria-label:label.ballLevel">
+                        <button type="button" class="lvl-dot active" role="radio" aria-checked="true"
+                                data-stars="1" onclick="setLevel(1, this)" data-i18n-attr="aria-label:a11y.star1">★</button>
+                        <button type="button" class="lvl-dot" role="radio" aria-checked="false"
+                                data-stars="2" onclick="setLevel(2, this)" data-i18n-attr="aria-label:a11y.star2">★★</button>
+                        <button type="button" class="lvl-dot" role="radio" aria-checked="false"
+                                data-stars="3" onclick="setLevel(3, this)" data-i18n-attr="aria-label:a11y.star3">★★★</button>
+                    </div>
+                </div>
+                <span class="setup-hint" data-i18n="label.starsHint">More stars: more speed and spin.</span>
+            </div>
+
+            <div class="setup-field">
+                <span class="setup-field-label" id="mode-label" data-i18n="label.mode">Mode</span>
+                <div class="mode-switch" role="radiogroup" aria-labelledby="mode-label">
+                    <button type="button" class="mode-option active" role="radio" aria-checked="true"
+                            data-mode="reps" onclick="setMode('reps', this)" data-i18n="mode.reps">Reps</button>
+                    <button type="button" class="mode-option" role="radio" aria-checked="false"
+                            data-mode="time" onclick="setMode('time', this)" data-i18n="mode.time">Time</button>
+                </div>
+            </div>
+
+            <div class="controls-row">
+                <div class="control-pill" id="ui-reps">
+                    <label for="input-reps" data-i18n="label.count">Count</label>
+                    <input type="number" id="input-reps" value="10" min="1" max="200" step="1">
+                </div>
+                <div class="control-pill hidden" id="ui-time">
+                    <label for="input-time" data-i18n="label.timeSeconds">Time (s)</label>
+                    <input type="number" id="input-time" value="60" min="1" max="600" step="1">
+                </div>
+                <div class="control-pill">
+                    <label for="input-pause" data-i18n="label.pauseSeconds">Pause (s)</label>
+                    <input type="number" id="input-pause" value="0.0" min="0" max="5" step="0.1">
+                </div>
+            </div>
+        </div>
+    </details>
+</section>
 <div class="container" id="harness-main"><div class="settings-card"><div id="status-text">Disconnected</div><button id="btn-connect" class="btn-connect">Connect</button></div><div class="footer-row"><button class="stats-link" id="harness-stats-link" onclick="window.openStatsFromDrills()"><span id="stats-display"></span></button></div></div>
 <div id="view-ia" class="drill-list hidden"></div>
 <div id="toast"></div><div id="log" class="log-box"></div>
@@ -78,7 +159,7 @@ import { initData, currentDrills, userCustomDrills, importCustomDrills, exportCu
 import { openEditor, closeEditor, saveDrillChanges, insertPresetIntoDrill } from '../../v2/js/editor.js';
 import * as P from '../../v2/js/presets.js';
 import { B, normalizeBall, makeBall, freqToBpm, applyStarLevel } from '../../v2/js/ball.js';
-import { getRobotPosition, setRobotPosition, normalizePosition, applyRobotPosition, positionRow, positionCol } from '../../v2/js/robotPosition.js';
+import { getRobotPosition, setRobotPosition, forgetRobotPosition, normalizePosition, migrateLegacyPosition, applyRobotPosition, positionRow, positionCol, STORAGE_KEY, LEGACY_STORAGE_KEY } from '../../v2/js/robotPosition.js';
 import { asciiSlug, drillKeyName } from '../../v2/js/utils.js';
 import { DEFAULT_DRILLS, CATEGORIES } from '../../v2/js/constants.js';
 import { bleState, connectDevice, setConnectTimeouts } from '../../v2/js/bluetooth.js';
@@ -102,6 +183,12 @@ import * as S from '../../v2/js/stats.js';
 import { t, setLang, getLang, initI18n, detectLang, applyI18n, drillDisplayName, axisLabel, LANGUAGES } from '../../v2/js/i18n.js';
 import { en } from '../../v2/js/locales/en.js';
 import { es } from '../../v2/js/locales/es.js';
+// The app's entry point, imported for the session-setup renderers alone. Its
+// own DOMContentLoaded handler refuses to boot on a page with no drill list
+// (`#view-basic`), deliberately: booting here would register the service worker
+// and a successful registration never settles under --virtual-time-budget, so
+// the suite would hang instead of failing.
+import * as MAIN from '../../v2/js/main.js';
 
 const results = [];
 const report = () => {
@@ -3386,17 +3473,154 @@ ok('the editor labels are translated as well', (() => {
 })());
 
 /* --- robot position and difficulty stars --- */
-localStorage.removeItem('nova_robot_position');
-eq('robot position defaults to the standard back-centre square', getRobotPosition(), 2);
-eq('square 7 is near-net left', [positionRow(7), positionCol(7)], [2, 0]);
-eq('square 3 is back-right', [positionRow(3), positionCol(3)], [0, 2]);
-eq('a junk position falls back rather than inventing a square', normalizePosition('junk'), 2);
+// The block above leaves the page in Spanish; the strings asserted here are the
+// English ones unless the check says otherwise.
+setLang('en');
+localStorage.removeItem(STORAGE_KEY);
+localStorage.removeItem(LEGACY_STORAGE_KEY);
+forgetRobotPosition();
+eq('robot position defaults to the standard back-centre square', getRobotPosition(), 8);
+eq('square 9 is back-left and square 7 is back-right',
+   [[positionRow(9), positionCol(9)], [positionRow(7), positionCol(7)]],
+   [[0, 0], [0, 2]]);
+eq('square 3 is near-net left and square 1 is near-net right',
+   [[positionRow(3), positionCol(3)], [positionRow(1), positionCol(1)]],
+   [[2, 0], [2, 2]]);
+eq('a junk position falls back rather than inventing a square', normalizePosition('junk'), 8);
+eq('and 0 is not square 1', normalizePosition(0), 8);
 setRobotPosition(9);
 eq('choosing a square is remembered', getRobotPosition(), 9);
-localStorage.removeItem('nova_robot_position');
+setRobotPosition(8);
+localStorage.removeItem(STORAGE_KEY);
+
+/* the grid as drawn: the manufacturer's numbering, back edge at the top */
+const gridCells = [...document.querySelectorAll('#position-grid .pos-cell')];
+eq('the grid is 9 8 7 / 6 5 4 / 3 2 1, back edge first',
+   gridCells.map(c => c.dataset.pos).join(' '), '9 8 7 6 5 4 3 2 1');
+ok('the standard square is marked', gridCells.find(c => c.hasAttribute('data-standard'))?.dataset.pos === '8');
+ok('the net is drawn below the grid and the player under it',
+   document.querySelector('.position-net')?.nextElementSibling?.className === 'position-you',
+   document.querySelector('.position-widget')?.innerHTML.slice(-160));
+ok('every square is a 44px tap target',
+   gridCells.every(c => c.getBoundingClientRect().width >= 44 && c.getBoundingClientRect().height >= 44),
+   gridCells.map(c => `${c.getBoundingClientRect().width}x${c.getBoundingClientRect().height}`).join(' '));
+
+MAIN.renderRobotPosition();
+const cell8 = gridCells.find(c => c.dataset.pos === '8');
+const cell3 = gridCells.find(c => c.dataset.pos === '3');
+eq('the active square is pressed', cell8.getAttribute('aria-pressed'), 'true');
+eq('and the others are not', cell3.getAttribute('aria-pressed'), 'false');
+ok('a square’s accessible name carries its number AND its name',
+   cell3.getAttribute('aria-label') === '3 · Near net, left', cell3.getAttribute('aria-label'));
+eq('the name under the grid follows the model',
+   document.getElementById('position-name').textContent, 'Back, center');
+window.setRobotPosition(3);
+eq('moving the robot renames it', document.getElementById('position-name').textContent, 'Near net, left');
+eq('and moves the pressed square', cell3.getAttribute('aria-pressed'), 'true');
+window.setRobotPosition(8);
+
+/* the star control is a real radiogroup of real buttons */
+ok('the stars are a radiogroup', document.querySelector('.level-select').getAttribute('role') === 'radiogroup');
+const starButtons = [...document.querySelectorAll('.level-select .lvl-dot')];
+eq('of three real buttons', starButtons.map(b => b.tagName).join(' '), 'BUTTON BUTTON BUTTON');
+eq('each one is a radio with a checked state',
+   starButtons.map(b => b.getAttribute('role') + ':' + b.getAttribute('aria-checked')).join(' '),
+   'radio:true radio:false radio:false');
+starButtons[1].click();
+eq('tapping the second star moves the checked state',
+   starButtons.map(b => b.getAttribute('aria-checked')).join(' '), 'false true false');
+eq('and the class follows it',
+   starButtons.map(b => b.classList.contains('active') ? '1' : '0').join(''), '010');
+window.setLevel(1, starButtons[0]);
+eq('a programmatic change updates the tree too, not only the colour',
+   starButtons.map(b => b.getAttribute('aria-checked')).join(' '), 'true false false');
+ok('every star is a 44px tap target',
+   starButtons.every(b => b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44),
+   starButtons.map(b => `${b.getBoundingClientRect().width}x${b.getBoundingClientRect().height}`).join(' '));
+ok('the stars have a one-line explanation',
+   /float|speed/i.test(document.querySelector('.setup-hint').textContent));
+
+/* the reps/time switch is the same shape */
+const modeButtons = [...document.querySelectorAll('#session-setup .mode-switch .mode-option')];
+eq('the run mode is two real radio buttons', modeButtons.map(b => b.tagName + ':' + b.dataset.mode).join(' '),
+   'BUTTON:reps BUTTON:time');
+modeButtons[1].click();
+eq('choosing Time checks it and shows the seconds field',
+   [modeButtons[1].getAttribute('aria-checked'), modeButtons[0].getAttribute('aria-checked'),
+    document.getElementById('ui-time').classList.contains('hidden')],
+   ['true', 'false', false]);
+ok('and both options are 44px tall', modeButtons.every(b => b.getBoundingClientRect().height >= 44),
+   modeButtons.map(b => `${b.getBoundingClientRect().height}`).join(' '));
+window.setMode('reps', modeButtons[0]);
+
+/* the collapsed line states the next run, with the numbers the run will use */
+// The labels are glued to their numbers with NBSP so a wrapped line never
+// separates "Pausa" from "0.0s"; the assertions compare the readable form.
+const summaryText = () => document.getElementById('setup-values').textContent.replace(/\u00a0/g, ' ');
+window.setRobotPosition(8);
+window.setLevel(2);
+document.getElementById('input-reps').value = '10';
+document.getElementById('input-pause').value = '0.0';
+MAIN.updateSetupSummary();
+eq('the summary names the square, the stars, the count and the pause',
+   summaryText(), 'Pos 8 · ★★ · Reps 10 · Pause 0.0s');
+window.setMode('time', modeButtons[1]);
+document.getElementById('input-time').value = '60';
+MAIN.updateSetupSummary();
+eq('time mode says which number is the duration', summaryText(),
+   'Pos 8 · ★★ · Time 60s · Pause 0.0s');
+ok('the pause is labelled, not a bare number', /Pause 0\.0s/.test(summaryText()));
+ok('each label is glued to its number, so a wrapped line never orphans a value',
+   document.getElementById('setup-values').textContent.split(' · ').every(part => !/ /.test(part)),
+   document.getElementById('setup-values').textContent);
+
+document.getElementById('input-pause').value = '-3';
+window.setMode('reps', modeButtons[0]);
+MAIN.updateSetupSummary();
+eq('the summary shows the CLAMPED pause the run will use, not what was typed',
+   summaryText(), 'Pos 8 · ★★ · Reps 10 · Pause 0.0s');
+document.getElementById('input-reps').value = '0';
+MAIN.updateSetupSummary();
+eq('and a zero count reads as the one rep the runner falls back to',
+   summaryText(), 'Pos 8 · ★★ · Reps 1 · Pause 0.0s');
+
+/* the field is rewritten to the clamped value on change, and the line follows */
+MAIN.initRunSetupInputs();
+document.getElementById('input-pause').value = '9';
+document.getElementById('input-pause').dispatchEvent(new Event('change', { bubbles: true }));
+eq('leaving the pause field rewrites it to the clamped value',
+   document.getElementById('input-pause').value, '5.0');
+eq('and the collapsed line is redrawn at the same time',
+   summaryText(), 'Pos 8 · ★★ · Reps 1 · Pause 5.0s');
+document.getElementById('input-reps').value = '0';
+document.getElementById('input-reps').dispatchEvent(new Event('change', { bubbles: true }));
+eq('a zero count is repaired to 1', document.getElementById('input-reps').value, '1');
+
+/* the setup is remembered across a reload */
+window.setLevel(3);
+window.setMode('time');
+document.getElementById('input-time').value = '90';
+document.getElementById('input-time').dispatchEvent(new Event('change', { bubbles: true }));
+const remembered = JSON.parse(localStorage.getItem('nova_run_setup'));
+eq('stars, mode and numbers are all stored',
+   [remembered.stars, remembered.mode, remembered.time], [3, 'time', 90]);
+MAIN.applyRunSetupToForm();
+eq('and reapplied to the form',
+   [document.querySelector('.lvl-dot[data-stars="3"]').getAttribute('aria-checked'),
+    modeButtons[1].getAttribute('aria-checked'),
+    document.getElementById('input-time').value],
+   ['true', 'true', '90']);
+window.setLevel(1);
+window.setMode('reps');
+localStorage.removeItem('nova_run_setup');
+
+/* the manufactured numbering, as a pure function, is the migration's contract */
+eq('the old numbering is the new one rotated 180 degrees',
+   [2, 7, 3, 9].map(n => migrateLegacyPosition(n)), [8, 3, 7, 1]);
+eq('and junk is not migrated into a square', migrateLegacyPosition('garbage'), null);
 
 const serveBase = makeBall({ speed: 4, spin: 1.5, type: 'back', height: -35, drop: 0, bpm: 60, reps: 1 });
-const fromNearLeft = applyRobotPosition(serveBase, 7);
+const fromNearLeft = applyRobotPosition(serveBase, 3);
 ok('a near-net left square aims right, lower and slower',
    fromNearLeft[B.DROP] > serveBase[B.DROP]
    && fromNearLeft[B.HEIGHT] > serveBase[B.HEIGHT]
@@ -3404,7 +3628,7 @@ ok('a near-net left square aims right, lower and slower',
    `${fromNearLeft[B.DROP]} / ${fromNearLeft[B.HEIGHT]} / ${fromNearLeft[B.SPEED]}`);
 ok('a two-bounce serve stays below the table line from every square',
    [1, 5, 9].every(pos => applyRobotPosition(serveBase, pos)[B.HEIGHT] < 0));
-ok('position 2 leaves the stored ball byte-for-byte', applyRobotPosition(serveBase, 2).join('|') === serveBase.join('|'));
+ok('position 8 leaves the stored ball byte-for-byte', applyRobotPosition(serveBase, 8).join('|') === serveBase.join('|'));
 
 const starred = applyStarLevel(serveBase, 3);
 ok('three stars are the same ball, faster and with more spin',
@@ -3421,6 +3645,24 @@ delete currentDrills['__test_levels'];
 const factory = resolveDrillLevel('push(b)', 2);
 eq('a factory drill keeps its stored level and no star modifier',
    [factory.level, factory.stars, factory.stored], [2, 1, true]);
+
+/* the harness copy of the panel must not drift from the real one */
+const realSetup = /<details class="session-setup"[\s\S]*?<\/details>/.exec(indexHtml)?.[0] || '';
+const idsIn = (html) => [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+const missingIds = idsIn(realSetup).filter(id => !document.getElementById(id));
+ok('the session-setup stub carries every id the real panel has',
+   idsIn(realSetup).length > 5 && missingIds.length === 0, missingIds.join(', ') || idsIn(realSetup).join(', '));
+ok('the real panel is numbered 9 8 7 / 6 5 4 / 3 2 1, back edge first',
+   idsIn(realSetup).includes('position-grid') &&
+   [.../id="position-grid"[\s\S]*?<\/div>/.exec(realSetup)[0].matchAll(/data-pos="(\d)"/g)].map(m => m[1]).join(' ') === '9 8 7 6 5 4 3 2 1');
+ok('the real widget draws the net below the grid and the player under it',
+   /id="position-grid"[\s\S]*?<\/div>\s*<span class="position-net"[\s\S]*?<\/span>\s*<span class="position-you"/.test(realSetup));
+ok('the real standard square carries the marker, and it is 8',
+   /data-pos="8"[^>]*data-standard/.test(realSetup));
+ok('the real stars are buttons with radio semantics',
+   /role="radiogroup"[\s\S]*?role="radio" aria-checked="true"/.test(realSetup));
+ok('the three number fields are labelled with for/id pairs',
+   ['input-reps', 'input-time', 'input-pause'].every(id => new RegExp(`for="${id}"`).test(realSetup)));
 
 // Leave the app in English, which is what the rest of this page assumes.
 localStorage.removeItem('nova_lang');
