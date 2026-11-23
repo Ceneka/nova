@@ -17,6 +17,8 @@
  *
  * So every capture here waits for the page to be genuinely still, by awaiting
  * the animations the browser says are running, and then waiting again anyway.
+ * The one exception is the countdown, whose ring animation IS the screen being
+ * photographed; `captureCountdown()` says why and what it waits for instead.
  *
  * ## The other trap
  *
@@ -39,9 +41,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = process.argv[2] || 'http://127.0.0.1:8123/v2';
 const PORT = process.env.CDP_PORT || 9222;
 
-// The shapes the README already uses, so its table does not change.
-const PHONE = { width: 600, height: 1280 };
-const EDITOR = { width: 600, height: 1560 };
+// A real phone viewport, the same 430x932 the browser suite uses - all three
+// images, so the README shows what a player actually holds. The editor is a
+// modal with its own scroller; at 932 the header, the ball card and the footer
+// that saves it are the screen a thumb sees.
+const PHONE = { width: 430, height: 932 };
+const EDITOR = PHONE;
 
 const targets = await (await fetch(`http://127.0.0.1:${PORT}/json/new?about:blank`, { method: 'PUT' })).json();
 const ws = new WebSocket(targets.webSocketDebuggerUrl);
@@ -86,6 +91,11 @@ async function freshLoad(width, height) {
     await evaluate(`(async () => {
         for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
         for (const k of await caches.keys()) if (k.startsWith('nova-shell-')) await caches.delete(k);
+        // The README pictures are English and the standard theme regardless of
+        // the machine that runs this. A language or theme left in a reused
+        // profile would otherwise silently change all three images.
+        localStorage.setItem('nova_lang', 'en');
+        localStorage.setItem('nova_theme_pref', 'standard');
     })()`);
     await send('Page.reload', { ignoreCache: true });
     await new Promise(r => setTimeout(r, 1500));
@@ -102,22 +112,63 @@ const settle = () => evaluate(`(async () => {
     return true;
 })()`);
 
+const write = (file, data) => {
+    const out = path.join(ROOT, 'images', file);
+    fs.writeFileSync(out, Buffer.from(data, 'base64'));
+    console.log(`  ${file.padEnd(14)} ${fs.statSync(out).size} bytes`);
+};
+
 const capture = async (name, file) => {
     await settle();
     await new Promise(r => setTimeout(r, 250));
     const shot = await send('Page.captureScreenshot', { format: 'png' });
-    const out = path.join(ROOT, 'images', file);
-    fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
-    console.log(`  ${file.padEnd(14)} ${fs.statSync(out).size} bytes`);
+    write(file, shot.data);
+};
+
+/**
+ * The countdown cannot use settle(), and that is not a detail.
+ *
+ * `.run-countdown .progress` is the countdown itself: a 4s CSS animation that
+ * drains the ring. `settle()` awaits `document.getAnimations()`, so it would
+ * sit out the whole countdown and then photograph the RUNNING screen - which
+ * is how a "countdown" screenshot without a 4 on it got committed once. Here
+ * we wait for the one thing that has to be finished before the shutter - the
+ * overlay's 0.25s opacity transition - observe that the run is still in its
+ * countdown state, and shoot immediately. The ring is meant to be mid-drain.
+ */
+const captureCountdown = async (file) => {
+    const ready = await evaluate(`(async () => {
+        const overlay = document.getElementById('run-overlay');
+        const ui = document.getElementById('run-ui');
+        const deadline = performance.now() + 3000;
+        while (performance.now() < deadline) {
+            const opaque = Number(getComputedStyle(overlay).opacity) === 1;
+            if (opaque && ui.classList.contains('run-countdown')) return true;
+            await new Promise(r => setTimeout(r, 50));
+        }
+        return false;
+    })()`);
+    if (!ready) throw new Error('the countdown overlay never settled');
+    await new Promise(r => setTimeout(r, 120));
+    const shot = await send('Page.captureScreenshot', { format: 'png' });
+    write(file, shot.data);
 };
 
 const SHOTS = [
     {
-        name: 'the drill list',
+        name: 'the drill list, session setup open',
         file: 'main.png',
         size: PHONE,
         async run() {
-            await evaluate('scrollTo(0,0); document.getElementById("theme-menu").classList.remove("open")');
+            await evaluate(`(() => {
+                scrollTo(0, 0);
+                document.getElementById('theme-menu').classList.remove('open');
+                // The setup is a native <details>; the grid and the stars are
+                // what tell a reader what the app can do, so it is open.
+                document.getElementById('session-setup').open = true;
+                window.setRobotPosition(8);
+                window.setLevel(1);
+            })()`);
         }
     },
     {
@@ -132,6 +183,7 @@ const SHOTS = [
         name: 'the countdown',
         file: 'countdown.png',
         size: PHONE,
+        capture: captureCountdown,
         async run() {
             // The countdown needs no robot: startSequence() runs the UI and the
             // packet only goes out when the user connects one.
@@ -144,7 +196,8 @@ for (const shot of SHOTS) {
     console.log(shot.name);
     await freshLoad(shot.size.width, shot.size.height);
     await shot.run();
-    await capture(shot.name, shot.file);
+    if (shot.capture) await shot.capture(shot.file);
+    else await capture(shot.name, shot.file);
     await evaluate('stopRun(); closeEditor()').catch(() => {});
 }
 

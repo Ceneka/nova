@@ -72,6 +72,7 @@ v2/                 THE APP. Nothing outside this directory is part of it.
     robotPosition.js  the nine-square robot grid and its ball compensation
     playback.js       the one funnel: stars, mirror, square, table trim
     ui.js             drill lists, tabs, drag-and-drop, session summary
+    favourites.js     the editor star and the cross-category Favourites view
     bluetooth.js      Web Bluetooth + the wire packet format
     cloud.js          share-code upload/download
     account.js        sign-in (redirect + PKCE) and authenticated fetch
@@ -1436,7 +1437,7 @@ that needed care:
   verbatim. `ui.js`, `editor.js` and `statsUi.js` each used to have their own
   copy of this; they now share the one in `i18n.js`, which is why switching
   language re-labels all three at once. The suite asserts the English output
-  is byte-for-byte what it always was, for all 30 factory drills.
+  is byte-for-byte what it always was, for all 34 factory drills.
 - **Preset axis labels are stored inside the preset.** `standardPlacements()`
   and `standardDepths()` still write the canonical English `BH` / `Center` /
   `FH`, and `axisLabel()` translates them **for the read-only chips only** —
@@ -1489,7 +1490,7 @@ Three consequences that are easy to undo by accident:
 - **The Spanish factory label carries a space before the side token**
   (`drill.side.b` is `" (Rev.)"`, so `push(b)` reads "Saque (Rev.)") and
   `drill.stroke.drive` is "Drive", not "Golpe". The English tokens must stay
-  byte-for-byte, because the suite pins all 30 labels.
+  byte-for-byte, because the suite pins all 34 labels.
 - **"Serie" is the SET, "ronda" is the round.** The run screen prints both at
   once (the unit under the count and `Serie 1/3` in the header), so they cannot
   share a word: `run.unitSeries` is `rondas` in Spanish, `run.setsLabel` and
@@ -2517,13 +2518,13 @@ belong on somebody else's *server* either.
 ## Tests
 
 ```bash
-node --test tests/*.test.mjs            # 195 unit tests, no dependencies
+node --test tests/*.test.mjs            # 198 unit tests, no dependencies
 # or, both gates plus the browser suite, in one command:
 tools/run-checks.sh
 PORT=8361 tools/run-checks.sh           # default 8123; see below
 ```
 
-Browser integration (1175 checks, needs the HTTP server above):
+Browser integration (1213 checks, needs the HTTP server above):
 
 ```bash
 google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
