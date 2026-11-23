@@ -908,7 +908,10 @@ const must = [
     // floating controls must never touch, and the title must stay centred.
     [settingsState.screens <= 1.05, `settings lands in one screen (${settingsState.screens})`],
     [settingsState.groups === 10, 'settings is ten collapsible groups (Training is the wave-1 addition)'],
-    [settingsState.open === 2, 'only the two common groups are expanded'],
+    // One open group, not two: Language moved behind its own summary when the
+    // Training group pushed the screen to 1.11 of a 430x932 phone. Appearance
+    // alone measures 0.996, so the footer is on the first screen.
+    [settingsState.open === 1, 'only Appearance is expanded on arrival'],
     [settingsState.smallestRow >= 44, 'every settings row is a usable tap target'],
     [overflows.length === 0, `no screen has a box past the edge (${overflows[0] || 'all clean'})`],
     // The wave-1 surfaces: the session setup, the run screen in all five

@@ -115,13 +115,13 @@ function renderPresetSheet() {
                     <div class="preset-name">${esc(presetDisplayName(p))}</div>
                     <div class="preset-sub">${esc(describePreset(p))} &middot; ${t('unit.countCombinations', { n: count })}</div>
                 </div>
-                <button class="preset-edit-btn" onclick="window.openPresetEditor('${p.id}')" title="${t('preset.editTitle')}" aria-label="${t('preset.editTitle')}">${ICON_EDIT}</button>
+                <button class="preset-edit-btn" data-preset-act="edit" title="${t('preset.editTitle')}" aria-label="${t('preset.editTitle')}">${ICON_EDIT}</button>
             </div>
             ${chips.length ? `<div class="preset-chips">${chips.join('')}</div>` : ''}
             <div class="preset-actions">
-                <button class="btn-preset-add" ${dis} title="${esc(title)}" onclick="window.handleInsertPreset('${p.id}','single')">${t('preset.addBallOne')}</button>
-                <button class="btn-preset-add" ${dis} title="${esc(title)}" onclick="window.handleInsertPreset('${p.id}','variants')">${t('preset.addVariants', { n: count })}</button>
-                <button class="btn-preset-add solid" ${disSeq} title="${esc(seqTitle)}" onclick="window.handleInsertPreset('${p.id}','sequence')">${t('preset.addSequence', { n: count })}</button>
+                <button class="btn-preset-add" data-preset-act="single" ${dis} title="${esc(title)}">${t('preset.addBallOne')}</button>
+                <button class="btn-preset-add" data-preset-act="variants" ${dis} title="${esc(title)}">${t('preset.addVariants', { n: count })}</button>
+                <button class="btn-preset-add solid" data-preset-act="sequence" ${disSeq} title="${esc(seqTitle)}">${t('preset.addSequence', { n: count })}</button>
             </div>
         </div>`;
     }).join('');
@@ -144,6 +144,33 @@ function sheetBanner(all, free) {
     }
     return text ? `<div class="preset-banner">${esc(text)}</div>` : '';
 }
+
+/**
+ * Every action on a card is read from the DOM, never from a string literal in
+ * an `onclick`.
+ *
+ * The id used to be interpolated straight into `onclick="openPresetEditor('…')"`
+ * as a JavaScript string literal, and `normalizePreset()` accepts **any string**
+ * as an id - so a preset file someone was sent could close the quote and run
+ * script on the origin that holds the user's AI API key. `data-preset-id` is
+ * still markup, where `esc()` is the correct escape (the parser turns it back
+ * into the exact string); nothing is ever parsed as code.
+ *
+ * One listener on the container, not one per button: the list is rebuilt with
+ * `innerHTML` on every render, and a delegated listener survives that.
+ */
+const PRESET_ACTS = new Set(['edit', 'single', 'variants', 'sequence']);
+
+document.getElementById('preset-list')?.addEventListener('click', (event) => {
+    const btn = event.target?.closest?.('[data-preset-act]');
+    if (!btn || btn.disabled) return;
+    const act = btn.dataset.presetAct;
+    if (!PRESET_ACTS.has(act)) return;
+    const id = btn.closest('.preset-card')?.dataset.presetId;
+    if (!id) return;
+    if (act === 'edit') openPresetEditor(id);
+    else requestInsert(id, act);
+});
 
 // --- PRESET EDITOR ----------------------------------------------------------
 
@@ -289,24 +316,27 @@ function renderPresetForm() {
     // as typing does (speed -> spin, drop -> scatter).
     const field = (o) => {
         const id = `pf-${o.field}`;
+        // Same words in the tooltip and in the accessible name as the drill
+        // editor's field - see editorField() in editor.js.
+        const name = o.title ? `${o.label} (${o.title})` : o.label;
         return `
-            <label class="editor-field" for="${id}"${o.style ? ` style="${o.style}"` : ''}>
+            <label class="editor-field" for="${id}"${o.title ? ` title="${o.title}"` : ''}${o.style ? ` style="${o.style}"` : ''}>
                 <span class="field-header">
                     <span class="field-label">${o.label}</span>
-                    ${o.hint ? `<span class="range-hint"${o.hintId ? ` id="${o.hintId}"` : ''}>${o.hint}</span>` : ''}
+                    ${o.hint ? `<span class="range-hint${o.hintWrap ? ' wrap' : ''}"${o.hintId ? ` id="${o.hintId}"` : ''}>${o.hint}</span>` : ''}
                 </span>
                 <span class="field-line">
                     <input type="number" inputmode="decimal" id="${id}" value="${o.value}"
-                        aria-label="${o.label}"
+                        aria-label="${name}"
                         step="${o.step}" min="${o.min}" max="${o.max}"
                         onchange="window.handlePresetField('${o.field}', this.value)">
                 </span>
                 <span class="field-steps">
                     <button type="button" class="field-step" data-dir="-1"
-                            aria-label="${t('a11y.decrease', { name: o.label })}"
+                            aria-label="${t('a11y.decrease', { name })}"
                             onclick="window.handlePresetFieldStep('${o.field}', -1)">&minus;</button>
                     <button type="button" class="field-step" data-dir="1"
-                            aria-label="${t('a11y.increase', { name: o.label })}"
+                            aria-label="${t('a11y.increase', { name })}"
                             onclick="window.handlePresetFieldStep('${o.field}', 1)">+</button>
                 </span>
             </label>`;
@@ -342,8 +372,8 @@ function renderPresetForm() {
         <div class="editor-grid">
             ${field({ field: 'drop', label: t('field.drop'), hint: t('field.dropHint'),
                       value: p.drop, step: 0.5, min: -10, max: 10 })}
-            ${field({ field: 'bpm', label: t('field.bpm'), hint: '30-90',
-                      value: p.bpm, step: 1, min: 30, max: 90 })}
+            ${field({ field: 'bpm', label: t('field.bpm'), hint: t('field.bpmHint'), title: t('field.bpmHint'),
+                      hintWrap: true, value: p.bpm, step: 1, min: 30, max: 90 })}
             ${field({ field: 'reps', label: t('field.reps'), hint: '#',
                       value: p.reps, step: 1, min: 1, max: 200 })}
         </div>
@@ -383,8 +413,11 @@ function updatePresetSummary() {
         ? t('preset.addsOneBall')
         : t('preset.addsBalls', {
             n: count,
-            placements: working.placements.length || 1,
-            depths: working.depths.length || 1
+            // Plural forms, not bare numbers: "3 posiciones x 1 profundidades"
+            // was the summary of a brand-new preset, because both axes were
+            // printed as a count next to a noun that only had one number.
+            placements: t('preset.placementCount', { n: working.placements.length || 1 }),
+            depths: t('preset.depthCount', { n: working.depths.length || 1 })
         });
 }
 

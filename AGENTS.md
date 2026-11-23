@@ -220,6 +220,21 @@ found". Two more things it says out loud, because a disabled button and a
 stored name stays English because the exports carry it and the name field
 writes it. See Translations for the rule.
 
+**A preset id never enters an `on*="…"` attribute.** The cards used to carry
+`onclick="openPresetEditor('${p.id}')"`, and `normalizePreset()` accepts **any
+string** as an id while `parsePresetsJSON`/`parsePresetsCSV` feed a shared file
+straight into it - so a preset file someone was sent ran script on the origin
+that holds the user's AI key, the moment the sheet opened. The card carries
+`data-preset-id` (escaped, which is right for markup) and one delegated click
+listener on `#preset-list` reads the id back and dispatches on `data-preset-act`
+(`edit` / `single` / `variants` / `sequence`). The rule for the sweep: a stored,
+imported, model- or device-supplied string is fine as **text** and fine in an
+**escaped attribute**, and never as a JavaScript literal inside an attribute.
+The values that are provably safe where they already are: drill keys
+(`drillKeyName()` folds them to ASCII), AI drill keys (`ai_` + a clock stamp) and
+session ids (`normalize()` keeps them numeric) - everything else gets `esc()` or
+a data attribute.
+
 **The preset editor's number cards are the drill editor's cards.** Same
 `.editor-field` / `.field-header` / `.field-line` / `.field-steps` markup, same
 `− / +` pairs, and a tap anywhere on the card focuses its input. Two reasons it
@@ -232,6 +247,27 @@ preset cannot store. The steppers are `<button>`s and there is still exactly one
 `<input>` per card: the suite indexes `.editor-field input` by position (speed,
 spin, height, drop, bpm, reps, then scatter), and that order is the order coaches
 read.
+
+**The numbers line up even when a hint wraps, and the disabled Sequence button
+is flat.** Two defects the phone found, both one rule: `.field-header` takes the
+card's spare height (`flex: 1 1 auto`) so the row's three inputs sit on one line
+whatever their hints do - measured 13px apart before, because "Velocidad" +
+"0-10" wraps at 375px and the grid stretches every card to the tallest; and
+`.btn-preset-add.solid:disabled` clears the mint fill, because `.solid`
+out-specified the first `:disabled` rule and the disabled Sequence button read as
+the live default between two flat neighbours, on the banner that says all three
+do nothing. The narrow-screen tracking rule needed `.field-label` added to its
+selector for the same reason: the ball card's caption is a `<span>`, not a
+`<label>`, so "Velocidad" stayed 3px wider than its card at 320px.
+`check-app.mjs` measures both. The axis counts are words with their own plural
+(`preset.placementCount` / `preset.depthCount`): a brand-new preset used to
+summarise itself as "3 posiciones x 1 profundidades".
+
+**Every field explains its abbreviation.** `field.bpmHint` - "balls per minute" /
+"pelotas por minuto" - is the BPM card's hint, its `title` and part of the
+field's accessible name in BOTH editors. It is the one hint that may wrap
+(`.range-hint.wrap`): at 320px the phrase is wider than the card, and `nowrap`
+painted it out of the header.
 
 **Existing installs do not get new defaults for free**: a stored library is a
 full copy and `loadPresets()` does not overwrite it. `migrateLegacyPresets()`
@@ -831,12 +867,21 @@ at least once in a way no test could see:
 - **A key is explained once, in a sentence**, at the top of the group, and the
   closed row says "Configured" / "Not set up". It used to return the raw model
   id (`deepseek/deepseek-chat`), which is gibberish to the person the row is
-  for and was the one string on the screen a hostile `/models` response could
-  reach. The red storage warning and "Clear API key" appear only once a key
-  exists. Jargon: "service", not "endpoint"; the budget message says to pick a
-  faster model, because no control in this app raises a token limit; "Use a
-  different voice model", not "Detach" - and that long label forced
-  `.ai-toggle-row` to wrap rather than crush the sentence next to it.
+  for. The red storage warning and "Clear API key" appear only once a key
+  exists, and the note under the field says "Saved on this device" **only while
+  there is a key**: it used to print that next to an empty field, under a group
+  that said "Not set up". Jargon: "service", not "endpoint"; the budget message
+  says to pick a faster model, because no control in this app raises a token
+  limit; "Use a different voice model", not "Detach" - and that long label
+  forced `.ai-toggle-row` to wrap rather than crush the sentence next to it.
+- **The one string on this screen that a hostile `/models` response can reach is
+  the `Following: {model}` line, and it is escaped.** The id is only trimmed and
+  sliced by `normalizeSlot()` and it arrives from `GET /models`; `t()` does not
+  escape its parameters, so `t('settingsAi.following', { model: c.text.model })`
+  rendered an `<img onerror>` inside `body.innerHTML`. The closed row was fixed
+  first and the claim written down before the open one was, which is how it
+  survived a review: **both** are now `esc()`ed, and
+  `tests/integration.html` injects a model id and asserts no element appears.
 
 ### What the draft card says
 
@@ -856,6 +901,13 @@ The card is the front door of the feature, and it read like machine output:
 - **The numbers are labelled**: "Vel. 5 · Efecto 3 · TOP · 60 bpm", not four
   bare ones. The chip says "sin preset" / "no preset": it means no preset
   matched and the app built the ball, not that a model invented it.
+- **A preset is named the way the sheet names it, in the app's language.**
+  `meta.presetName` is STORED data and the eight shipped presets are stored in
+  English, so a Spanish panel showed "Heavy backspin push" on the chip, in the
+  trace and in the sentence it speaks. `presetLabel()` resolves the id through
+  `presetDisplayName()`, and the trace keeps the id + stored name and renders at
+  draw time, so switching language redraws it too. Matching still reads the
+  stored name (`hasSideSpinName()` looks for the English word on purpose).
 - **One filled action, and which one depends on what works.** Play needs a
   robot; with none connected Play is disabled and Save is the primary. A dead
   green Play as the main control on a couch was the old behaviour.
@@ -1351,9 +1403,10 @@ Two consequences that are easy to undo by accident:
   `drill.stroke.drive` is "Drive", not "Golpe". The English tokens must stay
   byte-for-byte, because the suite pins all 30 labels.
 - **The spin capsule says TOP / CORTE in Spanish** (`unit.back`), while the
-  stored ball type is still `'back'`: "BACK" reads as "atrás". The preset
-  sheet's `describePreset()` line still uppercases the raw type, so it shows
-  BACK until `presets.js` uses `t('unit.' + type)` there too.
+  stored ball type is still `'back'`: "BACK" reads as "atrás". So does
+  everything that PRINTS a rotation: `describePreset()`'s sheet line and the
+  assistant's per-step numbers both go through `t('unit.' + type)` now, and
+  `presets.js` carries no display string of its own.
 
 A label that grows costs layout, and the failure is silent. `Personal A` needs
 70px in the 64px tab a 320px phone gives it, which is why `.tab-btn` drops to
@@ -1479,6 +1532,42 @@ which is exactly the sort of tap somebody discovers by accident. It only works
 during the countdown (`runState === 'countdown'`), so it cannot restart a
 finished card.
 
+**The header names the level that played, and for a factory drill that is not
+`stars`.** A factory level is a hand-tuned stored ball, so `resolveDrillLevel()`
+promises `stars: 1` for it by contract - and the header printed `activeStars`,
+so a drill started at ★★ played level 2 and said "★". `startSequence()` takes a
+separate `level` (defaulting to `stars`, which is right for a custom or AI drill,
+where the level IS the star modifier) and `startDrillSequence()` passes
+`resolved.stars > 1 ? resolved.stars : resolved.level`. The snapshot carries it,
+so REPEAT does not downgrade the badge either.
+
+**The countdown ring is a CSS animation, not a transition.** It used to be set
+from `requestAnimationFrame` - offset 0, then a 4s transition to 565 - and it
+never ran: the overlay was `display: none` in the before-change style, and a
+transition does not start on an element that was not rendered. The ring jumped
+straight to empty and sat there for four seconds, then snapped full when the
+work clock began. `.run-countdown .progress { animation: ring-drain 4s linear
+forwards }` starts with the state itself, so the first frame is a FULL ring
+(the work clock also starts full, which is why it drains rather than fills).
+`tests/integration.html` pins the animation name; the motion was measured in a
+browser.
+
+**A dimmed number still has to be readable.** Paused and lost dim the RING
+(`.countdown-circle svg { opacity }`), not the whole circle: `opacity: .5` on
+the circle dimmed `#run-display` with it, to 2.25:1 paused and 1.89:1 lost - both
+below large text's 3:1, on the one screen that is read from two metres away. The
+number uses `--text-dim` (3.36:1 on `--surface`), dimmer than running's
+`--primary` and legible.
+
+**A toast moves out of the overlay's way.** `#toast` is z-index 300 and was
+pinned near the bottom, which is exactly where PAUSA, PARAR and CERRAR are: at
+320x568 the "Desconectado" toast covered the bottom 8px of CERRAR. It is
+`#run-overlay.open ~ #toast { top: 14px; bottom: auto }` - a sibling rule, so
+**`#toast` must stay AFTER `#run-overlay` in `index.html`**, and it moves a toast
+that was already on screen when the overlay opened (a failed Connect, then a
+drill started inside the toast's 2.5s). A class toggled in `showToast()` cannot
+do that: it decides before the overlay exists.
+
 ### Cues, and the screen staying awake
 
 `js/cue.js` is Web Audio oscillators and nothing else: ticks on 3-2-1, a higher
@@ -1532,7 +1621,12 @@ at ~650px; it now begins at ~300px.
   mirror** and the **table trim** (two 44px steppers), the **difficulty
   stars** (a radiogroup of real buttons, with a one-line hint), the
   **reps/time** switch (also real buttons, same radio shape) and the two
-  number rows: Count/Time + Pause, then **Series + Rest**. The rest field is
+  number rows: Count/Time + Pause, then **Series + Rest**. Each pill is itself
+  the `<label>` (`<label class="control-pill" for="input-reps">`), so a tap
+  anywhere on it focuses the field, and the number inside is 44px tall; the pill
+  walked its vertical padding down to 2px to pay for that, because Count, Pause,
+  Sets and Rest were 24px targets - the shortest in the app, on the screen a
+  thumb uses one-handed at the table. The rest field is
   not shown at all while there is a single set - a rest after the only set is
   not a rest - and the hint under it says a set is the Count above, because the
   robot's own repetitions are per packet and that is the granularity a rest can
@@ -1752,6 +1846,7 @@ preprocessor, so a theme is a block of declarations and nothing else:
 | --- | --- |
 | `--bg` / `--surface` / `--card-bg` / `--input-bg` | the four dark surfaces |
 | `--text` / `--text-light` | body copy, muted labels |
+| `--text-dim` | de-emphasised text that still has to be read (3.36:1 on `--surface`) |
 | `--border` | the hairline everything is divided by |
 | `--control-line` | the boundary of a control whose outline *is* its affordance |
 | `--primary` | the neon accent, and the theme's identity |
@@ -1771,6 +1866,12 @@ Rules that have bitten people before:
   label on a red button fails AA without looking wrong. This replaces the old
   note that `--danger` "falls under 4.5:1 as text in three of the four
   themes", which is now true of all four.
+- **De-emphasis is a colour, not `opacity` on a container.** `opacity: .5` on
+  `.countdown-circle` dimmed the number inside it along with the ring and took
+  `#run-display` to 2.25:1 (paused) and 1.89:1 (lost), and `#run-unit` with it.
+  `--text-dim` exists for exactly that "still has to be read" case; the ring
+  dims on its own via `.countdown-circle svg`. `tools/a11y-audit.mjs` measures
+  through opacity, so it saw it; the suite could not.
 - **Never hardcode a colour in JS.** A hex in a template string pins one
   theme's value and silently stops following the other three. That is how
   topspin rendered blue in every theme for a while: `editor.js` and
@@ -2028,16 +2129,25 @@ load-bearing rather than taste:
   2.8 phone screens of 29 always-visible rows, and the AI section alone was
   sixteen flat siblings with nothing to say which four were the text model and
   which three were behaviour toggles. Each section is a native `<details>`
-  with a 64px summary; two start open, the rest cost one row. Native rather
-  than a div + class because it brings keyboard support, the open state in the
-  a11y tree, and no JavaScript to keep working.
+  with a 64px summary; **one** starts open (Appearance), the rest cost one row.
+  Native rather than a div + class because it brings keyboard support, the open
+  state in the a11y tree, and no JavaScript to keep working.
+  **Language used to start open too, and stopped when the Training group pushed
+  the opening screen to 1.11 of a 430x932 phone** (`tools/check-app.mjs`,
+  "settings lands in one screen"). It is a single row behind a summary whose
+  note already says which language is active (`settings-group-note`, from
+  `lang.<code>`), so it costs one tap; Appearance alone measures 0.996 - the
+  body is 928px of 932. That number has never included the 69px sticky header,
+  so the screen still scrolls a little, and the threshold is a number on purpose:
+  a translation that grows a row is what pushes it back down, and the tool
+  should say so.
   Two rules that are load-bearing:
   - **The open state is read from the live DOM at the START of `renderSettings`,
     not from a `toggle` listener.** `toggle` is queued as a task, so after a
     click it has not run yet when the re-render that follows synchronously
-    executes - the state was always one render stale and the group a user had
+    executes - the state was always one render stale, and the group a user had
     just opened snapped shut. The suite checks this by opening a group that is
-    NOT open by default; testing one of the two defaults proves nothing,
+    NOT open by default; testing one of the defaults proves nothing,
     because the `open` attribute restores it either way.
   - **Every closed group carries a status note** ("8 in your library",
     "Not set up", "Ready offline"). A collapsed row you cannot read is just a
@@ -2193,13 +2303,13 @@ belong on somebody else's *server* either.
 ## Tests
 
 ```bash
-node --test tests/*.test.mjs            # 127 unit tests, no dependencies
+node --test tests/*.test.mjs            # 186 unit tests, no dependencies
 # or, both gates plus the browser suite, in one command:
 tools/run-checks.sh
 PORT=8361 tools/run-checks.sh           # default 8123; see below
 ```
 
-Browser integration (678 checks, needs the HTTP server above):
+Browser integration (1133 checks, needs the HTTP server above):
 
 ```bash
 google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \

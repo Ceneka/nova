@@ -209,29 +209,29 @@
             </div>
 
             <div class="controls-row">
-                <div class="control-pill" id="ui-reps">
-                    <label for="input-reps" data-i18n="label.count">Count</label>
+                <label class="control-pill" id="ui-reps" for="input-reps">
+                    <span class="pill-label" data-i18n="label.count">Count</span>
                     <input type="number" id="input-reps" value="10" min="1" max="200" step="1">
-                </div>
-                <div class="control-pill hidden" id="ui-time">
-                    <label for="input-time" data-i18n="label.timeSeconds">Time (s)</label>
+                </label>
+                <label class="control-pill hidden" id="ui-time" for="input-time">
+                    <span class="pill-label" data-i18n="label.timeSeconds">Time (s)</span>
                     <input type="number" id="input-time" value="60" min="1" max="600" step="1">
-                </div>
-                <div class="control-pill">
-                    <label for="input-pause" data-i18n="label.pauseSeconds">Pause (s)</label>
+                </label>
+                <label class="control-pill" for="input-pause">
+                    <span class="pill-label" data-i18n="label.pauseSeconds">Pause (s)</span>
                     <input type="number" id="input-pause" value="0.0" min="0" max="5" step="0.1">
-                </div>
+                </label>
             </div>
 
             <div class="controls-row">
-                <div class="control-pill">
-                    <label for="input-sets" data-i18n="label.sets">Sets</label>
+                <label class="control-pill" for="input-sets">
+                    <span class="pill-label" data-i18n="label.sets">Sets</span>
                     <input type="number" id="input-sets" value="1" min="1" max="10" step="1">
-                </div>
-                <div class="control-pill hidden" id="ui-rest">
-                    <label for="input-rest" data-i18n="label.restSeconds">Rest (s)</label>
+                </label>
+                <label class="control-pill hidden" id="ui-rest" for="input-rest">
+                    <span class="pill-label" data-i18n="label.restSeconds">Rest (s)</span>
                     <input type="number" id="input-rest" value="30" min="5" max="300" step="5">
-                </div>
+                </label>
             </div>
             <span class="setup-hint hidden" id="sets-hint" data-i18n="label.setsHint">Each set plays the count above; the rest comes between sets.</span>
         </div>
@@ -307,8 +307,12 @@
     </div>
 </div>
 <div id="view-ia" class="drill-list hidden"></div>
-<div id="toast"></div><div id="log" class="log-box"></div>
+<div id="log" class="log-box"></div>
 <pre id="out"></pre>
+<!-- The toast lives after the run overlay, exactly as in index.html:
+     `#run-overlay.open ~ #toast` is what moves it out of the overlay's
+     controls' way, and a sibling selector needs that order. -->
+<div id="toast"></div>
 
 <script type="module">
 import { initData, currentDrills, userCustomDrills, importCustomDrills, exportCustomDrills, resolveDrillLevel, startSession, lastPlayedDrill, setLastPlayed } from '../../v2/js/state.js';
@@ -316,7 +320,7 @@ import { openEditor, closeEditor, saveDrillChanges, insertPresetIntoDrill, steps
 import * as P from '../../v2/js/presets.js';
 import { B, normalizeBall, makeBall, freqToBpm, applyStarLevel } from '../../v2/js/ball.js';
 import { getRobotPosition, setRobotPosition, forgetRobotPosition, normalizePosition, migrateLegacyPosition, applyRobotPosition, positionRow, positionCol, STORAGE_KEY, LEGACY_STORAGE_KEY } from '../../v2/js/robotPosition.js';
-import { asciiSlug, drillKeyName } from '../../v2/js/utils.js';
+import { asciiSlug, drillKeyName, showToast } from '../../v2/js/utils.js';
 import { DEFAULT_DRILLS, CATEGORIES, MSG_DONE } from '../../v2/js/constants.js';
 import { bleState, connectDevice, setConnectTimeouts, setAdvertiseWait, packBall } from '../../v2/js/bluetooth.js';
 import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary, switchTab, toggleMenu, handleDrillClick, getPendingDrill, setPendingStartTimeout, cancelPendingDrill, setFavouritesView, isFavouritesView, renderFavouritesList } from '../../v2/js/ui.js';
@@ -725,6 +729,54 @@ P.deletePreset(tmpCard.id);
 document.dispatchEvent(new CustomEvent('presets-updated'));
 ok('and a deleted one leaves it, instead of a card that toasts "not found"', !cardFor(tmpCard.id));
 
+/* ---- 10b-bis. a preset id is never parsed as code ---- */
+//
+// `normalizePreset()` accepts ANY string as an id, and `parsePresetsJSON` /
+// `parsePresetsCSV` feed a shared file straight into it - so the id is hostile
+// input. It used to be interpolated into `onclick="openPresetEditor('${id}')"`,
+// which meant a preset file someone was sent ran script the moment the sheet
+// opened. The origin holds the AI API key, so this is the one place in the
+// preset screen where "it is only a name" is not true.
+const HOSTILE_PRESET_ID = 'x"><img src=x onerror="window.__presetXss=1">';
+{
+    const library = JSON.parse(localStorage.getItem('nova_ball_presets') || '[]');
+    library.push({
+        id: HOSTILE_PRESET_ID, name: 'Hostile', speed: 3, spin: 1, type: 'top',
+        height: 30, drop: 0, bpm: 60, reps: 1, scatter: 0, placements: [], depths: []
+    });
+    localStorage.setItem('nova_ball_presets', JSON.stringify(library));
+    P.loadPresets();
+    window.openPresetSheet();
+    const hostileCard = [...document.querySelectorAll('#preset-list .preset-card')]
+        .find((c) => c.dataset.presetId === HOSTILE_PRESET_ID);
+    ok('a hostile preset id still renders a card', !!hostileCard);
+    ok('and creates no element of its own',
+       document.querySelectorAll('#preset-list img').length === 0 && !window.__presetXss);
+    ok('no preset card carries an inline handler any more',
+       document.querySelectorAll('#preset-list [onclick]').length === 0,
+       [...document.querySelectorAll('#preset-list [onclick]')].map(b => b.getAttribute('onclick')).join(' | '));
+    ok('every card action names itself in a data attribute',
+       [...document.querySelectorAll('#preset-list .preset-card')].every((c) =>
+           ['edit', 'single', 'variants', 'sequence'].join(',')
+           === [...c.querySelectorAll('[data-preset-act]')].map((b) => b.dataset.presetAct).join(',')),
+       [...document.querySelectorAll('#preset-list .preset-card')[0].querySelectorAll('[data-preset-act]')]
+           .map((b) => b.dataset.presetAct).join(','));
+    // The id still has to travel: the delegated listener reads it off the card.
+    hostileCard.querySelector('.preset-edit-btn').click();
+    eq('the click handler still opens the preset it belongs to', document.getElementById('pf-name').value, 'Hostile');
+    window.closePresetEditor();
+    // ...and the storage goes back to what the rest of this section expects.
+    localStorage.setItem('nova_ball_presets', JSON.stringify(
+        JSON.parse(localStorage.getItem('nova_ball_presets')).filter((p) => p.id !== HOSTILE_PRESET_ID)));
+    P.loadPresets();
+    document.dispatchEvent(new CustomEvent('presets-updated'));
+    // Compared as data, never interpolated into a selector: an id that is
+    // hostile precisely because it is a string is also not a CSS selector.
+    ok('and the hostile card leaves with it',
+       ![...document.querySelectorAll('#preset-list .preset-card')]
+           .some((c) => c.dataset.presetId === HOSTILE_PRESET_ID));
+}
+
 // The eight shipped presets are named in English but are chrome, not data:
 // the label on a card is translated, exactly like a factory drill's name.
 setLang('es');
@@ -755,6 +807,13 @@ const noDrillBanner = document.querySelector('#preset-list .preset-banner')?.tex
 ok('with no drill open the sheet says so at the top', /Open a drill/i.test(noDrillBanner), noDrillBanner);
 ok('and every insert button is disabled',
    [...document.querySelectorAll('#preset-list .btn-preset-add')].every(b => b.disabled));
+// The filled "Sequence" button out-specified the disabled rule, so it kept its
+// mint fill at 55% between two flat neighbours and read as the live default on
+// the one screen that says all three do nothing.
+ok('a disabled Sequence button is as flat as the other two',
+   [...document.querySelectorAll('#preset-list .btn-preset-add.solid')]
+       .every(b => getComputedStyle(b).backgroundColor === 'rgba(0, 0, 0, 0)'),
+   getComputedStyle(document.querySelector('#preset-list .btn-preset-add.solid')).backgroundColor);
 window.closePresetSheet();
 
 /* ---- 11. preset file round-trip ---- */
@@ -843,8 +902,10 @@ ok('both axes render their rows',
 const axisBlocks = [...document.querySelectorAll('#preset-editor-body .axis-block')];
 eq('3 placement rows', axisBlocks[0].querySelectorAll('.axis-row').length, 3);
 eq('2 depth rows: a serve claims only its half of the band', axisBlocks[1].querySelectorAll('.axis-row').length, 2);
+// The two axes are counted in words, with their own plural: "3 placements x 1
+// depths" was the summary of a brand-new preset.
 eq('summary states the expanded size',
-   document.getElementById('pf-summary').textContent, 'Adds 6 balls: 3 × 2');
+   document.getElementById('pf-summary').textContent, 'Adds 6 balls: 3 placements × 2 depths');
 ok('delete button is hidden for a shipped preset being edited',
    !document.querySelector('.btn-delete-preset').hidden);
 
@@ -887,7 +948,7 @@ eq('the serve action writes the serve band',
    [...serveBlock.querySelectorAll('.axis-value-input')].map(i => Number(i.value)), [-35, -40, -45]);
 eq('and a negative base height', Number(document.getElementById('pf-height').value), -35);
 eq('the summary follows it', document.getElementById('pf-summary').textContent,
-   'Adds 9 balls: 3 × 3');
+   'Adds 9 balls: 3 placements × 3 depths');
 window.closePresetEditor();
 
 /* ---- 14b. the preset editor with a thumb: steppers and a tappable card ---- */
@@ -911,6 +972,23 @@ window.closePresetEditor();
        stepsOf('height')[0].getAttribute('aria-label'));
     eq('still seven numeric fields, so the suite and the coaches keep their order',
        document.querySelectorAll('#preset-editor-body .editor-field input').length, 7);
+
+    // BPM is the one abbreviation left in the form, and nothing said what it
+    // meant. It is a visible hint (not only a title, which does not exist on a
+    // phone) and the field's accessible name carries the same words.
+    eq('BPM says what it stands for, in the header',
+       cardOf('bpm').querySelector('.range-hint').textContent, t('field.bpmHint'));
+    ok('and in the field name, where a tooltip cannot reach',
+       new RegExp(`BPM \\(${t('field.bpmHint')}\\)`).test(pf('bpm').getAttribute('aria-label')),
+       pf('bpm').getAttribute('aria-label'));
+    // A hint that wraps used to push that card's number below its neighbours:
+    // the header absorbs the card's spare height now, so the three numbers of a
+    // row sit on one line whatever their hints do.
+    eq('the header takes the spare height, so a wrapped hint cannot move a number',
+       getComputedStyle(cardOf('height').querySelector('.field-header')).flexGrow, '1');
+    ok('and the three first-row numbers are level with each other',
+       new Set(['speed', 'spin', 'height'].map(f => Math.round(pf(f).getBoundingClientRect().top))).size === 1,
+       ['speed', 'spin', 'height'].map(f => Math.round(pf(f).getBoundingClientRect().top)).join('/'));
 
     // − is the only way to a negative height without a minus key.
     const [downH, upH] = stepsOf('height');
@@ -1462,13 +1540,18 @@ ok('the closed AI row does not show a raw model id',
  * a template, so without remembering the open state the screen snaps itself
  * shut under the finger that just tapped something in it.
  *
- * The check opens a group that is NOT open by default. Testing one of the two
+ * The check opens a group that is NOT open by default. Testing one of the
  * defaults proves nothing, because the `open` attribute puts it back on every
  * render regardless - which is exactly how the first version of this check
  * passed with the whole mechanism commented out.
+ *
+ * ONE group starts open now. It was Appearance + Language until the Training
+ * group pushed the opening screen over a phone (1.11 screens at 430x932,
+ * measured by check-app.mjs); Language is one row behind a summary that already
+ * names the current language, so it costs one tap instead of 70px.
  */
-ok('only the two common groups start open',
-   settingsGroups.filter(g => g.open).map(g => g.dataset.group).join(',') === 'appearance,language');
+ok('only Appearance starts open',
+   settingsGroups.filter(g => g.open).map(g => g.dataset.group).join(',') === 'appearance');
 
 document.querySelector('[data-group="ai"] .settings-group-head').click();
 ok('a closed group can be opened', document.querySelector('[data-group="ai"]').open === true);
@@ -1488,9 +1571,15 @@ document.querySelector('[data-group="ai"] .settings-group-head').click();
 // captured at the first render and the checks above re-rendered the body
 // several times, so they are detached and their `.open` is stale.
 const liveGroups = [...document.querySelectorAll('#settings-body details.settings-group')];
-ok('only the common groups are expanded on arrival',
-   liveGroups.filter(g => g.open).map(g => g.dataset.group).join(',') === 'appearance,language',
+ok('only Appearance is expanded on arrival',
+   liveGroups.filter(g => g.open).map(g => g.dataset.group).join(',') === 'appearance',
    liveGroups.filter(g => g.open).map(g => g.dataset.group).join(',') || 'nothing open');
+// The closed Language row still has to answer "which language am I in?" - a
+// collapsed row you cannot read is just a row.
+ok('the collapsed Language row names the current language',
+   ['English', 'Español'].includes(
+       document.querySelector('[data-group="language"] .settings-group-note')?.textContent.trim()),
+   document.querySelector('[data-group="language"] .settings-group-note')?.textContent);
 ok('so the long sections cost one summary row each, not twelve',
    liveGroups.length === 10 && liveGroups.filter(g => g.open).length < liveGroups.length);
 
@@ -2034,6 +2123,31 @@ eq('every step carries a chip', aiChips.length, 2);
 ok('a chip is either a preset name or the "generated" label',
    aiChips.every(c => c.textContent.trim().length > 0), aiChips.map(c => c.textContent).join('|'));
 
+// The eight shipped presets are stored in English - that is storage, and the
+// exports and the matcher read it - but the chip and the trace are CHROME, so a
+// Spanish panel must not say "Heavy backspin push" next to Spanish steps. The
+// label is the one the preset sheet already uses (presetDisplayName).
+// `setLang()` redraws the open panel from the same draft, so this adds no turn
+// to novaAiTrace() - which is capped, and a later check counts its turns.
+const chipsNow = () => [...document.querySelectorAll('#ai-body .ai-chip')]
+    .map((c) => c.textContent.trim());
+const metasNow = () => [...document.querySelectorAll('#ai-body .ai-step-meta')]
+    .map((n) => n.textContent);
+setLang('es');
+ok('the chips use the preset\'s Spanish label, not the stored English name',
+   chipsNow().includes('Push cortado') && chipsNow().includes('Drive rápido'), chipsNow().join(' | '));
+ok('and so does the trace line',
+   /usando «Push cortado»/.test(document.getElementById('ai-body').textContent),
+   cut(document.getElementById('ai-body').textContent, 200));
+// The rotation reads TOP / CORTE like the editor's capsule; a raw "BACK"
+// uppercased says "atrás" in a card that says CORTE.
+ok('the step numbers say CORTE, not BACK',
+   metasNow().some((n) => /CORTE/.test(n)) && !metasNow().some((n) => /BACK/.test(n)),
+   metasNow().join(' | '));
+setLang('en');
+ok('and back in English the chip is the stored name',
+   chipsNow().some((c) => /Heavy backspin push/.test(c)), chipsNow().join(' | '));
+
 // The drill CSV must not have gained a column, and the shared store must not
 // have gained the draft: persistDrill() is the only funnel and nothing called
 // it.
@@ -2334,6 +2448,18 @@ ok('and the key field is a password field', document.getElementById('ai-key').ty
 ok('following the text model hides the voice fields', !document.getElementById('ai-v-model'));
 ok('and says which model it is following',
    /Following: fake-model/.test(document.getElementById('settings-body').textContent));
+// ...and that sentence is the ONE place a model id reaches the DOM as an HTML
+// template. The id comes from GET /models - a remote server - and `t()` does not
+// escape its parameters, so the row used to render a `<img onerror>` from an
+// endpoint's answer. The value is escaped; this is the check that says so.
+CFG.setAiConfig({ text: { model: 'evil"><img src=x onerror="window.__modelXss=1">' } });
+renderSettings();
+ok('a hostile model id from /models creates no element',
+   document.querySelectorAll('#settings-body img').length === 0 && !window.__modelXss);
+ok('and it lands as text',
+   (document.getElementById('settings-body').textContent || '').includes('evil"><img src=x onerror'));
+CFG.setAiConfig({ text: { model: 'fake-model' } });
+renderSettings();
 window.handleAiVoiceMode('own');
 ok('detaching reveals them', !!document.getElementById('ai-v-model'));
 ok('and seeds them from the text slot', document.getElementById('ai-v-model').value === 'fake-model');
@@ -3971,6 +4097,23 @@ ok('and the countdown skip is a visible control, not an invisible tap',
    visible('#btn-start-now') && /start now/i.test(document.getElementById('btn-start-now').textContent),
    document.getElementById('btn-start-now')?.textContent);
 
+// The countdown ring is a CSS ANIMATION, not a transition started on the next
+// frame. The overlay was `display: none` one task earlier, and a transition
+// does not start on an element that was not rendered in the before-change
+// style - so the ring jumped straight to empty and sat there for the whole
+// four seconds, then snapped full when the work clock began. (The pixel
+// behaviour is measured in the browser; what is pinned here is that the
+// countdown is animated at all, which is the part that regressed.)
+eq('the countdown ring is animated, not parked empty',
+   getComputedStyle(document.getElementById('run-progress')).animationName, 'ring-drain');
+ok('and the keyframes it names exist in the stylesheet',
+   [...document.styleSheets].some((sheet) => {
+       try {
+           return [...sheet.cssRules].some((r) =>
+               r.type === CSSRule.KEYFRAMES_RULE && r.name === 'ring-drain');
+       } catch { return false; }
+   }));
+
 document.getElementById('btn-start-now').click();     // the real inline handler
 await sleep(5);
 eq('the run header names the drill', document.getElementById('run-drill').textContent, drillDisplayName('push(b)'));
@@ -3983,6 +4126,7 @@ eq('reps mode counts sequence repetitions, not balls',
 ok('the number itself is readable from two metres',
    parseFloat(getComputedStyle(document.getElementById('run-display')).fontSize) >= 40,
    getComputedStyle(document.getElementById('run-display')).fontSize);
+
 
 // Pause before the robot reports the first packet, then let that report arrive
 // while paused: a paused drill must stay paused, not advance behind the user.
@@ -4021,6 +4165,39 @@ RUN.skipCountdown();
 await sleep(200);
 const allPackets = runRobot.writes.filter(w => w[0] === 0x81).map(w => w.join(','));
 eq('and replays the identical steps', allPackets.slice(2), firstRunPackets, `${allPackets.length} packets`);
+
+// A factory drill is three hand-tuned stored levels, so `resolveDrillLevel()`
+// reports `stars: 1` for it by contract - and the header then said "★" for a
+// run the user had started at ★★, which reads as the app quietly downgrading
+// the drill. The header shows the level that played, whichever of the two
+// numbers names it.
+window.setLevel(2);
+ok('a factory drill started at two stars says two stars in the header',
+   RUN.startDrillSequence('push(b)') === true
+   && document.getElementById('run-meta').textContent.startsWith('\u2605\u2605'),
+   document.getElementById('run-meta').textContent);
+RUN.stopRun();
+window.setLevel(1);
+
+// A toast is a z-index-300 box pinned near the bottom, which is exactly where
+// the run overlay keeps PAUSA / PARAR / CERRAR: at 320x568 the "Desconectado"
+// toast covered the bottom 8px of CERRAR for two and a half seconds. It is a
+// sibling rule in the stylesheet (`#run-overlay.open ~ #toast`), not a class
+// toggled at showToast() time, so a toast raised BEFORE the overlay opened -
+// "this browser cannot talk to the robot", then a drill started inside its
+// 2.5s - moves with it too.
+// Measured as a RECT, not as the computed `bottom`: Chrome resolves `bottom`
+// to a used pixel value once the element is laid out, so both states report a
+// number and the keyword says nothing.
+const toastTop = () => Math.round(document.getElementById('toast').getBoundingClientRect().top);
+showToast('probe');
+ok('with no run on screen the toast sits near the bottom of the screen',
+   toastTop() > window.innerHeight / 2, `${toastTop()} of ${window.innerHeight}`);
+RUN.startDrillSequence('push(b)');
+ok('and the run overlay moves it out of its controls\' way',
+   toastTop() < 60, String(toastTop()));
+RUN.stopRun();
+ok('and closing the overlay puts it back', toastTop() > window.innerHeight / 2, `${toastTop()} of ${window.innerHeight}`);
 
 document.getElementById('btn-close-run').click();
 ok('CLOSE leaves the run screen', RUN.getRunState() === 'closed'
@@ -5418,6 +5595,23 @@ ok('every star is a 44px tap target',
 ok('the stars have a one-line explanation',
    /float|speed/i.test(document.querySelector('#grp-difficulty .setup-hint').textContent),
    document.querySelector('#grp-difficulty .setup-hint')?.textContent);
+
+// Count / Pause / Sets / Rest are the numbers a player changes between drills,
+// and the number box was 24px tall inside a 60px pill: the pill LOOKED like the
+// target and only the number was one. The pill is the <label> now, so a tap
+// anywhere on it focuses the field, and the field itself is 44px.
+for (const id of ['input-reps', 'input-pause', 'input-sets']) {
+    const field = document.getElementById(id);
+    const pill = field.closest('.control-pill');
+    ok(`the ${id} pill is the label, so all of it is the target`, pill.tagName === 'LABEL');
+    ok(`and ${id} itself is a 44px target`,
+       field.getBoundingClientRect().height >= 44,
+       String(Math.round(field.getBoundingClientRect().height)));
+    ok(`and ${id} is named by that label`, field.labels?.length === 1,
+       String(field.labels?.length));
+    ok(`and ${id}'s pill does not reach past its row`,
+       pill.getBoundingClientRect().right <= pill.parentElement.getBoundingClientRect().right + 0.5);
+}
 
 /* the reps/time switch is the same shape */
 const modeButtons = [...document.querySelectorAll('#session-setup .mode-switch .mode-option')];

@@ -293,6 +293,11 @@ export const en = {
         height: 'Height',
         drop: 'Drop',
         bpm: 'BPM',
+        // "BPM" is the only abbreviation left in the form and nothing explained
+        // it. It is the field's hint, the card's `title` and part of the field's
+        // accessible name. This is the one hint allowed to wrap
+        // (`.range-hint.wrap`): at 320px the phrase is wider than the card.
+        bpmHint: 'balls per minute',
         reps: 'Reps',
         scatter: 'Scatter',
         dropHint: 'L/R',
@@ -362,6 +367,16 @@ export const en = {
         depthLabel: 'Depth {n}',
         addsOneBall: 'Adds 1 ball',
         addsBalls: 'Adds {n} balls: {placements} × {depths}',
+        // The two axis counts, with their own plural forms: the summary read
+        // "3 placements x 1 depths" whenever one axis had a single entry.
+        placementCount: {
+            one: '{n} placement',
+            other: '{n} placements'
+        },
+        depthCount: {
+            one: '{n} depth',
+            other: '{n} depths'
+        },
         describe: 'Speed {speed} · Spin {spin} · {type} · {bpm} bpm',
         newName: 'New preset',
         // Display names for an untouched built-in, exactly like the factory
@@ -586,6 +601,10 @@ export const en = {
         rememberDesc: 'Off: the history is per session and gone when you close the tab.',
         clearKey: 'Clear API key',
         clearKeyDesc: 'Forgets the key on this device. Everything else stays.',
+        // Shown under the key field while it is EMPTY. It used to print the
+        // "saved on this device" line next to a blank field, which contradicts
+        // both the field and the "Not set up" row above.
+        keyEmpty: 'Nothing saved yet. Paste a key here when you have one; without it the assistant reads short commands on this device.',
         keyStored: 'Saved on this device and sent only to the base URL above.',
         keySessionOnly: 'Session only: the key is kept in memory and gone when this tab closes.',
         keyWarning: 'The key is stored in this browser\u2019s local storage, which any script on the site can read. That is fine on your own phone and not fine on a shared machine \u2014 use the session-only option there.',

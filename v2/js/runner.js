@@ -82,6 +82,17 @@ let runSnapshot = null;
  * ball that is already in flight; the next run picks it up.
  */
 let activeStars = 1;
+/**
+ * What the header shows as stars, which is not always `activeStars`.
+ *
+ * A factory drill plays a hand-tuned stored level, so `stars` is 1 for it by
+ * contract (see resolveDrillLevel) - and the header then said "★" for a run the
+ * user had started at ★★, which reads as the app quietly downgrading the drill.
+ * A custom or AI drill is the opposite: its level IS the star modifier, so the
+ * two agree. One of the two numbers is always the level the user picked: the
+ * stored one that played, or the star modifier.
+ */
+let activeLevel = 1;
 let activePosition = DEFAULT_POSITION;
 /**
  * The stars, mirror, square and table trim, resolved together ONCE per run by
@@ -235,7 +246,7 @@ function renderRunHead() {
     ui.drill.title = name;
     if (ui.meta) {
         const bits = [];
-        if (activeStars > 0) bits.push('\u2605'.repeat(activeStars));
+        if (activeLevel > 0) bits.push('\u2605'.repeat(activeLevel));
         bits.push(t('label.positionShort', { n: activePosition }));
         // "Set 1/3" while a drill made of sets is playing. During a rest this
         // is the set that just finished, which is what the rest is for.
@@ -302,6 +313,10 @@ function cloneSteps(steps) {
  * @param {string|null} [options.key]    a `currentDrills` key, for the last-played mark
  * @param {boolean}     [options.random] shuffle the step order every repetition
  * @param {number}      [options.stars]  1..3, applied to every ball (custom and AI drills)
+ * @param {number}      [options.level]  what the header shows as stars; defaults
+ *                                       to `stars`. A factory drill passes the
+ *                                       stored level it played, because `stars`
+ *                                       is always 1 for those.
  * @param {string}      [options.mode]   'reps' | 'time'; defaults to the setup
  * @param {number}      [options.reps]   defaults to the setup
  * @param {number}      [options.time]   defaults to the setup
@@ -310,7 +325,7 @@ function cloneSteps(steps) {
  * @param {number}      [options.rest]   seconds between sets; defaults to the setup
  */
 export function startSequence(steps, {
-    label = null, key = null, random = false, stars = 1,
+    label = null, key = null, random = false, stars = 1, level = null,
     mode = null, reps = null, time = null, pause = null,
     sets = null, rest = null
 } = {}) {
@@ -358,6 +373,7 @@ export function startSequence(steps, {
     activeDrillName = label;
     activeDrillKey = key;
     activeStars = clamp(Math.round(Number(stars) || 1), 1, 3);
+    activeLevel = clamp(Math.round(Number(level ?? activeStars) || 1), 1, 3);
     activePosition = getRobotPosition();
     // The whole playback context, so the run and the editor's Test cannot
     // disagree about stars, mirror, square or trim - see js/playback.js.
@@ -370,6 +386,7 @@ export function startSequence(steps, {
         label, key,
         random: !!random,
         stars: activeStars,
+        level: activeLevel,
         ...activeConfig
     };
 
@@ -397,15 +414,17 @@ export function startSequence(steps, {
     applyStateLabels();
     announce('cue.getReady');
 
+    // The countdown ring, full on the first frame.
+    //
+    // It USED to be a transition started from the next animation frame, and it
+    // never ran: the overlay was `display: none` one task earlier, and a
+    // transition does not start on an element that was not rendered in the
+    // before-change style. The ring jumped to empty and sat there for the whole
+    // four seconds, then snapped full when the work clock began. It is a CSS
+    // animation now (`.run-countdown .progress`, style.css), which starts with
+    // the state rather than with a frame the browser may never paint.
     ui.progress.style.transition = 'none';
     ui.progress.style.strokeDashoffset = '0';
-    void ui.progress.offsetWidth;
-
-    requestAnimationFrame(() => {
-        if (runState !== 'countdown') return;
-        ui.progress.style.transition = 'stroke-dashoffset 4s linear';
-        ui.progress.style.strokeDashoffset = '565';
-    });
 
     let count = 4;
     countdownTimer = setInterval(() => {
@@ -444,7 +463,11 @@ export function startDrillSequence(drillName) {
         // Factory levels are already hand-tuned, so stars is 1 for them. A
         // custom drill resolves to its level-1 balls with the selected level
         // as the star modifier.
-        stars: resolved.stars
+        stars: resolved.stars,
+        // ...and the header shows the level the user picked either way: the
+        // stored factory level that played, or the star modifier. Whichever is
+        // above 1 is the one that names the difficulty.
+        level: resolved.stars > 1 ? resolved.stars : resolved.level
     });
 }
 
@@ -463,6 +486,7 @@ export function repeatRun() {
         key: runSnapshot.key,
         random: runSnapshot.random,
         stars: runSnapshot.stars,
+        level: runSnapshot.level,
         mode: runSnapshot.mode,
         reps: runSnapshot.reps,
         time: runSnapshot.time,
@@ -803,6 +827,7 @@ function finishRun() {
     activeDrillName = null;
     activeDrillKey = null;
     activeStars = 1;
+    activeLevel = 1;
 
     document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
 
@@ -836,6 +861,7 @@ export function stopRun() {
     activeDrillName = null;
     activeDrillKey = null;
     activeStars = 1;
+    activeLevel = 1;
 
     // NOT runSnapshot: repeating a drill you just stopped is the whole point
     // of the finished card and of `repeatRun()` afterwards.
@@ -874,6 +900,7 @@ function loseRun() {
     activeDrillName = null;
     activeDrillKey = null;
     activeStars = 1;
+    activeLevel = 1;
 
     document.querySelectorAll('.btn-drill').forEach(b => b.classList.remove('running'));
 

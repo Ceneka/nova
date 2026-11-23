@@ -228,7 +228,7 @@ function aiSettingsHtml() {
         <section class="settings-section" data-section="ai">
             <div class="ai-note intro" data-note="ai-intro">${t('settingsAi.intro')}</div>
 
-            <span class="ai-subgroup-title">${t('settingsAi.groupModel')}</span>
+            <div class="ai-subgroup"><span class="ai-subgroup-title">${t('settingsAi.groupModel')}</span></div>
             <div class="settings-row" data-row="ai-text">
                 <div class="settings-row-main">
                     <div class="settings-row-title">${t('settingsAi.textModel')}</div>
@@ -257,7 +257,7 @@ function aiSettingsHtml() {
                     <span data-ai-key-mask>${maskKey(c.text.apiKey)}</span>
                     <span>${c.sessionOnly ? t('settingsAi.keySessionOnly') : t('settingsAi.keyStored')}</span>
                 </div>` : `
-                <div class="ai-note">${t('settingsAi.keyStored')}</div>`}
+                <div class="ai-note" data-note="ai-key-empty">${t('settingsAi.keyEmpty')}</div>`}
             </div>
             <div class="ai-field">
                 <label class="ai-field-label" for="ai-model">${t('settingsAi.model')}</label>
@@ -278,7 +278,10 @@ function aiSettingsHtml() {
                     <div class="settings-row-title">${t('settingsAi.voiceModel')}</div>
                     <div class="settings-row-desc">${following
                         ? (c.text.model
-                            ? t('settingsAi.following', { model: c.text.model })
+                            // Escaped: the model id arrives from GET /models, i.e.
+                            // from a remote server, and `t()` does not escape its
+                            // parameters. The field two rows up already did this.
+                            ? t('settingsAi.following', { model: esc(c.text.model) })
                             : t('settingsAi.followingNone'))
                         : t('settingsAi.followTextDesc')}</div>
                 </div>
@@ -398,10 +401,16 @@ function aiSettingsHtml() {
  * `pwa-state-changed` and `locale-changed`, and it rebuilds the whole body from
  * a template. Without this, tapping a theme would snap every group shut - the
  * screen would close itself under the user's thumb, which is worse than the
- * long page it replaced. Two groups start open because they are the two things
- * people open Settings for, and both are a single tap of content.
+ * long page it replaced.
+ *
+ * ONE group starts open. It was two - Appearance and Language - until the
+ * Training group (wave 1) pushed the opening screen past a phone: measured
+ * 1.11 screens at 430x932, so Settings had started scrolling before the user
+ * had done anything. Language is a single row behind a summary that already
+ * says which language is active (`lang.<code>` in the note), so it costs one
+ * tap instead of 70px of a screen that is mostly closed groups anyway.
  */
-const openGroups = new Set(['appearance', 'language']);
+const openGroups = new Set(['appearance']);
 
 /**
  * A group to expand on the next render, asked for by another screen.
@@ -441,7 +450,7 @@ const group = (id, titleKey, bodyHtml, note = '') => `
  * snapped shut. Reading the live DOM here is synchronous and cannot be.
  *
  * On the very first render the body is empty, so the defaults in `openGroups`
- * stand - which is what "two groups start open" means.
+ * stand - which is what "Appearance starts open" means.
  */
 function captureOpenGroups(root) {
     const found = root.querySelectorAll('details.settings-group');

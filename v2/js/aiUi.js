@@ -57,7 +57,7 @@ import {
 } from './aiStore.js';
 import { currentDrills, setLastPlayed, selectedLevel } from './state.js';
 import { openEditor } from './editor.js';
-import { getPresets } from './presets.js';
+import { getPresets, presetDisplayName } from './presets.js';
 import { bleState } from './bluetooth.js';
 import { runAgent, DEFAULT_MAX_TOKENS } from './aiClient.js';
 import { TOOLS, makeToolHandlers } from './aiAgent.js';
@@ -260,6 +260,37 @@ export function describeIntent(intent) {
 }
 
 /**
+ * The preset's name, in the app's language.
+ *
+ * `meta.presetName` is the STORED name, and the eight shipped presets are
+ * stored in English - so a Spanish panel showed "Heavy backspin push" and "Fast
+ * drive" in the trace and on the chips, next to Spanish steps. The stored name
+ * still decides whether a preset WAS matched (`usedFallback`), and matching
+ * still reads it; only what is displayed moves. A preset the user renamed
+ * shows their name, because `presetDisplayName()` only translates an untouched
+ * built-in.
+ */
+function presetLabel(meta) {
+    if (!meta || meta.usedFallback) return '';
+    return labelForPreset(meta.presetId, meta.presetName);
+}
+
+/** The same label from the two things a trace line can carry. */
+function labelForPreset(id, storedName) {
+    const found = id ? getPresets().find(p => p.id === id) : null;
+    return found ? presetDisplayName(found) : String(storedName ?? '');
+}
+
+/**
+ * The rotation, as the editor's capsule says it: TOP / CORTE in Spanish. The
+ * stored type is `top` / `back`, and `BACK` uppercased reads as "atrás" in a
+ * card that otherwise says CORTE.
+ */
+function rotationLabel(type) {
+    return t(`unit.${type === 'back' ? 'back' : 'top'}`);
+}
+
+/**
  * The sentence that gets spoken back. It names the preset it used, or says
  * plainly that it invented the ball - `usedFallback` exists so this can be
  * honest, and "no encontré un preset, lo generé" is the whole point of it.
@@ -268,7 +299,7 @@ export function stepReadout(index, meta) {
     const label = describeIntent(meta.intent);
     const head = meta.usedFallback
         ? t('ai.readout', { n: index, label })
-        : t('ai.readoutFrom', { n: index, label, name: meta.presetName });
+        : t('ai.readoutFrom', { n: index, label, name: presetLabel(meta) });
     return `${head} ${t('ai.readoutTail', { reps: meta.reps ?? 1, bpm: meta.bpm ?? 60 })}`;
 }
 
@@ -386,13 +417,17 @@ function tracePlan(plan, parsed, tier, turn = null) {
         if (ranked.length) lines.push({ kind: 'presetsFound', n: ranked.length });
     }
 
-    const used = new Set();
+    // Keyed by the STORED name so two steps that matched the same preset are
+    // one line. The trace keeps the id and the stored name, NOT a label: the
+    // line is rendered at draw time, so switching language redraws it in the
+    // new one (the stored name is English for the eight built-ins).
+    const used = new Map();
     let generated = 0;
     for (const meta of plan.meta) {
         if (meta.usedFallback) generated++;
-        else used.add(meta.presetName);
+        else if (!used.has(meta.presetName)) used.set(meta.presetName, { name: meta.presetName, id: meta.presetId });
     }
-    for (const name of used) lines.push({ kind: 'from', name });
+    for (const entry of used.values()) lines.push({ kind: 'from', ...entry });
     if (generated) lines.push({ kind: 'generated', n: generated });
 
     aiTrace(lines);
@@ -413,7 +448,7 @@ const TRACE_TEXT = {
     tierLocal: () => t('ai.tierLocal'),
     tierModel: () => t('ai.tierModel'),
     used: ({ name }) => t('ai.traceTool', { name }),
-    from: ({ name }) => t('ai.chipFrom', { name }),
+    from: ({ name, id }) => t('ai.chipFrom', { name: labelForPreset(id, name) }),
     generated: ({ n }) => t('ai.chipGenerated', { n }),
     presetsFound: ({ n }) => t('ai.presetsFound', { n })
 };
@@ -593,11 +628,11 @@ function renderDraft(draft) {
         // is a data row a reader has to decode, and this card is the front door
         // of the feature.
         step.appendChild(el('div', 'ai-step-meta',
-            `${t('ai.metaSpeed', { n: meta.speed })} · ${t('ai.metaSpin', { n: meta.spin })} · ${String(meta.type || '').toUpperCase()} · ${meta.bpm} bpm`));
+            `${t('ai.metaSpeed', { n: meta.speed })} · ${t('ai.metaSpin', { n: meta.spin })} · ${rotationLabel(meta.type)} · ${meta.bpm} bpm`));
 
         const chip = el('div', `ai-chip${meta.usedFallback ? ' generated' : ''}`,
-            meta.usedFallback ? t('ai.generated') : meta.presetName);
-        chip.title = meta.usedFallback ? '' : String(meta.presetName);
+            meta.usedFallback ? t('ai.generated') : presetLabel(meta));
+        chip.title = meta.usedFallback ? '' : presetLabel(meta);
 
         // A sidespin step is not done by the robot, so it carries its own chip
         // rather than being a word buried in the step title. This is the one
