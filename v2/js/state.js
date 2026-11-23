@@ -4,6 +4,7 @@ import { loadPresets } from './presets.js';
 import { clearSessions } from './stats.js';
 import { showToast, asciiSlug, drillKeyName, clamp } from './utils.js';
 import { t } from './i18n.js';
+import { DEFAULT_REST, DEFAULT_SETS, normalizeRest, normalizeSets } from './sets.js';
 
 export let currentDrills = {};
 export let userCustomDrills = { "custom-a": [], "custom-b": [], "custom-c": [] };
@@ -24,7 +25,11 @@ export const DEFAULT_RUN_SETUP = Object.freeze({
     pause: 0,
     // The left-handed mirror is a playback modifier, not a property of a drill,
     // so it travels with the rest of the session setup. See js/playback.js.
-    mirror: false
+    mirror: false,
+    // Series with rest. Defaults are "off": one set, and a rest that nothing
+    // reaches. An install from before this field existed loads as these.
+    sets: DEFAULT_SETS,
+    rest: DEFAULT_REST
 });
 
 /** `Number(null)` is 0 and `Number(true)` is 1, so only a number or a numeric string counts. */
@@ -54,7 +59,12 @@ export function normalizeRunSetup(value) {
         // read the string "false" - which a hand-edited entry can hold - as on,
         // and a drill that suddenly plays mirrored is a drilled pattern that
         // trains the wrong side.
-        mirror: raw.mirror === true
+        mirror: raw.mirror === true,
+        // A stored setup from before sets existed has neither field, and the
+        // clamps are shared with the runner and the input handler (js/sets.js)
+        // so a hand-edited 99 cannot mean something different in each place.
+        sets: normalizeSets(raw.sets),
+        rest: normalizeRest(raw.rest)
     };
 }
 

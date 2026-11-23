@@ -74,6 +74,15 @@ export const en = {
         repsShort: 'Reps {n}',
         timeShort: 'Time {n}s',
         pauseShort: 'Pause {n}s',
+        // Series with rest. The long form multiplies: "3×10 reps"/"3×60s", and
+        // the rest is "Rest 45s". They replace the pause in the collapsed line
+        // when sets are on, because all three do not fit at 375px.
+        sets: 'Sets',
+        restSeconds: 'Rest (s)',
+        repsSets: '{sets}×{n} reps',
+        timeSets: '{sets}×{n}s',
+        restShort: 'Rest {n}s',
+        setsHint: 'Each set plays the count above; the rest comes between sets.',
         starsHint: 'More stars: more speed and spin.',
         // Playback modifiers: the left-handed mirror and the table trim. Both
         // are applied on the way to the robot and never rewrite a drill; the
@@ -184,6 +193,13 @@ export const en = {
         unitSeries: { one: 'round', other: 'rounds' },
         unitBalls: { one: 'ball', other: 'balls' },
         unitTime: 'remaining',
+        // Reading a rest was spelled out twice on purpose: the state line says
+        // REST and the sentence under it says which set comes next.
+        rest: 'REST',
+        skipRest: 'SKIP REST',
+        nextSet: 'Set {n} of {total} next',
+        setsLabel: 'Set {n}/{total}',
+        setsDone: { one: '{n} set', other: '{n} sets' },
         linkLost: 'Lost the connection to the robot'
     },
 
@@ -193,6 +209,8 @@ export const en = {
         started: 'Drill started',
         paused: 'Drill paused',
         resumed: 'Drill resumed',
+        rested: 'Rest between sets',
+        nextSet: 'Next set',
         done: 'Drill finished',
         linkLost: 'Lost the connection to the robot'
     },

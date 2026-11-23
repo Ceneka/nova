@@ -19,6 +19,8 @@ import {
     normalizeRunSetup
 } from './state.js';
 
+import { normalizeSets } from './sets.js';
+
 import { initStats } from './stats.js';
 
 import { 
@@ -219,18 +221,32 @@ window.switchTab = switchTab;
 // three numbers are read through the same clamp that `initRunSetupInputs()`
 // writes back, so the field, the collapsed line and the runner cannot disagree.
 
-const NUMBER_FIELDS = { 'input-reps': 'reps', 'input-time': 'time', 'input-pause': 'pause' };
+const NUMBER_FIELDS = {
+    'input-reps': 'reps',
+    'input-time': 'time',
+    'input-pause': 'pause',
+    'input-sets': 'sets',
+    'input-rest': 'rest'
+};
 
 /** The numbers the next run will use, whatever the fields currently say. */
 function readFormNumbers() {
     const setup = normalizeRunSetup({
         reps: document.getElementById('input-reps')?.value,
         time: document.getElementById('input-time')?.value,
-        pause: document.getElementById('input-pause')?.value
+        pause: document.getElementById('input-pause')?.value,
+        sets: document.getElementById('input-sets')?.value,
+        rest: document.getElementById('input-rest')?.value
     });
-    // Only the three numbers: the stars and the mode are the model's, and a
-    // full setup object here would overwrite them with its defaults.
-    return { reps: setup.reps, time: setup.time, pause: setup.pause };
+    // Only the numbers: the stars and the mode are the model's, and a full
+    // setup object here would overwrite them with its defaults.
+    return {
+        reps: setup.reps,
+        time: setup.time,
+        pause: setup.pause,
+        sets: setup.sets,
+        rest: setup.rest
+    };
 }
 
 /** Move the star control to `stars`, in the class AND in the accessibility tree. */
@@ -266,12 +282,31 @@ export function applyRunSetupToForm() {
     if (time) time.value = String(setup.time);
     const pause = document.getElementById('input-pause');
     if (pause) pause.value = setup.pause.toFixed(1);
+    const sets = document.getElementById('input-sets');
+    if (sets) sets.value = String(setup.sets);
+    const rest = document.getElementById('input-rest');
+    if (rest) rest.value = String(setup.rest);
+    paintSets(setup.sets);
     paintLevel(selectedLevel);
     paintMode(runMode);
 }
 
 /**
- * Wire the three number fields.
+ * Show the rest field only when there is more than one set.
+ *
+ * A rest after the only set is not a rest. The field is hidden rather than
+ * disabled: a disabled input still reads as a thing you are failing to set,
+ * and on a phone the row has one thumb-sized target per number, so an unused
+ * one costs half a row of vertical space for nothing.
+ */
+function paintSets(sets) {
+    const show = normalizeSets(sets) > 1;
+    document.getElementById('ui-rest')?.classList.toggle('hidden', !show);
+    document.getElementById('sets-hint')?.classList.toggle('hidden', !show);
+}
+
+/**
+ * Wire the number fields.
  *
  * `input` keeps the collapsed line live while the field is being edited;
  * `change` is where the value is clamped and written back, and it has to redraw
@@ -286,10 +321,14 @@ export function initRunSetupInputs() {
         // app calls it from setupEventListeners().
         if (!el || el.dataset.runSetupBound) continue;
         el.dataset.runSetupBound = '1';
-        el.addEventListener('input', updateSetupSummary);
+        el.addEventListener('input', () => {
+            if (field === 'sets') paintSets(el.value);
+            updateSetupSummary();
+        });
         el.addEventListener('change', () => {
             const setup = readFormNumbers();
             el.value = field === 'pause' ? setup.pause.toFixed(1) : String(setup[field]);
+            if (field === 'sets') paintSets(setup.sets);
             saveRunSetup({ stars: selectedLevel, mode: runMode, ...setup });
             updateSetupSummary();
         });
@@ -300,9 +339,15 @@ export function initRunSetupInputs() {
  * The one line inside the collapsed "Session setup".
  *
  * It states the next run in the player's words: the square, the stars, reps or
- * time, and the pause. The three numbers are read through `normalizeRunSetup`,
- * so a field that is mid-edit or holding junk shows what the run will actually
- * use rather than what was typed.
+ * time, and the pause - or, with more than one set, how the sets multiply and
+ * how long the rest is. The numbers are read through `normalizeRunSetup`, so a
+ * field that is mid-edit or holding junk shows what the run will actually use
+ * rather than what was typed.
+ *
+ * The pause gives up its slot to the rest when sets are on. Both cannot fit on
+ * one line at 375px (the long form is ~55 characters in the monospace face the
+ * values use), and of the two the rest is the one that changes the shape of the
+ * session; the panel still shows both.
  *
  * Each label is glued to its number with a non-breaking space. Below 500px the
  * line is allowed to wrap rather than ellipsise, and without the glue it broke
@@ -314,25 +359,32 @@ export function updateSetupSummary() {
     if (!el) return;
 
     const setup = readFormNumbers();
-    const amount = runMode === 'time'
-        ? t('label.timeShort', { n: setup.time })
-        : t('label.repsShort', { n: setup.reps });
     const glued = (text) => String(text).replace(/ /g, '\u00a0');
 
-    const parts = [
+    const bits = [
         glued(t('label.positionShort', { n: getRobotPosition() })),
-        glued('★'.repeat(selectedLevel)),
-        glued(amount),
-        glued(t('label.pauseShort', { n: setup.pause.toFixed(1) }))
+        glued('★'.repeat(selectedLevel))
     ];
+
+    if (setup.sets > 1) {
+        bits.push(glued(runMode === 'time'
+            ? t('label.timeSets', { sets: setup.sets, n: setup.time })
+            : t('label.repsSets', { sets: setup.sets, n: setup.reps })));
+        bits.push(glued(t('label.restShort', { n: setup.rest })));
+    } else {
+        bits.push(glued(runMode === 'time'
+            ? t('label.timeShort', { n: setup.time })
+            : t('label.repsShort', { n: setup.reps })));
+        bits.push(glued(t('label.pauseShort', { n: setup.pause.toFixed(1) })));
+    }
 
     // The two playback modifiers appear only while they are doing something. A
     // marker that is always there is a marker nobody reads - and a trim the
     // player forgot about is the whole reason the marker exists.
-    if (loadRunSetup().mirror) parts.push(glued(t('label.mirrorShort')));
-    if (isCalibrated()) parts.push(glued(t('label.calibrationShort')));
+    if (loadRunSetup().mirror) bits.push(glued(t('label.mirrorShort')));
+    if (isCalibrated()) bits.push(glued(t('label.calibrationShort')));
 
-    el.textContent = parts.join(' · ');
+    el.textContent = bits.join(' · ');
 }
 
 /**
