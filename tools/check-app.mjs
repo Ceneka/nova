@@ -41,6 +41,8 @@ const send = (method, params = {}) => new Promise((resolve, reject) => {
     ws.send(JSON.stringify({ id, method, params }));
 });
 
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
 const problems = [];
 const notes = [];
 
@@ -66,7 +68,17 @@ ws.addEventListener('message', (event) => {
     }
     if (msg.method === 'Log.entryAdded') {
         const e = msg.params.entry;
-        if (e.level === 'error') problems.push(`log(${e.source}): ${e.text} ${e.url || ''}`);
+        if (e.level !== 'error') return;
+        // A Blink "intervention" is the browser declining a call, not a script
+        // error. Starting a run from a tool script makes cue.js call
+        // navigator.vibrate() with no user gesture, which Chrome logs at error
+        // level and dedupes by itself.
+        if (e.source === 'intervention') {
+            const note = `intervention: ${e.text}`;
+            if (!notes.includes(note)) notes.push(note);
+            return;
+        }
+        problems.push(`log(${e.source}): ${e.text} ${e.url || ''}`);
     }
 });
 
@@ -233,6 +245,15 @@ const OVERFLOW_AUDIT = `(() => {
 
 const SCREENS = [
     ['the drill list', `null`],
+    // The session setup is a collapsed <details> on the main screen, so it is
+    // only measurable once it is open - and that is the state a player edits
+    // between drills. The robot grid is the widest control in it.
+    ['the session setup, open', `(() => {
+        const d = document.getElementById('session-setup');
+        if (d) d.open = true;
+        window.setRobotPosition(8);
+        return true;
+    })()`],
     ['the IA tab', `window.switchTab('ia')`],
     ['the editor', `openEditor('push(b)')`],
     ['the preset sheet', `window.openPresetSheet()`],
@@ -259,7 +280,10 @@ for (const width of [320, 430]) {
             expression: `window.closeEditor && closeEditor(); window.closePresetSheet && closePresetSheet();
                 ['save-as-modal','download-modal','summary-modal','about-modal']
                     .forEach(id => document.getElementById(id)?.classList.remove('open'));
-                window.closeSettings(); window.closeStatsView(); window.closeAiView();`,
+                window.closeSettings(); window.closeStatsView(); window.closeAiView();
+                const setup = document.getElementById('session-setup');
+                if (setup) setup.open = false;
+                window.stopRun && window.stopRun();`,
             returnByValue: true
         });
     }
@@ -341,6 +365,499 @@ for (const h of headerWidths) {
     console.log(`  ${String(h.width).padStart(3)}px  gap=${String(h.gap).padStart(3)}  centred=${centred}  overlap=${h.overlap}  scrollW=${h.scrollW}`);
 }
 
+// ---------------------------------------------------------------------------
+// The surfaces the wave-1 UX work added, which this tool did not look at.
+//
+// Everything below is measured against the real page, not the integration
+// harness: the session-setup panel, the run overlay in each of its five states,
+// the editor's ⋯ menu and the Spanish editor at 320px. They are the screens a
+// player actually holds at the table, and each one has already shipped a
+// layout bug that only a real viewport found.
+// ---------------------------------------------------------------------------
+const newChecks = [];
+
+// --- the session setup: the robot's half of the table ----------------------
+//
+// The grid is the manufacturer's numbering (9 8 7 across the back edge), the
+// net is drawn BELOW it, and 8 is the standard square. Those three facts are
+// the model itself - get them wrong and every compensated ball is aimed at the
+// wrong square - so they are asserted here, not just eyeballed in a screenshot.
+await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
+await send('Page.reload', { ignoreCache: true });
+await sleep(900);
+
+const setupProbe = await send('Runtime.evaluate', {
+    expression: `(() => {
+        const details = document.getElementById('session-setup');
+        if (!details) return JSON.stringify({ missing: true });
+        details.open = true;
+        window.setRobotPosition(8);
+
+        const grid = document.getElementById('position-grid');
+        const cells = [...grid.querySelectorAll('.pos-cell')];
+        const rows = [];
+        for (const cell of cells) {
+            const r = cell.getBoundingClientRect();
+            const y = Math.round(r.top);
+            let row = rows.find(x => Math.abs(x.y - y) <= 1);
+            if (!row) rows.push(row = { y, cells: [] });
+            row.cells.push({ left: r.left, text: cell.textContent.trim() });
+        }
+        const gridRows = rows
+            .sort((a, b) => a.y - b.y)
+            .map(row => row.cells.sort((a, b) => a.left - b.left).map(c => c.text).join(' '));
+
+        const gr = grid.getBoundingClientRect();
+        const net = document.querySelector('.position-net');
+        const you = document.querySelector('.position-you');
+        const nr = net ? net.getBoundingClientRect() : null;
+        const yr = you ? you.getBoundingClientRect() : null;
+
+        const std = grid.querySelector('.pos-cell[data-standard]');
+        const dot = std ? getComputedStyle(std, '::after') : null;
+
+        // 44px is the tap floor for a control used one-handed at the table.
+        const small = [];
+        const measure = (el, label) => {
+            const r = el.getBoundingClientRect();
+            if (r.width < 43.5 || r.height < 43.5) {
+                small.push(label + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+            }
+        };
+        cells.forEach(c => measure(c, 'square ' + c.textContent.trim()));
+        document.querySelectorAll('#session-setup .lvl-dot').forEach(b => measure(b, 'stars ' + (b.dataset.stars || '')));
+        document.querySelectorAll('#session-setup .mode-switch .mode-option').forEach(b => measure(b, 'mode ' + (b.dataset.mode || '')));
+
+        // The widest summary the screen can produce: Spanish time mode with
+        // the largest count and pause. At 375px it has to WRAP, not ellipsise -
+        // a hidden value in the row that states the next run is a lie.
+        window.setMode('time');
+        const time = document.getElementById('input-time');
+        const pause = document.getElementById('input-pause');
+        if (time) { time.value = '600'; time.dispatchEvent(new Event('input', { bubbles: true })); }
+        if (pause) { pause.value = '5.0'; pause.dispatchEvent(new Event('input', { bubbles: true })); }
+        const values = document.getElementById('setup-values');
+        const vcs = getComputedStyle(values);
+
+        return JSON.stringify({
+            rows: gridRows,
+            domOrder: cells.map(c => c.textContent.trim()).join(''),
+            netBelowGrid: !!nr && nr.top >= gr.bottom - 0.5,
+            youBelowNet: !!nr && !!yr && yr.top >= nr.bottom - 0.5,
+            standard: std ? std.dataset.pos : null,
+            standardCount: grid.querySelectorAll('.pos-cell[data-standard]').length,
+            standardDot: dot ? { width: dot.width, height: dot.height, content: dot.content } : null,
+            active: [...grid.querySelectorAll('.pos-cell.active')].map(c => c.dataset.pos),
+            small,
+            summary: {
+                text: values.textContent.trim(),
+                scrollW: values.scrollWidth,
+                clientW: values.clientWidth,
+                overflow: vcs.textOverflow,
+                whiteSpace: vcs.whiteSpace
+            },
+            gridInside: gr.left >= -0.5 && gr.right <= innerWidth + 0.5
+        });
+    })()`,
+    returnByValue: true
+});
+const setupState = JSON.parse(setupProbe.result.value || '{}');
+
+console.log('--- the session setup, open at 375px');
+console.log('  rows          ', (setupState.rows || []).join(' / '), '(DOM order ' + (setupState.domOrder || '?') + ')');
+console.log('  net / you     ', `below grid ${setupState.netBelowGrid}, below net ${setupState.youBelowNet}`);
+console.log('  standard      ', `square ${setupState.standard} x${setupState.standardCount}, dot ${setupState.standardDot?.width || 'none'}`);
+console.log('  active        ', (setupState.active || []).join(','));
+console.log('  controls <44px', (setupState.small || []).join('; ') || 'none');
+console.log('  summary       ', `${setupState.summary?.scrollW} / ${setupState.summary?.clientW}px, ${setupState.summary?.whiteSpace}, text-overflow ${setupState.summary?.overflow}`);
+
+newChecks.push(
+    [ setupState.rows?.join('|') === '9 8 7|6 5 4|3 2 1', 'the robot grid reads 9 8 7 / 6 5 4 / 3 2 1, left to right and top to bottom' ],
+    [ setupState.domOrder === '987654321', 'the grid is numbered in DOM order too (the model, not just the layout)' ],
+    [ setupState.netBelowGrid === true, 'the net is drawn BELOW the grid' ],
+    [ setupState.youBelowNet === true, '"You" is drawn under the net' ],
+    [ setupState.standard === '8' && setupState.standardCount === 1, 'square 8 is the one standard square' ],
+    [ parseFloat(setupState.standardDot?.width) >= 3, 'the standard square carries its dot' ],
+    [ (setupState.active || []).join() === '8', 'the tapped square is the active one' ],
+    [ (setupState.small || []).length === 0, `every square, star and mode button is >=44px (${(setupState.small || [])[0] || 'all clean'})` ],
+    [ setupState.gridInside === true, 'the grid fits inside the viewport' ],
+    [ setupState.summary?.scrollW <= setupState.summary?.clientW, 'the summary line is not ellipsised at 375px (scrollWidth <= clientWidth)' ],
+    [ setupState.summary?.whiteSpace === 'normal', 'the summary wraps on a phone instead of clipping' ]
+);
+
+// --- the run screen, in every state, at three real viewports ---------------
+//
+// This screen is read from two metres away, so "it fits" and "the labels are
+// big enough" are the checks that matter. It used to be unreachable for any
+// tool because starting a run needs a connected robot, so a fake one is
+// installed before the page loads: the real connectDevice(), the real
+// handshake and the real runner all run, and only the radio is fake.
+const FAKE_ROBOT = `(() => {
+    if (window.__novaFakeRobot) return;
+    const SERIAL_TEXT = 'NOVASPRO0001ABCDEF123456';
+    // MSG_DONE from constants.js: the robot's "ball finished" notification.
+    const DONE_BYTES = new Uint8Array([0x00, 0x02, 0x03, 0x00, 0x05, 0x01, 0x00]);
+    const notifyHandlers = [];
+    const fire = (bytes) => notifyHandlers.forEach(h => h({ target: { value: new DataView(bytes) } }));
+    const fake = { replyToDrill: false, writes: [] };
+
+    const notifyChar = {
+        uuid: '02f00000-0000-0000-0000-00000000ff02',
+        addEventListener: (type, fn) => { if (type === 'characteristicvaluechanged') notifyHandlers.push(fn); },
+        // The serial arrives while startNotifications() is still pending.
+        startNotifications: () => new Promise(resolve => {
+            setTimeout(() => {
+                fire(new TextEncoder().encode(SERIAL_TEXT).buffer);
+                resolve(true);
+            }, 0);
+        })
+    };
+    const writeChar = {
+        uuid: '02f00000-0000-0000-0000-00000000ff01',
+        addEventListener: () => {},
+        writeValue: async (arr) => {
+            const bytes = Array.from(arr || []);
+            fake.writes.push(bytes);
+            setTimeout(() => fire(new Uint8Array([0]).buffer), 0);
+            if (fake.replyToDrill && bytes[0] === 0x81) setTimeout(() => fire(DONE_BYTES.buffer), 20);
+        }
+    };
+
+    const handlers = { gattserverdisconnected: [] };
+    const device = {
+        id: 'nova-check-app-robot',
+        addEventListener: (type, fn) => { (handlers[type] = handlers[type] || []).push(fn); },
+        removeEventListener: (type, fn) => { handlers[type] = (handlers[type] || []).filter(f => f !== fn); },
+        gatt: {
+            connected: false,
+            connect: async () => {
+                device.gatt.connected = true;
+                return { getPrimaryService: async () => ({ getCharacteristics: async () => [writeChar, notifyChar] }) };
+            },
+            disconnect: () => {
+                device.gatt.connected = false;
+                (handlers.gattserverdisconnected || []).forEach(f => f());
+            }
+        }
+    };
+
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => device } });
+    window.__novaFakeRobot = fake;
+    window.__novaFakeDevice = device;
+})();`;
+
+await send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_ROBOT });
+await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
+// The app remembers its language, and this tool can be run twice in the same
+// profile; pin English so the run-state output is the same every time. The
+// Spanish editor has its own section below.
+await send('Runtime.evaluate', { expression: `localStorage.setItem('nova_lang', 'en')`, returnByValue: true });
+await send('Page.reload', { ignoreCache: true });
+await sleep(1200);
+await send('Runtime.evaluate', { expression: `document.getElementById('btn-connect').click()`, returnByValue: true });
+let robotReady = false;
+for (let i = 0; i < 30; i++) {
+    // The class, not the word: the status line is translated, so comparing it
+    // to "Connected" failed the moment the profile remembered Spanish.
+    const r = await send('Runtime.evaluate', {
+        expression: `document.getElementById('session-card')?.classList.contains('is-connected') === true`,
+        returnByValue: true
+    });
+    if (r.result.value === true) { robotReady = true; break; }
+    await sleep(100);
+}
+
+// Pins the setup first: the session-setup section above left time mode behind
+// (it measures the widest summary), and `runMode` is persisted, so a drive that
+// did not say "reps" would get a clock and never reach the finished card.
+const RUN_SETUP = `window.__novaFakeRobot.replyToDrill = false; window.stopRun();
+    window.setMode('reps'); document.getElementById('input-reps').value = '10';
+    document.getElementById('input-pause').value = '0';`;
+const RUN_DRIVE = {
+    countdown: `${RUN_SETUP} window.startDrillSequence('push(b)');`,
+    running: `${RUN_SETUP} window.startDrillSequence('push(b)'); window.skipCountdown();`,
+    paused: `${RUN_SETUP} window.startDrillSequence('push(b)'); window.skipCountdown(); window.togglePause();`,
+    finished: `window.__novaFakeRobot.replyToDrill = true; window.stopRun();
+        window.setMode('reps');
+        document.getElementById('input-reps').value = '1';
+        document.getElementById('input-pause').value = '0';
+        window.startDrillSequence('push(b)'); window.skipCountdown();`,
+    // The runner's own contract for a dead link, not a DOM class: the listener
+    // in runner.js is what turns it into the terminal card.
+    lost: `${RUN_SETUP} window.startDrillSequence('push(b)'); window.skipCountdown();
+        document.dispatchEvent(new CustomEvent('robot-link-lost'));`
+};
+const RUN_SETTLE = { countdown: 160, running: 160, paused: 160, finished: 420, lost: 160 };
+
+const RUN_AUDIT = `(() => {
+    const overlay = document.getElementById('run-overlay');
+    const ui = document.getElementById('run-ui');
+    const modal = overlay.querySelector('.run-modal');
+    const vw = innerWidth;
+    const vh = innerHeight;
+    const nameOf = (el) => (el.id ? '#' + el.id : '')
+        + (typeof el.className === 'string' && el.className
+            ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : el.tagName);
+
+    const past = [];
+    overlay.querySelectorAll('*').forEach((el) => {
+        if (el.closest('.sr-only')) return;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0.5 || r.height <= 0.5) return;
+        if (r.right > vw + 0.5 || r.left < -0.5) {
+            past.push(nameOf(el) + ' x ' + Math.round(r.left) + '..' + Math.round(r.right));
+            return;
+        }
+        // Vertically, anything inside the modal's own scroller is reachable;
+        // the modal itself is checked separately below.
+        let scroller = null;
+        for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+            const c = getComputedStyle(n);
+            if (/(auto|scroll)/.test(c.overflowY) && n.scrollHeight > n.clientHeight + 1) { scroller = n; break; }
+        }
+        if (!scroller && (r.top < -0.5 || r.bottom > vh + 0.5)) {
+            past.push(nameOf(el) + ' y ' + Math.round(r.top) + '..' + Math.round(r.bottom));
+        }
+    });
+
+    const mr = modal.getBoundingClientRect();
+    const smallLabels = [];
+    ui.querySelectorAll('#run-drill, #run-meta, #run-display, #run-unit, #run-label, .run-controls > button').forEach((el) => {
+        if (el.closest('.sr-only')) return;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return;
+        if (!(el.textContent || '').trim()) return;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0.5 || r.height <= 0.5) return;
+        const size = parseFloat(cs.fontSize);
+        if (size < 15.2 - 0.05) smallLabels.push(nameOf(el) + ' ' + size.toFixed(2) + 'px');
+    });
+
+    const shown = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return false;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 1 && r.height > 1;
+    };
+
+    return JSON.stringify({
+        classes: [...ui.classList],
+        past: [...new Set(past)].slice(0, 6),
+        modal: { top: Math.round(mr.top), bottom: Math.round(mr.bottom), left: Math.round(mr.left), right: Math.round(mr.right) },
+        modalInside: mr.top >= -0.5 && mr.bottom <= vh + 0.5 && mr.left >= -0.5 && mr.right <= vw + 0.5,
+        smallLabels,
+        freeze: getComputedStyle(modal).overflowY,
+        label: (document.getElementById('run-label')?.textContent || '').trim(),
+        display: (document.getElementById('run-display')?.textContent || '').trim(),
+        stop: shown('btn-stop-run'),
+        close: shown('btn-close-run'),
+        repeat: shown('btn-repeat')
+    });
+})()`;
+
+const runViewports = [
+    { label: '375x667', width: 375, height: 667 },
+    { label: '320x568', width: 320, height: 568 },
+    { label: '932x430 landscape', width: 932, height: 430 }
+];
+const runRows = [];
+for (const viewport of runViewports) {
+    await send('Emulation.setDeviceMetricsOverride', {
+        width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: true
+    });
+    for (const stateName of ['countdown', 'running', 'paused', 'finished', 'lost']) {
+        await send('Runtime.evaluate', { expression: RUN_DRIVE[stateName], returnByValue: true });
+        await sleep(RUN_SETTLE[stateName]);
+        const raw = await send('Runtime.evaluate', { expression: RUN_AUDIT, returnByValue: true });
+        const row = JSON.parse(raw.result.value || '{}');
+        row.viewport = viewport.label;
+        row.state = stateName;
+        row.stateOk = (row.classes || []).includes('run-' + stateName);
+        row.stopOk = ['countdown', 'running', 'paused'].includes(stateName)
+            ? row.stop === true
+            : row.stop === false;
+        row.closeOk = ['finished', 'lost'].includes(stateName) ? row.close === true : true;
+        row.ok = row.stateOk && row.modalInside && row.past.length === 0
+            && row.smallLabels.length === 0 && row.stopOk && row.closeOk;
+        runRows.push(row);
+    }
+}
+await send('Runtime.evaluate', { expression: `window.stopRun && window.stopRun()`, returnByValue: true });
+
+console.log('--- the run screen, every state at three viewports (375, 320, landscape)');
+for (const row of runRows) {
+    console.log(`  ${row.viewport.padEnd(19)} ${row.state.padEnd(9)} `
+        + `${row.ok ? 'ok' : 'BAD'}  "${row.label}" ${row.display} · stops=${row.stop} · past=${row.past.length} · labels<15.2px=${row.smallLabels.length}`);
+    if (!row.ok) {
+        console.log(`      modal ${row.modal?.top}..${row.modal?.bottom} inside=${row.modalInside}`
+            + `${row.past.length ? ' | ' + row.past.join(' | ') : ''}`
+            + `${row.smallLabels.length ? ' | ' + row.smallLabels.join(' | ') : ''}`);
+    }
+}
+newChecks.push(
+    [robotReady, 'the injected fake robot completes the real handshake' ],
+    ...runRows.map(row => [
+        row.ok,
+        `the run screen is clean in its ${row.state} state at ${row.viewport}`
+            + ` (${row.stateOk ? 'state' : 'wrong state'}${row.past.length ? ', ' + row.past[0] : ''}`
+            + `${row.smallLabels.length ? ', ' + row.smallLabels[0] : ''}${row.stopOk ? '' : ', STOP visibility'})`
+    ])
+);
+
+// --- the editor's ⋯ menu near the top of the scroll area -------------------
+//
+// The menu is a native <details> that opens upward by default, and a card near
+// the top of the scrollport put its whole 186px list above the visible area,
+// with nothing hit-testable in it. onBallMenuToggle() measures and flips it;
+// this is the geometry that proves it.
+await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
+await send('Runtime.evaluate', { expression: `window.stopRun && window.stopRun(); window.closeEditor && window.closeEditor()`, returnByValue: true });
+await send('Runtime.evaluate', {
+    expression: `window.openEditor('push(b)');
+        if (document.querySelectorAll('#editor-body .ball-group').length < 2) window.handleAddSequenceStep(0);
+        if (document.querySelectorAll('#editor-body .ball-group').length < 3) window.handleAddSequenceStep(1);`,
+    returnByValue: true
+});
+await sleep(300);
+const menuProbe = await send('Runtime.evaluate', {
+    expression: `(() => {
+        const body = document.getElementById('editor-body');
+        const details = body.querySelector('details.ball-more');
+        if (!details) return JSON.stringify({ missing: true });
+        const summary = details.querySelector('summary');
+        const br = body.getBoundingClientRect();
+        const sr = summary.getBoundingClientRect();
+        // Put the ⋯ toolbar 8px below the top of the visible body: the exact
+        // position that used to open a menu entirely above the scrollport.
+        body.scrollTop = Math.max(0, body.scrollTop + (sr.top - br.top) - 8);
+        const after = summary.getBoundingClientRect();
+        details.open = true;
+        return JSON.stringify({ scrollTop: Math.round(body.scrollTop), roomAbove: Math.round(after.top - br.top) });
+    })()`,
+    returnByValue: true
+});
+const menuOpen = JSON.parse(menuProbe.result.value || '{}');
+await sleep(250);
+const menuLayout = await send('Runtime.evaluate', {
+    expression: `(() => {
+        const body = document.getElementById('editor-body');
+        const details = body.querySelector('details.ball-more[open]');
+        if (!details) return JSON.stringify({ missing: true });
+        const list = details.querySelector('.ball-more-list');
+        const summary = details.querySelector('summary');
+        const br = body.getBoundingClientRect();
+        const lr = list.getBoundingClientRect();
+        const sr = summary.getBoundingClientRect();
+        return JSON.stringify({
+            opensDown: details.classList.contains('opens-down'),
+            height: Math.round(lr.height),
+            top: Math.round(lr.top - br.top),
+            bottom: Math.round(lr.bottom - br.top),
+            roomAbove: Math.round(sr.top - br.top),
+            visibleHeight: Math.round(br.height),
+            inside: lr.top >= br.top - 0.5 && lr.bottom <= br.bottom + 0.5
+                && lr.left >= br.left - 0.5 && lr.right <= br.right + 0.5,
+            belowSummary: lr.top >= sr.bottom - 0.5
+        });
+    })()`,
+    returnByValue: true
+});
+const editorMenuState = JSON.parse(menuLayout.result.value || '{}');
+await send('Runtime.evaluate', { expression: `window.closeEditor()`, returnByValue: true });
+
+console.log('--- the editor ⋯ menu, opened near the top of the scroll area');
+console.log(`  toolbar        ${menuOpen.roomAbove}px below the top of #editor-body, scrollTop ${menuOpen.scrollTop}`);
+console.log(`  list           ${editorMenuState.height}px, ${editorMenuState.top}..${editorMenuState.bottom} of ${editorMenuState.visibleHeight}, opens-down=${editorMenuState.opensDown}`);
+newChecks.push(
+    [menuOpen.roomAbove !== undefined && menuOpen.roomAbove < 120, 'the menu was opened with its toolbar near the top of the scrollport' ],
+    [editorMenuState.opensDown === true, 'the ⋯ menu flips downward when there is no room above' ],
+    [editorMenuState.inside === true, "the ⋯ menu's rect is inside #editor-body's visible rect" ],
+    [editorMenuState.belowSummary === true, 'the menu opens below its own toolbar' ]
+);
+
+// --- Spanish at 320px: the editor footer and the field headers -------------
+//
+// Spanish labels are the longest in the app, and 320px is the narrowest phone
+// it claims to support. The four footer controls used to push "Guardar" 41px
+// past the edge, where .modal's overflow:hidden clipped it unreachably.
+await send('Runtime.evaluate', { expression: `localStorage.setItem('nova_lang', 'es')`, returnByValue: true });
+await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: true });
+await send('Page.reload', { ignoreCache: true });
+await sleep(1100);
+await send('Runtime.evaluate', {
+    expression: `window.openEditor('push(b)');
+        if (document.querySelectorAll('#editor-body .ball-group').length < 2) window.handleAddSequenceStep(0);`,
+    returnByValue: true
+});
+await sleep(300);
+const spanish = await send('Runtime.evaluate', {
+    expression: `(() => {
+        const modal = document.querySelector('#editor-modal .modal');
+        const footer = document.querySelector('#editor-modal .modal-footer');
+        if (!modal || !footer) return JSON.stringify({ missing: true });
+        const mr = modal.getBoundingClientRect();
+        const fr = footer.getBoundingClientRect();
+        const buttons = [...footer.querySelectorAll('button')].map((b) => {
+            const r = b.getBoundingClientRect();
+            return {
+                text: (b.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 18) || (b.getAttribute('aria-label') || '').slice(0, 18),
+                left: Math.round(r.left), right: Math.round(r.right), height: Math.round(r.height),
+                insideModal: r.left >= mr.left - 0.5 && r.right <= mr.right + 0.5,
+                insideViewport: r.left >= -0.5 && r.right <= innerWidth + 0.5
+            };
+        });
+        const headers = [...document.querySelectorAll('#editor-body .field-header')].map((h) => {
+            const hr = h.getBoundingClientRect();
+            const kids = [...h.children].map((k) => {
+                const r = k.getBoundingClientRect();
+                return {
+                    text: (k.textContent || '').trim(),
+                    inside: r.left >= hr.left - 0.5 && r.right <= hr.right + 0.5
+                };
+            });
+            return {
+                label: (h.querySelector('label')?.textContent || '').trim(),
+                scrollW: h.scrollWidth,
+                clientW: h.clientWidth,
+                kids
+            };
+        });
+        return JSON.stringify({
+            lang: document.documentElement.getAttribute('lang'),
+            footerScrollW: footer.scrollWidth,
+            footerClientW: footer.clientWidth,
+            footerInsideModal: fr.left >= mr.left - 0.5 && fr.right <= mr.right + 0.5,
+            modalWidth: Math.round(mr.width),
+            buttons,
+            headerCount: headers.length,
+            spilledHeaders: headers.filter(h => h.scrollW > h.clientW + 1 || h.kids.some(k => !k.inside)),
+            sampleHeader: headers[0] || null,
+            fieldsSample: headers.slice(0, 3).map(h => h.label)
+        });
+    })()`,
+    returnByValue: true
+});
+const esState = JSON.parse(spanish.result.value || '{}');
+await send('Runtime.evaluate', { expression: `window.closeEditor()`, returnByValue: true });
+
+console.log('--- Spanish at 320px: the editor footer and field headers');
+console.log('  language      ', esState.lang);
+console.log('  modal width   ', esState.modalWidth, '| footer', `${esState.footerScrollW}/${esState.footerClientW}px`);
+console.log('  footer        ', (esState.buttons || []).map(b => `${b.text} ${b.left}..${b.right} h${b.height}`).join(' | '));
+console.log('  field headers ', `${esState.headerCount} measured, ${(esState.spilledHeaders || []).length} spilling`, (esState.fieldsSample || []).join(', '));
+newChecks.push(
+    [esState.lang === 'es', 'the app is really running in Spanish' ],
+    [esState.footerScrollW <= esState.footerClientW + 1, 'the Spanish editor footer does not scroll sideways' ],
+    [esState.footerInsideModal === true, 'the footer sits inside the modal' ],
+    [ (esState.buttons || []).every(b => b.insideModal && b.insideViewport), 'every Spanish footer button is inside the screen' ],
+    [ (esState.buttons || []).every(b => b.height >= 32), 'every Spanish footer button is still a 32px tap target' ],
+    [esState.headerCount > 0 && (esState.spilledHeaders || []).length === 0, `no field header spills at 320px (${(esState.spilledHeaders || []).map(h => h.label)[0] || 'all clean'})` ]
+);
+
 ws.close();
 
 console.log('--- page');
@@ -390,10 +907,13 @@ const must = [
     // The header crowd the assistant's mic introduced: the title and the two
     // floating controls must never touch, and the title must stay centred.
     [settingsState.screens <= 1.05, `settings lands in one screen (${settingsState.screens})`],
-    [settingsState.groups === 9, 'settings is nine collapsible groups'],
+    [settingsState.groups === 10, 'settings is ten collapsible groups (Training is the wave-1 addition)'],
     [settingsState.open === 2, 'only the two common groups are expanded'],
     [settingsState.smallestRow >= 44, 'every settings row is a usable tap target'],
     [overflows.length === 0, `no screen has a box past the edge (${overflows[0] || 'all clean'})`],
+    // The wave-1 surfaces: the session setup, the run screen in all five
+    // states at three viewports, the editor's ⋯ menu, and Spanish at 320px.
+    ...newChecks,
     ...headerWidths.map(h => [
         // 1px of tolerance on the centring: sub-pixel layout means the two
         // centres differ in the last decimal place at some widths, and a
