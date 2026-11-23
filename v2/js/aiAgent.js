@@ -66,9 +66,9 @@ export const CONFIRM = new Set([
  * convenience - they make open screens redraw - and a missing one must not
  * turn a tool call into a crash.
  */
-const announce = (name) => {
+const announce = (name, detail) => {
     try {
-        document.dispatchEvent(new CustomEvent(name));
+        document.dispatchEvent(new CustomEvent(name, detail === undefined ? undefined : { detail }));
     } catch { /* no DOM: nothing is listening anyway */ }
 };
 
@@ -617,16 +617,20 @@ export function makeToolHandlers({ ask = null, onTrace = null, onDraft = null } 
             if (!await confirmed('Delete every drill in the IA category?')) {
                 return { error: 'The user declined.' };
             }
-            const n = getAiDrills().length;
+            const removed = getAiDrills().map(d => d.key);
             clearAiDrills();
             announce('ai-drills-updated');
-            return { cleared: n };
+            // The same announcement the IA tab's own buttons make, so a starred
+            // AI drill leaves the favourites with it.
+            announce('drills-updated', { removed });
+            return { cleared: removed.length };
         },
 
         async delete_ai_drill(args) {
             if (!await confirmed('Delete that drill?')) return { error: 'The user declined.' };
             const done = deleteAiDrill(args?.key);
             announce('ai-drills-updated');
+            if (done) announce('drills-updated', { removed: args.key });
             return done ? { deleted: args.key } : { error: 'No such drill.' };
         }
     };
