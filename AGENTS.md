@@ -543,6 +543,26 @@ cannot be violated. Rules that have bitten people before:
   WHICH way the head has to be turned. Note that "corte con side" parses as
   **back**, not side: "corte" wins, and a test sentence has to be one that
   really means sidespin.
+- **A preset whose NAME says "sidespin" is a manual-head ball, and the chip is
+  the guarantee.** The array cannot express sidespin at all, so a sidespin
+  preset is stored as `back` and is byte-for-byte a plain cut; the name is the
+  only field that separates them. `hasSideSpinName()` (aiMatch.js) is therefore
+  the one place that reads a name, and `renderDraft()` shows the manual-head
+  chip when either the INTENT or the CHOSEN PRESET's name promises sidespin.
+  This shipped broken: "saque cortado largo a la derecha" matched "Long
+  sidespin serve" and the card said so with no chip. **Refusing the preset in
+  the matcher was tried first and is worse** - the shipped under serves spin
+  1-1.5 where a cut wants 3.5, so with the sidespin presets gone the long cut
+  scored past `MATCH_THRESHOLD` and matched "Heavy backspin push" at speed 1.5
+  inside a serve. The preset was the right ball; the missing chip was the bug.
+- **Three example chips under the empty panel, and the suite parses them.**
+  Tier 0 reads Spanish, but the panel only advertised `push b` / `drive f` -
+  English abbreviations the Spanish UI itself calls (Rev.)/(Der.). The chips
+  fill the composer and submit through `submitAiText()`, so there is one route
+  from words to a drill; `tests/ai.test.mjs` parses all six strings in both
+  languages and fails the build below 100% coverage, so a chip cannot rot into
+  a sentence the vocabulary does not read. The placeholder is short enough for
+  the 320px composer; the whole sentences live on the chips.
 - **`preset_loop` is stored as `type: 'top'`, and the name was the honest
   one.** It was `'back'`, so it both played the wrong rotation and made the
   matcher read it as a backspin preset - which is how a backspin serve chose
@@ -591,6 +611,22 @@ drills" and "the machine's drills" separable, with a one-tap **Move to Custom
 A/B/C** - which is how an AI drill becomes permanently yours *and* CSV-
 exportable, because from that moment it is an ordinary custom drill.
 
+Three things about that tab, each of which made the feature look broken:
+
+- **Saving a drill from the panel updates it with no reload.** `saveAiDraft()`
+  dispatches `ai-drills-updated`, and `ui.js` listens and re-renders the lists.
+  It did not, so the record was in `nova_ai_drills` and the tab still said
+  "nothing here yet" - at the exact moment the user had been told it was saved.
+  It appeared after a page load, which is not a thing anybody does to check.
+- **The empty state has a button.** Text alone is a dead end: the only route to
+  the assistant *panel* is the unlabeled microphone in the header, which is a
+  thing you have to already know about.
+- **"Move to:" plus A/B/C, and the titles say "Personal A/B/C".** Three bare
+  letters are not a destination; the Spanish title used to read "Mover a A".
+  "Clear the IA category" has its own `.ia-clear` text-button style - it wore
+  `.btn-swap .btn-drill-add`, a 40px CIRCLE, so the sentence spilled across
+  three lines over a circular arc.
+
 ### The BYOK surface
 
 Settings has an **AI assistant** section above Presets. Two slots, and
@@ -609,6 +645,75 @@ a key in a screenshot: **every** error path in `aiClient.js` scrubs the key it
 the settings copy says out loud - in both languages - that `localStorage` is
 readable by any script on the origin, which is fine on your own phone and not
 fine on a shared machine.
+
+### The path in, on first contact
+
+The setup path is the feature's front door, and every part of it has been broken
+at least once in a way no test could see:
+
+- **"Set up the model" closes the assistant BEFORE it opens Settings.** Settings
+  is z-index 150 and the panel 170, so opening Settings underneath it changed
+  nothing on screen; the only way to find the setup screen was to press back.
+  The suite clicked the CTA and asserted `hidden` and the open group, never
+  which screen was on top - and its comment encoded the opposite of the
+  z-order. `aiOpenModelSetup()` now calls `closeAiView()` first, which is also
+  what closing means: the screen lock is given back, the microphone released
+  and any turn aborted.
+- **`openSettings()` unhides the view BEFORE it renders.** The render ends in
+  `revealPendingGroup()`, which calls `scrollIntoView()` on the group another
+  screen asked for; on a `display:none` subtree that call is a silent no-op
+  (measured `scrollTop: 0`, the AI group 468px down the page). `.settings-group`
+  carries `scroll-margin-top: 74px` so the group lands under the sticky header
+  instead of behind it.
+- **A base URL is the provider's unless one was typed.** `defaultConfig()` had
+  `''` while OpenRouter was already selected, so the field rendered blank and
+  "Fetch models" refused before the user had touched anything - and autofill
+  only ran on `change`, which selecting the already-selected provider never
+  fires. `normalizeSlot()` repairs an empty URL from
+  `PROVIDERS[provider].baseUrl` on the way in, so a config saved by the old
+  version fixes itself. `custom` stays empty: a self-hosted endpoint is typed
+  in full, which is the only way it can be right.
+- **No inert controls on an empty panel.** "Ask the AI" called
+  `aiAskModel()` with nothing to ask about and returned silently - the biggest
+  button in the panel, doing nothing. It is rendered only when there is a user
+  sentence to ask about; the setup row is the empty panel's call to action.
+- **The microphone is disabled with a visible reason when no text model is set
+  up, and the wake word will not arm.** Spoken input never gets a Tier 0 guess,
+  so a recording made without a model can only end in a refusal AFTER the
+  gesture, and an armed mic is one collecting sentences nothing reads. The
+  reason is a line under the composer, not only a `title` - a tooltip is
+  nothing at all on a phone.
+- **A key is explained once, in a sentence**, at the top of the group, and the
+  closed row says "Configured" / "Not set up". It used to return the raw model
+  id (`deepseek/deepseek-chat`), which is gibberish to the person the row is
+  for and was the one string on the screen a hostile `/models` response could
+  reach. The red storage warning and "Clear API key" appear only once a key
+  exists. Jargon: "service", not "endpoint"; the budget message says to pick a
+  faster model, because no control in this app raises a token limit; "Use a
+  different voice model", not "Detach" - and that long label forced
+  `.ai-toggle-row` to wrap rather than crush the sentence next to it.
+
+### What the draft card says
+
+The card is the front door of the feature, and it read like machine output:
+
+- **A draft is named from the sentence that built it** (`draftNameFrom()` in
+  aiStore.js: first ~40 characters, cut on a word), so the title is not "Step 1"
+  directly above a first step labelled "Step 1 — ...". The fallback is
+  `drill.newDrill`, never the English literal `'Draft'` the store used to write
+  into a Spanish user's list. That name reaches the CSV `Name` column through
+  `asciiSlug()`, which strips the comma - the stored name is never folded.
+- **Every step label names the shot, first**: "Saque corto al revés", "Drive
+  fuerte a la derecha". The role used to be pushed only when nothing else was
+  named, so `push b, drive f` read "Step 2 — a la derecha" for a forehand
+  DRIVE - the one word that says what the shot is, missing. The depth is
+  lowercased in prose only; `axis.*` keeps its capital for the chips.
+- **The numbers are labelled**: "Vel. 5 · Efecto 3 · TOP · 60 bpm", not four
+  bare ones. The chip says "sin preset" / "no preset": it means no preset
+  matched and the app built the ball, not that a model invented it.
+- **One filled action, and which one depends on what works.** Play needs a
+  robot; with none connected Play is disabled and Save is the primary. A dead
+  green Play as the main control on a couch was the old behaviour.
 
 ### The tools, and what they deliberately cannot do
 

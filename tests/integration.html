@@ -1206,7 +1206,18 @@ ok('the AI assistant is its own group',
 eq('and its sixteen rows are chunked into three named things',
    [...document.querySelectorAll('#settings-body [data-section="ai"] .ai-subgroup-title')]
        .map(e => e.textContent.trim()).join('|'),
-   'Model|Voice|When it listens');
+   'Model|Voice|Behaviour');
+// The group used to repeat its own name as a section title directly under the
+// summary of the same name, and open with "PROVIDER / BASE URL / API KEY" and
+// no sentence saying what any of it was for.
+eq('the group does not print its own title twice',
+   document.querySelectorAll('#settings-body [data-section="ai"] .settings-section-title').length, 0);
+ok('and it opens with one plain sentence about what a key is',
+   /account|cuenta/i.test(document.querySelector('#settings-body [data-note="ai-intro"]')?.textContent || ''),
+   document.querySelector('#settings-body [data-note="ai-intro"]')?.textContent || 'no intro');
+ok('the closed AI row does not show a raw model id',
+   !/fake-model|deepseek/i.test(document.querySelector('[data-group="ai"] .settings-group-note')?.textContent || ''),
+   document.querySelector('[data-group="ai"] .settings-group-note')?.textContent);
 
 /**
  * The one behaviour that had to be built deliberately: `renderSettings()` runs
@@ -1512,6 +1523,32 @@ ok('and it is focused on open', document.activeElement?.id === 'ai-input',
 ok('an empty conversation explains itself',
    !!document.querySelector('#ai-body .ai-empty'));
 
+// Three example sentences, one tap from a drill. Tier 0 reads Spanish, but the
+// only thing the panel advertised was "push b" / "drive f" - English
+// abbreviations the Spanish UI itself calls (Rev.)/(Der.).
+const aiExamples = [...document.querySelectorAll('#ai-body .ai-example')];
+eq('the empty panel offers three example sentences', aiExamples.length, 3);
+ok('each one is a real control', aiExamples.every(b => b.tagName === 'BUTTON' && b.textContent.trim().length > 8),
+   aiExamples.map(b => b.textContent).join(' | '));
+ok('and each one is a tap target', aiExamples.every(b => b.getBoundingClientRect().height >= 44),
+   aiExamples.map(b => Math.round(b.getBoundingClientRect().height)).join('/'));
+// The button that did nothing: it called aiAskModel() with no sentence on an
+// empty panel, and aiAskModel returns null without a word. An affordance that
+// does nothing is worse than one that is not there.
+ok('and there is no inert "ask the AI" button on an empty panel',
+   ![...document.querySelectorAll('#ai-body .ai-btn')].some(b => /Ask the AI/i.test(b.textContent)),
+   [...document.querySelectorAll('#ai-body .ai-btn')].map(b => b.textContent).join('|'));
+// A tap on one goes through the SAME path as typing: the sentence lands in the
+// transcript and a real draft is built from it.
+aiExamples[0].click();
+ok('tapping an example builds a drill',
+   document.querySelectorAll('#ai-body .ai-step').length >= 1,
+   cut(document.getElementById('ai-body').textContent, 160));
+ok('and leaves the sentence in the transcript, where it can be edited next time',
+   (document.getElementById('ai-body').textContent || '').includes(aiExamples[0].textContent.trim()));
+AIS.clearDraft();
+AI.clearAiTranscript();
+
 // Type a sentence and send it, the way a user does.
 const say = (text) => {
     const input = document.querySelector('#ai-body .ai-composer input');
@@ -1522,6 +1559,21 @@ say('push b, then drive f fuerte');
 ok('the sentence is in the transcript',
    /push b, then drive f fuerte/.test(aiBody.textContent));
 eq('and it produced two steps', document.querySelectorAll('#ai-body .ai-step').length, 2);
+// The card used to title itself "Step 1" directly above a first step labelled
+// "Step 1 — ...". The sentence that built the draft is its name.
+eq('the draft is named after the sentence that built it, not "Step 1"',
+   document.querySelector('#ai-body .ai-draft-name')?.textContent,
+   'push b, then drive f fuerte');
+// The role is the one word that says what the shot IS, and it was the word the
+// label dropped whenever anything else was named ("Step 2 — ...a la derecha").
+ok('every step label names the shot, first',
+   [...document.querySelectorAll('#ai-body .ai-step-label')]
+       .every(n => /^(Step \d+ — )?(Push|Drive|Serve|Loop|Block)\b/.test(n.textContent)),
+   [...document.querySelectorAll('#ai-body .ai-step-label')].map(n => n.textContent).join(' | '));
+ok('and the numbers are labelled, not four bare ones',
+   /Speed \d/.test(document.querySelector('#ai-body .ai-step-meta')?.textContent || '')
+   && /Spin \d/.test(document.querySelector('#ai-body .ai-step-meta')?.textContent || ''),
+   document.querySelector('#ai-body .ai-step-meta')?.textContent);
 ok('the tier that answered is shown',
    /Read on this device/.test(aiBody.textContent), cut(aiBody.textContent, 120));
 
@@ -1544,6 +1596,27 @@ const playBtn = () => [...document.querySelectorAll('#ai-body .ai-btn')]
     .find(b => /Play/.test(b.textContent));
 ok('Play is disabled with no robot connected', playBtn().disabled);
 ok('and it says why', /Connect the robot/.test(playBtn().title), playBtn().title);
+// One filled button, and on the couch it is the one that works: Save. A dead
+// green Play as the primary action was the old behaviour.
+const primaryNow = [...document.querySelectorAll('#ai-body .ai-btn.primary')];
+eq('exactly one action is the primary one', primaryNow.length, 1);
+eq('and with no robot it is Save, not a disabled Play',
+   primaryNow[0]?.textContent, 'Save');
+
+// ...and the other way round: with a robot the filled action is Play, and Save
+// is the outline one. `bleState` is a plain object, so this is a real render of
+// the connected state rather than a mock of the panel.
+{
+    const wasConnected = bleState.isConnected;
+    bleState.isConnected = true;
+    AI.refreshAiPanel();
+    const filled = [...document.querySelectorAll('#ai-body .ai-btn.primary')];
+    eq('with a robot the primary action is Play',
+       filled.map(b => b.textContent).join('|'), 'Play');
+    ok('and Play is enabled', filled[0]?.disabled === false);
+    bleState.isConnected = wasConnected;
+    AI.refreshAiPanel();
+}
 
 // A hostile name from "the model" must survive as TEXT and nothing else.
 window.__pwned = undefined;
@@ -1613,14 +1686,33 @@ ok('an unreadable sentence does not offer to ask a model that is not there',
 ok('it points at setting one up instead',
    /set up the model/i.test(noModelMsg), cut(noModelMsg, 140));
 
-// The row leads to Settings, at the AI group.
+// The row leads to Settings, at the AI group - and it CLOSES THE PANEL first.
+// Settings is z-index 150 and the panel 170, so opening Settings underneath it
+// made the CTA look like it did nothing: the screen did not change and the only
+// way to discover Settings was to press back. The old check asserted `hidden`
+// and the open group and never which screen was on top, and its comment said
+// "Settings closes OVER the panel", which is the opposite of the z-order.
 setupCtaNow().click();
-await new Promise(r => setTimeout(r, 40));
+await new Promise(r => setTimeout(r, 60));
 ok('the button opens Settings', !document.getElementById('settings-view').hasAttribute('hidden'));
+ok('and closes the assistant, which sits ABOVE Settings',
+   document.getElementById('ai-view').hasAttribute('hidden'));
 ok('with the AI group already open',
    document.querySelector('#settings-body details[data-group="ai"]')?.open === true);
-ok('so the key field is on screen without hunting for it',
+ok('so the key field exists without hunting for it',
    !!document.querySelector('#settings-body details[data-group="ai"] [data-row="ai-text"]'));
+
+// ...and it is SCROLLED TO, not merely open 468px down the page. The render
+// used to happen before the view was unhidden, so scrollIntoView() ran on a
+// display:none subtree and was a silent no-op (scrollTop stayed 0).
+const aiGroupEl = document.querySelector('#settings-body details[data-group="ai"]');
+ok('the group is scrolled into view, not left below the fold',
+   document.getElementById('settings-view').scrollTop > 0,
+   `scrollTop:${document.getElementById('settings-view').scrollTop}`);
+ok('and it lands under the sticky header rather than behind it',
+   aiGroupEl.getBoundingClientRect().top >= 0
+   && aiGroupEl.getBoundingClientRect().top < window.innerHeight / 2,
+   `top:${Math.round(aiGroupEl.getBoundingClientRect().top)} of ${window.innerHeight}`);
 
 // The re-open case, and the reason it needs its own check: the open state is
 // read from the live DOM at the START of the next render, so a group seeded
@@ -1629,20 +1721,28 @@ ok('so the key field is on screen without hunting for it',
 // returns early and nothing has cleared the seed.
 window.closeSettings();
 await new Promise(r => setTimeout(r, 20));
-ok('closing Settings hides it again, with the panel still open underneath',
-   document.getElementById('settings-view').hasAttribute('hidden') && !aiView.hasAttribute('hidden'));
+ok('closing Settings hides it again', document.getElementById('settings-view').hasAttribute('hidden'));
+// The panel was closed by the CTA and does not re-open by itself: Settings is
+// the screen the user asked for.
+ok('and the assistant stays closed, because the CTA closed it',
+   aiView.hasAttribute('hidden'));
+window.openAiView();
+AI.refreshAiPanel();
 setupCtaNow().click();
-await new Promise(r => setTimeout(r, 40));
-ok('and the group is STILL open on a second trip',
-   document.querySelector('#settings-body details[data-group="ai"]')?.open === true,
-   `open:${document.querySelector('#settings-body details[data-group="ai"]')?.open}`);
+await new Promise(r => setTimeout(r, 60));
+ok('and the group is STILL open and scrolled to on a second trip',
+   document.querySelector('#settings-body details[data-group="ai"]')?.open === true
+   && document.getElementById('settings-view').scrollTop > 0,
+   `open:${document.querySelector('#settings-body details[data-group="ai"]')?.open} scrollTop:${document.getElementById('settings-view').scrollTop}`);
 
 // The real journey: set the model up where the button took you, then come
-// back. Settings closes OVER the panel, so nothing re-opens it and the row
-// would survive next to a key that now exists - unless closing refreshes it.
+// back to the panel. Nothing re-opens it now, so the check is that the setup
+// row is gone when it is opened again - otherwise it would sit next to a key
+// that now exists.
 CFG.setAiConfig({ text: { provider: 'custom', baseUrl: 'https://fake.invalid/v1', apiKey: SETUP_KEY, model: 'fake-model' } });
 window.closeSettings();
 await new Promise(r => setTimeout(r, 40));
+window.openAiView();
 ok('setting the model up where the button led removes the row on the way back',
    !setupRow(), cut(aiBody.textContent, 120));
 CFG.clearAiKey();
@@ -1952,12 +2052,45 @@ ok('an empty IA tab says so', !!document.querySelector('#view-ia .ia-empty'));
 ok('and offers a way to clear the category only when there is something to clear',
    !document.querySelector('#view-ia .ia-clear'));
 
-// Draft -> persist -> a row.
+// The empty tab was text only, and the only route to the assistant PANEL is the
+// unlabeled microphone in the header - a thing you have to already know about.
+const iaOpen = document.querySelector('#view-ia .ia-empty-open');
+ok('and it has a button that opens the assistant',
+   iaOpen?.tagName === 'BUTTON' && iaOpen.textContent.trim().length > 4,
+   iaOpen?.textContent || 'no button');
+iaOpen.click();
+ok('which actually opens the panel', !aiView.hasAttribute('hidden'));
+window.closeAiView();
+
+// Draft -> persist -> a row, WITHOUT a manual re-render. This is the check that
+// was missing: saveAiDraft() dispatched 'ai-drills-updated' and ui.js did not
+// listen, so the record was in nova_ai_drills and the tab still said "nothing
+// here yet" until a page reload - at the exact moment the user had been told
+// it was saved.
 AIS.setDraft(AI.handleUtterance('push b, then drive f fuerte'));
 window.aiSaveDraft();
-renderDrillButtons();
 const iaDrillRows = () => [...document.querySelectorAll('#view-ia .btn-drill')];
-eq('saving a draft puts a row in the IA tab', iaDrillRows().length, 1);
+eq('saving a draft puts a row in the IA tab with no reload', iaDrillRows().length, 1);
+// ...and the row is a real sentence, not the English literal "Draft".
+ok('under the sentence that built it',
+   (document.querySelector('#view-ia .drill-name')?.textContent || '').includes('push b'),
+   document.querySelector('#view-ia .drill-name')?.textContent || 'no name');
+// The three move buttons are bare A/B/C with no noun anywhere on the row, and
+// the Spanish title read "Mover a A".
+const iaLabels = [...document.querySelectorAll('#view-ia .ia-move-label')];
+eq('the move buttons carry a visible "Move to:" label', iaLabels.length, 1);
+eq('and the label is the noun, not the letter', iaLabels[0]?.textContent, 'Move to:');
+ok('with a title naming the destination bank',
+   document.querySelector('#view-ia .ia-move')?.title === 'Move to Custom A',
+   document.querySelector('#view-ia .ia-move')?.title || 'no title');
+// The clear button is a sentence, so it cannot be a 40px circle.
+const iaClearBtn = document.querySelector('#view-ia .ia-clear');
+ok('the clear button is a text button, not a circular icon button',
+   !!iaClearBtn
+   && !iaClearBtn.classList.contains('btn-swap')
+   && !iaClearBtn.classList.contains('btn-drill-add'),
+   iaClearBtn?.className || 'missing');
+
 ok('the row carries an IA chip', !!document.querySelector('#view-ia .mark-ai'));
 ok('and a glyph saying where it came from',
    !!document.querySelector('#view-ia .mark-source')?.textContent.trim());
@@ -2010,8 +2143,12 @@ ok('and the step itself, playable', !!currentDrills[movedKey]?.[1]?.[0]?.[0]);
 
 // ...and now it IS in the shared CSV, because it is an ordinary drill.
 const csvAfterMove = captureDrillCsv();
+// The CSV `Name` column is the FOLDED name, by design - other apps split the
+// row on `;`, so `asciiSlug()` is the only thing allowed to produce it and the
+// stored name is never folded. An AI drill is named after the sentence that
+// built it now, and a sentence has commas in it.
 ok('a moved drill IS in the shared CSV',
-   csvAfterMove.includes(userCustomDrills['custom-b'][0].name),
+   csvAfterMove.includes(asciiSlug(userCustomDrills['custom-b'][0].name, 'Drill')),
    csvAfterMove.split('\n').slice(0, 3).join(' / '));
 ok('and under the Custom B Set column, not a new one',
    csvAfterMove.split('\n').some(l => l.startsWith('B;')));
@@ -2414,6 +2551,26 @@ ok('and the final phrase separately, with no repeat', finalSeen === 'derecha', f
     ok('the step card carries a sidespin chip',
        document.querySelectorAll('#ai-body .ai-chip.side-spin').length >= 1,
        `${document.querySelectorAll('#ai-body .ai-chip.side-spin').length} chip(s)`);
+
+    // The reported case, against the SHIPPED library: "saque cortado largo a la
+    // derecha" is a plain cut and matched "Long sidespin serve". The preset's
+    // stored type is backspin - a sidespin ball cannot be expressed in the
+    // array at all - so the chip has to come from the preset's NAME. Without
+    // it the card said "using Long sidespin serve" and nothing told the user to
+    // turn the head by hand, which is the one thing they have to do.
+    const cutDrill = terms.parseUtterance('saque cortado largo a la derecha');
+    ok('the reported sentence is still a plain cut', cutDrill.intents[0].rotation === 'back');
+    await AI.handleUtterance('saque cortado largo a la derecha', { tier: 'local' });
+    const cutChip = [...document.querySelectorAll('#ai-body .ai-chip')]
+        .find(n => /sidespin/i.test(n.textContent));
+    ok('a matched sidespin-named preset says it is used', !!cutChip, cutChip?.textContent);
+    ok('and the step carries the manual-head chip from the NAME, not the intent',
+       document.querySelectorAll('#ai-body .ai-chip.side-spin').length >= 1,
+       `${document.querySelectorAll('#ai-body .ai-chip.side-spin').length} chip(s)`);
+    ok('which names the direction the head has to be turned',
+       /forehand|derecha/i.test(document.querySelector('#ai-body .ai-chip.side-spin')?.textContent || ''),
+       document.querySelector('#ai-body .ai-chip.side-spin')?.textContent || 'no chip');
+    AIS.setDraft(null);
 
     // Mechanically it is still a backspin ball: the robot has no other gear.
     const plan2 = (await import('../../v2/js/aiCompile.js')).buildPlan({
@@ -2924,6 +3081,30 @@ ok('and says so on the button', !/Listening|Escuchando/.test(micBtn()?.title || 
 ok('with no screen lock taken while nothing is happening',
    AI.aiScreenLockState().held === false, JSON.stringify(AI.aiScreenLockState()));
 window.closeAiView();
+
+// **A microphone with no text model cannot produce a drill.** Spoken input
+// never gets a Tier 0 guess (aiFinal), so a recording made without a model can
+// only end in a refusal AFTER the gesture - and the wake word would open the
+// microphone continuously for a feature that cannot work. The button is
+// disabled with a reason, which is the same rule it follows when the browser
+// cannot listen at all.
+{
+    const savedText = { ...CFG.getAiConfig().text };
+    CFG.clearAiKey();
+    V.setRecognitionFactory(() => new FakeRecognition());
+    window.openAiView();
+    ok('with no text model the microphone is disabled', micBtn()?.disabled === true,
+       `disabled:${micBtn()?.disabled}`);
+    ok('and a line of text says why, not just a tooltip',
+       /modelo|model/i.test(document.querySelector('#ai-body .ai-note')?.textContent || ''),
+       document.querySelector('#ai-body .ai-note')?.textContent || 'no note');
+    ok('and arming it is refused, so the wake word cannot open a dead mic',
+       window.aiToggleMic() === false && !V.isArmed(), JSON.stringify(AI.aiScreenLockState()));
+    window.closeAiView();
+    V.resetRecognitionFactory();
+    CFG.setAiConfig({ text: savedText });
+    AI.clearAiTranscript();
+}
 
 // Wake Lock is a getter-only property on Navigator, so it is installed and
 // removed with defineProperty, exactly as speechSynthesis was above.

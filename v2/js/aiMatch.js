@@ -56,6 +56,40 @@ function typeFor(rotation) {
 }
 
 /**
+ * Does this preset's NAME promise sidespin?
+ *
+ * The one deliberate exception to "nothing here reads a name", and it is not a
+ * shortcut. A sidespin ball cannot be expressed in the array at all - the
+ * robot only spins top or back, so a sidespin preset is stored as `back` and is
+ * byte-for-byte a plain cut. The name is the only field that separates "this
+ * ball needs the head turned by hand" from "this ball is a cut", and it is the
+ * field a user reads.
+ *
+ * Why it matters: "saque cortado largo a la derecha" matched "Long sidespin
+ * serve" - a backspin preset whose spin is what a cut wants - so the panel said
+ * it was using a sidespin serve while the step carried no manual-head chip.
+ * That is the one thing about a drill the user has to do with their own hands,
+ * and it was invisible. `aiUi.js` calls this to put the chip on the step, so a
+ * matched preset cannot promise sidespin without saying it is manual.
+ *
+ * **Refusing the preset instead was tried and is worse.** The shipped under
+ * serves spin 1-1.5 where a cut wants 3.5, so with the sidespin presets gone
+ * the long cut scored past MATCH_THRESHOLD and matched "Heavy backspin push" -
+ * a rally preset, at speed 1.5, inside a serve. The preset is the right ball;
+ * the missing chip was the bug.
+ *
+ * A user who renames such a preset away from "sidespin" gets an ordinary
+ * backspin preset, which is exactly what the array says it is.
+ */
+export function hasSideSpinName(name) {
+    return /\bside[\s-]?spin\b/i.test(String(name ?? ''));
+}
+
+export function isSideSpinPreset(preset) {
+    return !!preset && hasSideSpinName(preset.name);
+}
+
+/**
  * Does this preset describe a two-bounce serve?
  *
  * A negative height is the physical marker: the head points down, the ball

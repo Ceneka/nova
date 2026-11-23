@@ -74,12 +74,19 @@ export function openSettings() {
     open = true;
     // The menu is what led here; leaving it open behind the screen looks broken.
     document.getElementById('theme-menu')?.classList.remove('open');
-    renderSettings();
     const view = document.getElementById('settings-view');
+    // **Unhidden BEFORE the render, and that ordering is the fix.** The render
+    // ends in `revealPendingGroup()`, which calls `scrollIntoView()` on the group
+    // another screen asked for. On a `display:none` subtree that call is a
+    // silent no-op - measured `scrollTop: 0` after "Set up the model" opened
+    // Settings with the AI group open and 468px down the page. So the user saw
+    // Appearance and Language and had to hunt for the fields they had just been
+    // sent to.
     view?.removeAttribute('hidden');
     view?.classList.add('active');
     document.querySelector('.container')?.classList.add('screen-hidden');
     toggleBodyScroll(true);
+    renderSettings();
 }
 
 export function closeSettings() {
@@ -214,7 +221,7 @@ function aiSettingsHtml() {
 
     return `
         <section class="settings-section" data-section="ai">
-            <div class="settings-section-title">${t('settingsAi.section')}</div>
+            <div class="ai-note intro" data-note="ai-intro">${t('settingsAi.intro')}</div>
 
             <span class="ai-subgroup-title">${t('settingsAi.groupModel')}</span>
             <div class="settings-row" data-row="ai-text">
@@ -240,10 +247,12 @@ function aiSettingsHtml() {
                 <input class="ai-input mono" id="ai-key" type="password" autocomplete="off"
                        spellcheck="false" value="${esc(c.text.apiKey)}"
                        onchange="window.handleAiField('text','apiKey',this.value)">
+                ${c.text.apiKey ? `
                 <div class="ai-key-state">
-                    <span data-ai-key-mask>${c.text.apiKey ? maskKey(c.text.apiKey) : t('settingsAi.never')}</span>
+                    <span data-ai-key-mask>${maskKey(c.text.apiKey)}</span>
                     <span>${c.sessionOnly ? t('settingsAi.keySessionOnly') : t('settingsAi.keyStored')}</span>
-                </div>
+                </div>` : `
+                <div class="ai-note">${t('settingsAi.keyStored')}</div>`}
             </div>
             <div class="ai-field">
                 <label class="ai-field-label" for="ai-model">${t('settingsAi.model')}</label>
@@ -263,7 +272,9 @@ function aiSettingsHtml() {
                 <div class="settings-row-main">
                     <div class="settings-row-title">${t('settingsAi.voiceModel')}</div>
                     <div class="settings-row-desc">${following
-                        ? t('settingsAi.following', { model: c.text.model || t('settingsAi.never') })
+                        ? (c.text.model
+                            ? t('settingsAi.following', { model: c.text.model })
+                            : t('settingsAi.followingNone'))
                         : t('settingsAi.followTextDesc')}</div>
                 </div>
                 <button class="settings-btn" onclick="window.handleAiVoiceMode('${own ? 'follow-text' : 'own'}')">
@@ -360,12 +371,13 @@ function aiSettingsHtml() {
                 <button class="settings-btn" onclick="window.handleAiToggle('sessionOnly')">${c.sessionOnly ? t('action.on') : t('action.off')}</button>
             </div>
 
+            ${c.text.apiKey ? `
             <div class="ai-note warn">${t('settingsAi.keyWarning')}</div>
 
             <div class="ai-btn-row">
                 <button class="settings-btn danger" onclick="window.handleAiClearKey()">${t('settingsAi.clearKey')}</button>
             </div>
-            <div class="ai-note">${t('settingsAi.clearKeyDesc')}</div>
+            <div class="ai-note">${t('settingsAi.clearKeyDesc')}</div>` : ''}
         </section>`;
 }
 
@@ -435,10 +447,14 @@ export /**
  * What the closed "AI assistant" row says. The point of a collapsed group is
  * that you can still read it, so this has to be the answer to "is it set up?"
  * without opening anything.
+ *
+ * It used to return `config.text.model` - `deepseek/deepseek-chat` on a phone,
+ * which is gibberish to the person the row is for, and the one string on this
+ * screen a hostile `/models` response could have reached. The id stays inside
+ * the group where it belongs; the row answers the only question it is for.
  */
-function aiGroupNote(config) {
-    if (!isTextConfigured()) return t('settingsAi.notConfigured');
-    return config.text.model || t('settingsAi.configured');
+function aiGroupNote() {
+    return isTextConfigured() ? t('settingsAi.configured') : t('settingsAi.notConfigured');
 }
 
 /**
@@ -605,7 +621,7 @@ export function renderSettings() {
                         ${languageRowHtml()}
         `, t(`lang.${getLang()}`))}
         ${group('training', 'settings.training', trainingRowsHtml(), trainingGroupNote())}
-        ${group('ai', 'settingsAi.section', `${aiSettingsHtml()}`, aiGroupNote(getAiConfig()))}
+        ${group('ai', 'settingsAi.section', `${aiSettingsHtml()}`, aiGroupNote())}
         ${group('presets', 'settings.presets', `
                         <div class="settings-row" data-row="manage-presets">
                             <div class="settings-row-main">
@@ -716,7 +732,16 @@ function revealPendingGroup() {
         .find((d) => d.dataset.group === wanted);
     if (!details) return;
     details.open = true;
-    details.scrollIntoView({ block: 'start' });
+    // Twice: once now, which is enough because the view is already visible and
+    // `scrollIntoView` forces layout, and once on the next frame, which settles
+    // it if a font or a reflow moved the group. `scroll-margin-top` on the
+    // group (style.css) is what keeps it clear of the sticky header instead of
+    // landing underneath it.
+    const toGroup = () => {
+        try { details.scrollIntoView({ block: 'start' }); } catch { /* ancient: no options */ }
+    };
+    toGroup();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(toGroup);
 }
 
 /**

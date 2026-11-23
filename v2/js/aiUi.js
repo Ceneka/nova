@@ -51,9 +51,9 @@
 
 import { parseUtterance } from './aiTerms.js';
 import { buildPlan } from './aiCompile.js';
-import { rankPresets } from './aiMatch.js';
+import { rankPresets, hasSideSpinName } from './aiMatch.js';
 import {
-    getDraft, setDraft, clearDraft, persistDrill, getAiDrill
+    getDraft, setDraft, clearDraft, persistDrill, getAiDrill, draftNameFrom
 } from './aiStore.js';
 import { currentDrills, setLastPlayed, selectedLevel } from './state.js';
 import { openEditor } from './editor.js';
@@ -218,9 +218,19 @@ export function clearAiTranscript() {
  * words for a side: `axisLabel()` already renders `bh`/`center`/`fh` as
  * "Rev. / Centro / Der." in Spanish and "BH / Center / FH" in English, and
  * reusing them is the difference between one vocabulary in the app and two.
+ *
+ * **The shot noun comes FIRST, and always.** This used to push the role only
+ * when nothing else was named, so `push b, drive f` read "Step 2 — a la
+ * derecha" for a forehand drive: the one word that says what the shot IS was
+ * the one word missing, and a user checking the drill could not tell a drive
+ * from a block. Spanish also wants the axis word lowercase in prose - "Corto al
+ * revés" is a label, "Saque corto al revés" is a sentence - which is why the
+ * depth is lowered here and NOT in `axis.*`: the chips still need "Corto".
  */
 export function describeIntent(intent) {
+    if (!intent) return '';
     const words = [];
+    if (intent.role) words.push(t(`ai.role.${intent.role}`));
     // Sidespin is a NAME here, not a machine setting. The robot can only spin
     // top or back - sidespin exists only by turning its head by hand - so it
     // compiles to backspin and the step says so, because a drill that quietly
@@ -228,20 +238,25 @@ export function describeIntent(intent) {
     // not do what it says. `intent.side` is the lateral target, so it is what
     // names WHICH way the head has to be turned.
     const sideSpin = intent.rotation === 'side';
-    if (sideSpin) {
-        // The side is named HERE and not again below: the manual message
-        // already carries it, and printing "to the backhand ... backhand"
-        // twice is the kind of thing that makes a person stop reading.
-        words.push(intent.side
-            ? t('ai.sideSpinManualTo', { where: t(`ai.side.${intent.side}`) })
-            : t('ai.sideSpinManual'));
-    } else if (intent.rotation) words.push(t(`ai.rot.${intent.rotation}`));
-    if (intent.depth) words.push(t(`axis.${intent.depth}`));
-    if (intent.side && !sideSpin) words.push(t(`ai.side.${intent.side}`));
-    if (!words.length) words.push(t(`ai.role.${intent.role}`));
+    if (!sideSpin && intent.rotation) words.push(t(`ai.rot.${intent.rotation}`));
+    if (intent.depth) words.push(String(t(`axis.${intent.depth}`)).toLowerCase());
     if (intent.intensity <= 3) words.push(t('ai.strength.low'));
     if (intent.intensity >= 7) words.push(t('ai.strength.high'));
-    return words.join(' ');
+    if (intent.side && !sideSpin) words.push(t(`ai.side.${intent.side}`));
+
+    let label = words.filter(Boolean).join(' ');
+    if (sideSpin) {
+        // The manual note goes LAST, as a clause of its own, so the shot reads
+        // first and the instruction second. It names the side itself: saying
+        // "to the backhand ... backhand" twice is what makes a person stop
+        // reading.
+        const manual = intent.side
+            ? t('ai.sideSpinManualTo', { where: t(`ai.side.${intent.side}`) })
+            : t('ai.sideSpinManual');
+        label = label ? `${label} — ${manual}` : manual;
+    }
+    if (!label) return '';
+    return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 /**
@@ -295,6 +310,12 @@ export function handleUtterance(text, { tier = 'local' } = {}) {
         debugFinish(turn, { understood: false, reason: 'intents produced no steps' });
         return null;
     }
+
+    // A Tier 0 draft had no name at all, so the card titled itself "Step 1"
+    // above a first step labelled "Step 1 — ...". The user's own sentence is
+    // the name, trimmed to what a drill row can hold - it is what they typed,
+    // and it is the one string that describes the drill better than "Draft".
+    plan.name = plan.name || draftNameFrom(text);
 
     setDraft(plan);
     tracePlan(plan, parsed, tier, turn);
@@ -522,6 +543,13 @@ function renderAi() {
     if (streaming) log.appendChild(el('div', 'ai-msg model interim', streaming));
     body.appendChild(log);
 
+    // Under the empty panel, and only there: three sentences that work, one tap
+    // from a drill. They disappear the moment there is anything in the
+    // conversation, so they never push a real answer down the screen.
+    if (!transcript.length && !interim && !streaming && !getDraft()) {
+        body.appendChild(renderExamples());
+    }
+
     if (busy) {
         const tr = el('div', 'ai-trace');
         tr.appendChild(el('div', 'ai-trace-line', t('ai.thinking')));
@@ -542,18 +570,30 @@ function renderAi() {
 
     body.appendChild(renderActions(draft));
     body.appendChild(renderComposer());
+    // Closing gives everything back, and so does losing the model: an armed
+    // microphone whose sentences nothing can read is an open microphone with no
+    // purpose. Disarming on render - not just on tap - covers the model being
+    // removed in Settings while the panel sits underneath.
+    if (isArmed() && !isTextConfigured()) disarm();
     syncScreenLock();
 }
 
 function renderDraft(draft) {
     const card = el('div', 'ai-draft');
-    card.appendChild(el('div', 'ai-draft-name', draft.name || t('ai.step', { n: 1 })));
+    // A draft saved from the panel is named from the sentence that built it,
+    // so the card title does not repeat "Step 1" above "Step 1 — ...". The
+    // fallback is the app's own "New Drill" (translated), never the English
+    // literal 'Draft' that aiStore used to write into storage.
+    card.appendChild(el('div', 'ai-draft-name', draft.name || t('drill.newDrill')));
 
     draft.meta.forEach((meta, i) => {
         const step = el('div', 'ai-step');
         step.appendChild(el('div', 'ai-step-label', `${t('ai.step', { n: i + 1 })} — ${describeIntent(meta.intent)}`));
+        // The numbers are labelled, not four bare ones: "5 · 3 · TOP · 60 bpm"
+        // is a data row a reader has to decode, and this card is the front door
+        // of the feature.
         step.appendChild(el('div', 'ai-step-meta',
-            `${meta.speed} · ${meta.spin} · ${String(meta.type || '').toUpperCase()} · ${meta.bpm} bpm`));
+            `${t('ai.metaSpeed', { n: meta.speed })} · ${t('ai.metaSpin', { n: meta.spin })} · ${String(meta.type || '').toUpperCase()} · ${meta.bpm} bpm`));
 
         const chip = el('div', `ai-chip${meta.usedFallback ? ' generated' : ''}`,
             meta.usedFallback ? t('ai.generated') : meta.presetName);
@@ -563,13 +603,22 @@ function renderDraft(draft) {
         // rather than being a word buried in the step title. This is the one
         // thing about a drill the user has to do with their hands, and it has
         // to survive being scrolled past.
+        //
+        // TWO ways a step can be a manual-head ball, and the second is the one
+        // that was missing: the intent asked for sidespin, OR the preset that
+        // was chosen has "sidespin" in its name while its stored type is
+        // `back` - because a sidespin ball cannot be expressed in the array at
+        // all. "saque cortado largo a la derecha" matched "Long sidespin
+        // serve" and the card said so with no chip, which reads as "the robot
+        // does this". It does not.
         step.appendChild(chip);
         // After the append, because `chip.after()` on a parentless element is a
         // silent no-op - which is exactly what it was, and why the chip never
         // appeared in any run of the suite.
-        if (meta.intent?.rotation === 'side') {
+        const manualHead = meta.intent?.rotation === 'side' || hasSideSpinName(meta.presetName);
+        if (manualHead) {
             const hand = el('div', 'ai-chip side-spin',
-                meta.intent.side
+                meta.intent?.side
                     ? t('ai.sideSpinChipTo', { where: t(`ai.side.${meta.intent.side}`) })
                     : t('ai.sideSpinChip'));
             hand.title = t('ai.sideSpinWhy');
@@ -585,9 +634,13 @@ function renderActions(draft) {
     const bar = el('div', 'ai-actions');
 
     if (!draft) {
-        // Tier 0 is a dead end only if the user cannot reach the model tier.
-        // The button is always present so it is never a hidden affordance; the
-        // panel explains itself when it is pressed and no key is configured.
+        // Nothing to ask about, nothing to press. This button used to be on the
+        // empty panel and called `aiAskModel()` with no sentence, which returned
+        // null without a word - the biggest control in the panel, inert. An
+        // affordance that does nothing is worse than one that is not there, and
+        // the setup row under the composer is the correct call to action on an
+        // empty panel.
+        if (!lastUserUtterance()) return document.createDocumentFragment();
         const ask = el('button', 'ai-btn', t('ai.ask'));
         ask.onclick = () => window.aiAskModel();
         bar.appendChild(ask);
@@ -597,7 +650,11 @@ function renderActions(draft) {
     const connected = bleState.isConnected;
     const playing = isDrillRunning();
 
-    const play = el('button', 'ai-btn primary', t('ai.play'));
+    // One filled button, and WHICH one depends on what the user can actually
+    // do. Play needs a robot; on the couch there is none, so Save is the action
+    // that works and it is the one that looks like the action. A dead green
+    // "Play" as the primary control was the old behaviour.
+    const play = el('button', `ai-btn${connected ? ' primary' : ''}`, t('ai.play'));
     play.disabled = !connected || playing;
     play.title = connected ? '' : t('ai.needConnection');
     play.onclick = () => window.aiPlayDraft();
@@ -607,7 +664,7 @@ function renderActions(draft) {
     openEd.onclick = () => window.aiOpenInEditor();
     bar.appendChild(openEd);
 
-    const save = el('button', 'ai-btn', t('ai.save'));
+    const save = el('button', `ai-btn${connected ? '' : ' primary'}`, t('ai.save'));
     save.onclick = () => window.aiSaveDraft();
     bar.appendChild(save);
 
@@ -620,6 +677,38 @@ function renderActions(draft) {
     bar.appendChild(discard);
 
     return bar;
+}
+
+/**
+ * Three example sentences, one tap from a working drill.
+ *
+ * Tier 0 accepts Spanish, but the only thing the panel advertised was
+ * `push b` / `drive f` - English abbreviations the Spanish UI itself calls
+ * (Rev.)/(Der.). A first-time user has no way to guess the grammar, and the
+ * composer placeholder is too short to teach it.
+ *
+ * The chips FILL THE COMPOSER and submit it through the same path typing uses,
+ * so there is exactly one route from words to a drill and the sentence is in
+ * the transcript where it can be edited next time. `tests/ai.test.mjs` parses
+ * all six strings and fails the build if one drops below 100% coverage, so a
+ * chip can never rot into a sentence the vocabulary does not read.
+ */
+function renderExamples() {
+    const wrap = el('div', 'ai-examples');
+    // Literal keys, not a loop with a computed one: the i18n placeholder check
+    // finds call sites by matching the key in the source text.
+    const sentences = [t('ai.example1'), t('ai.example2'), t('ai.example3')];
+    for (const sentence of sentences) {
+        const chip = el('button', 'ai-example', sentence);
+        chip.type = 'button';
+        chip.onclick = () => {
+            const input = document.getElementById('ai-input');
+            if (input) input.value = sentence;
+            submitAiText();
+        };
+        wrap.appendChild(chip);
+    }
+    return wrap;
 }
 
 function renderComposer() {
@@ -649,9 +738,18 @@ function renderComposer() {
     // left looking like a button that does nothing - the same rule the install
     // row and the play button follow.
     const voice = detectVoicePaths();
+    // **And a microphone with no text model is just as dead.** Spoken input
+    // never gets a Tier 0 guess (see aiFinal), so a recording made without a
+    // model can only ever end in a refusal after the gesture. The rule belongs
+    // BEFORE the gesture, not after it. The wake word goes with it: it is the
+    // same microphone, armed to collect sentences nothing will read.
+    const needsModel = !isTextConfigured();
     if (voice.stt === 'none') {
         mic.disabled = true;
         mic.title = t('ai.voiceUnsupported');
+    } else if (needsModel) {
+        mic.disabled = true;
+        mic.title = t('ai.micNeedsModel');
     } else {
         // Armed and merely listening are different states and the button has to
         // show which: armed means "the microphone is open right now".
@@ -719,6 +817,12 @@ function renderComposer() {
     // and at this point `row` has no parent to append them to.
     const out = document.createDocumentFragment();
     out.appendChild(row);
+    // The visible half of the reason the mic is greyed out. A `title` is a
+    // hover tooltip on a desktop and nothing at all on the phone this app is
+    // used on, so a disabled control without a line of text next to it is a
+    // control that looks broken.
+    if (voice.stt === 'none') out.appendChild(el('div', 'ai-note', t('ai.voiceUnsupported')));
+    else if (needsModel) out.appendChild(el('div', 'ai-note', t('ai.micNeedsModel')));
     const setup = renderModelSetup();
     if (setup) out.appendChild(setup);
     if (isArmed()) out.appendChild(el('div', 'ai-armed-note', t('ai.arming')));
@@ -754,10 +858,19 @@ function renderModelSetup() {
 /**
  * Send the user to the AI group in Settings.
  *
+ * **The panel closes first.** Settings is a full screen at z-index 150 and the
+ * assistant sits above it at 170, so opening Settings without closing the panel
+ * put the setup screen UNDER the thing the user was looking at: the CTA
+ * appeared to do nothing, and the only way to find Settings was to press back.
+ * The suite asserted `hidden` and the open group and never which screen was on
+ * top, so the bug was green. Closing is also what "closing" means here - it
+ * gives back the screen lock, releases the microphone and aborts a turn.
+ *
  * A document event rather than an import, because settingsUi.js imports this
  * module to own the Escape ordering; importing back would be a cycle.
  */
 export function aiOpenModelSetup() {
+    closeAiView();
     document.dispatchEvent(new CustomEvent('settings-open', { detail: { group: 'ai' } }));
 }
 
@@ -1075,7 +1188,8 @@ export async function holdMicEnd(reason = 'release') {
 export function toggleMic() {
     // Armed first: one tap means "the mic is open from now on", and tapping
     // again closes it. Anything else makes the wake word a thing you have to
-    // keep re-triggering by hand, which is not a wake word.
+    // keep re-triggering by hand, which is not a wake word. Disarming is always
+    // allowed, including after the model was removed from under it.
     if (isArmed()) {
         disarm();
         renderAi();
@@ -1085,6 +1199,18 @@ export function toggleMic() {
     const paths = detectVoicePaths();
     if (paths.stt === 'none') {
         aiModelSay(t('ai.voiceUnsupported'), { error: true });
+        return false;
+    }
+
+    // **Spoken input never gets a Tier 0 guess** (aiFinal), so without a text
+    // model there is nothing this microphone could ever produce - and arming it
+    // would open the microphone indefinitely for a feature that cannot work.
+    // The button is disabled in this state too; this is the belt to that
+    // braces, because the toggle is also reachable from a keyboard or a stale
+    // panel.
+    if (!isTextConfigured()) {
+        aiModelSay(t('ai.micNeedsModel'), { error: true });
+        renderAi();
         return false;
     }
 

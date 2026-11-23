@@ -78,7 +78,14 @@ export const VOICE_MODES = ['own', 'follow-text'];
 /** A blank configuration: two empty slots and the safe defaults. */
 export function defaultConfig() {
     return {
-        text: { provider: 'openrouter', baseUrl: '', apiKey: '', model: '' },
+        // The base URL comes from the provider rather than being blank, which
+        // is what "Fetch models" needs before the first `change` event can
+        // fill it in. OpenRouter is selected by default, so its URL has to BE
+        // the default: an empty field with a placeholder left the setup
+        // blocked, and the only way out was retyping a URL from memory or
+        // switching provider away and back. `custom` has no default, so it
+        // stays empty - a self-hosted endpoint must be typed in full.
+        text: { provider: 'openrouter', baseUrl: PROVIDERS.openrouter.baseUrl, apiKey: '', model: '' },
         voice: { mode: 'follow-text', provider: 'custom', baseUrl: '', apiKey: '', model: '', language: '' },
         speak: true,
         // History is per-session unless this is turned on. Off by default
@@ -117,16 +124,38 @@ const str = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : 
  * written object, a provider id from two versions ago. Nothing here throws and
  * nothing here keeps a value it did not recognise.
  */
+/**
+ * A slot's base URL with the provider's own in it when the field is empty.
+ *
+ * Two jobs, and both were setup blockers. A fresh config had `''` while
+ * OpenRouter was already selected, so the input rendered blank and "Fetch
+ * models" refused (`aiFetchModels` requires a base URL); and a config saved by
+ * that first version keeps the empty string forever, because nothing ever
+ * rewrote it. Repairing on the way IN means a stored config fixes itself on the
+ * next read.
+ *
+ * `custom` has no default, so it stays empty: a self-hosted endpoint is typed
+ * in full, which is the only way it can be right.
+ */
+function withProviderBaseUrl(slot) {
+    if (!slot || slot.baseUrl) return slot;
+    const base = PROVIDERS[slot.provider]?.baseUrl || '';
+    return base ? { ...slot, baseUrl: base } : slot;
+}
+
 function normalizeSlot(raw, fallback) {
     const out = { ...fallback };
-    if (!raw || typeof raw !== 'object') return out;
+    if (!raw || typeof raw !== 'object') return withProviderBaseUrl(out);
     if (PROVIDER_IDS.includes(raw.provider)) out.provider = raw.provider;
-    if (raw.baseUrl !== undefined) out.baseUrl = str(raw.baseUrl, 400);
+    // Started empty and repaired below rather than inherited from `fallback`:
+    // a stored `{ provider: 'openai' }` with no base URL must get OPENAI's,
+    // not whatever the fallback happened to be pointing at.
+    out.baseUrl = raw.baseUrl !== undefined ? str(raw.baseUrl, 400) : '';
     if (raw.apiKey !== undefined) out.apiKey = str(raw.apiKey, 400);
     if (raw.model !== undefined) out.model = str(raw.model, 120);
     if (raw.language !== undefined) out.language = str(raw.language, 20);
     if (VOICE_MODES.includes(raw.mode)) out.mode = raw.mode;
-    return out;
+    return withProviderBaseUrl(out);
 }
 
 /** A wake phrase is a couple of short words. Anything else is a typo. */

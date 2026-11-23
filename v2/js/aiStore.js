@@ -38,6 +38,7 @@
  */
 
 import { drillKeyName } from './utils.js';
+import { t } from './i18n.js';
 
 const STORAGE_KEY = 'nova_ai_drills';
 
@@ -50,6 +51,38 @@ export const MAX_AI_DRILLS = 200;
 
 /** Long enough for a model's prose, short enough to be a button. */
 const MAX_NAME = 40;
+
+/**
+ * The name of a draft the assistant just built, from the sentence that built it.
+ *
+ * A Tier 0 draft had no name, so the card fell back to "Step 1" - directly above
+ * a first step labelled "Step 1 — ...", which reads like a rendering bug. The
+ * user's own words are the only string that describes the drill better, and
+ * they are already in hand at the call site.
+ *
+ * Cut on a WORD where possible: a name that stops mid-word ("saque cortado
+ * larg") reads as a fault rather than as a limit. Falls back to the hard cut
+ * only when the last word is absurdly long, so the length is bounded either way.
+ * Stored as typed - the app never translates stored data - and rendered with
+ * `textContent`, like every other name.
+ */
+export function draftNameFrom(text) {
+    const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
+    if (!flat) return '';
+    if (flat.length <= MAX_NAME) return flat;
+    const cut = flat.slice(0, MAX_NAME);
+    const boundary = cut.lastIndexOf(' ');
+    return (boundary > MAX_NAME * 0.5 ? cut.slice(0, boundary) : cut).trim();
+}
+
+/**
+ * The translated default for a drill with no name.
+ *
+ * Never the English literal 'Draft': a Spanish app that stores an English word
+ * into a user's drill list has written a language into their data. Named at the
+ * moment of use, so a later language switch is not a data migration.
+ */
+const fallbackName = () => t('drill.newDrill') || 'New Drill';
 
 // --- the store --------------------------------------------------------------
 
@@ -85,7 +118,10 @@ function normalize(raw) {
 
     return {
         key: raw.key,
-        name: String(raw.name ?? '').slice(0, MAX_NAME) || 'Draft',
+        // A stored name is data and is kept verbatim; only an EMPTY one gets
+        // the translated default. `t()` is called here rather than stored, so
+        // switching language cannot rewrite a drill the user already has.
+        name: String(raw.name ?? '').trim().slice(0, MAX_NAME) || fallbackName(),
         steps,
         createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
         // 'voice' | 'text' | 'model' - a glyph on the row, nothing more.
@@ -185,8 +221,10 @@ export function persistDrill({ name, steps, source = 'text', plan = [] } = {}) {
     const record = normalize({
         key: newAiDrillKey(),
         // Stored exactly as given. The app never translates stored data, so an
-        // AI-generated name is treated as if the user had typed it.
-        name: String(name ?? '').slice(0, MAX_NAME) || 'Draft',
+        // AI-generated name is treated as if the user had typed it. The
+        // fallback is the app's own "New Drill", never the English literal
+        // 'Draft' it used to be.
+        name: String(name ?? '').trim().slice(0, MAX_NAME) || fallbackName(),
         steps: clean,
         createdAt: Date.now(),
         source,
