@@ -48,12 +48,23 @@ cleanup() {
 trap cleanup EXIT
 
 # Reusing an already-running server is only safe when it is serving this very
-# tree. The known file is compared byte for byte, which also rejects a deployed
-# copy (same page, different build) - the point is that the suite below must run
-# against the code in this checkout, not whatever happens to answer.
+# tree. `index.html` alone is NOT enough: two checkouts that differ only in
+# `js/` are byte-identical by that test, and the suite then measures the other
+# agent's modules - which is the "testing somebody else's checkout" failure
+# this refuses to allow, reached through the back door. Every file in SENTINELS
+# has to match, so the comparison also rejects a deployed copy (same page,
+# different build) and any checkout whose runner, editor or stylesheet moved.
+SENTINELS="v2/index.html v2/js/runner.js v2/js/editor.js v2/js/aiTerms.js v2/css/style.css"
 if curl -sf -o /dev/null "http://127.0.0.1:$PORT/"; then
-    if curl -sf --max-time 5 "http://127.0.0.1:$PORT/v2/index.html" -o "$tmp/served.html" \
-        && cmp -s "$tmp/served.html" "$ROOT/v2/index.html"; then
+    same=1
+    for f in $SENTINELS; do
+        if ! curl -sf --max-time 5 "http://127.0.0.1:$PORT/$f" -o "$tmp/served" \
+            || ! cmp -s "$tmp/served" "$ROOT/$f"; then
+            same=0
+            break
+        fi
+    done
+    if [ "$same" = 1 ]; then
         echo "--- :$PORT already serves $ROOT; reusing it"
     else
         echo "port $PORT is answering, but it does not serve $ROOT." >&2

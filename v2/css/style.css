@@ -2068,13 +2068,14 @@ button.tab-btn { font-family: inherit; }
    at the normal 0.06em tracking is 67px, before any hint joins it. Tightening
    the tracking on narrow screens is what keeps the two hints (spin's limit and
    drop's I/D) on the same line as their label; the wrap above is the safety
-   net, not the plan. */
+   net, not the plan.
+   `.field-label` is a `<span>`, not a `<label>`, in both editors (the card is
+   the label now - see "The editor card" in AGENTS.md), so the selector has to
+   name BOTH or the tightening silently stops applying: at 320px in Spanish the
+   labels then overpaint the card's padding and "Efecto ≤6" wraps to a second
+   line, which misaligns the row of cards. */
 @media (max-width: 400px) {
     .field-header { gap: 0 2px; }
-    /* BOTH selectors: the ball card's caption is a `<span class="field-label">`,
-       not a `<label>`, so this rule only ever reached the preset editor's rows
-       and "Velocidad" stayed 67px wide in a 66px header on a 320px phone -
-       3px of the word painted outside its card. check-app measures it. */
     .field-header label,
     .field-header .field-label { letter-spacing: 0.02em; }
 }

@@ -2872,9 +2872,13 @@ ok('and the final phrase separately, with no repeat', finalSeen === 'derecha', f
     ok('it was fast, which is the thing that looked wrong',
        typeof turn?.ms === 'number' && turn.ms < 50, `${turn?.ms}ms`);
 
-    // The number that was missing entirely.
+    // The number that was missing entirely. 75 and not 60 since the plural
+    // adjectives entered the vocabulary: "largos" is a word the table reads
+    // now, so the sentence's only real gap is "torpedos". The check is that a
+    // partial read is REPORTED, and one unread word out of four is still a
+    // partial read.
     ok('it reports how much of the sentence the vocabulary read',
-       turn?.coverage === 60, `${turn?.coverage}%`);
+       turn?.coverage === 75, `${turn?.coverage}%`);
     ok('and names the words it never heard',
        Array.isArray(turn?.dropped) && turn.dropped.includes('torpedos'),
        JSON.stringify(turn?.dropped));
@@ -3853,6 +3857,17 @@ V.releaseScreenLock();
        invisible on a phone. */
     ok('the share icon button has an aria-label as well as a title',
        /class="btn-header-share"[\s\S]{0,220}?aria-label:editor\.shareDrill/.test(realHtml));
+
+    /* Skipping the countdown is a VISIBLE control. It used to be an invisible
+       tap on the big number, which is a tap somebody can only discover by
+       accident - main.js still bound it long after AGENTS.md said it was gone.
+       The button is the control; the number is not. */
+    ok('the countdown is skipped by its own button, not by tapping the number',
+       /<div class="count-val" id="run-display">/.test(realHtml)
+       && /id="btn-start-now"[\s\S]{0,120}?onclick="skipCountdown\(\)"/.test(realHtml));
+    ok('and main.js does not bind a tap handler on the number',
+       !/runDisplay\.onclick/.test(await fetchText('js/main.js'))
+       && !/getElementById\(['"]run-display['"]\)\s*\.onclick/.test(await fetchText('js/main.js')));
 
     /* The order toggle's checkbox is visually hidden, not display:none, so it
        stays in the tab order. */
@@ -6142,6 +6157,34 @@ setLang('en');
     eq('and the bytes are that ball',
        runPacket && runPacket.slice(7, 31),
        Array.from(packBall(expectedBall[0], expectedBall[1], expectedBall[2], expectedBall[3], expectedBall[4], expectedBall[5])));
+
+    /* The single-ball Test walks the scatter, like Test drill and the runner.
+       It used to fire the nominal drop, so the one control that shows you ONE
+       ball was the one control that never showed you the scatter. `packBall`
+       writes the drop as the 4th float32 of each 24-byte ball. */
+    const dropSentIn = (packet) => {
+        const v = new DataView(new Uint8Array(packet.slice(7, 31)).buffer);
+        return (v.getFloat32(12, true) + 22) / 44 * 20 - 10;
+    };
+    // `nominalDrop` is the FUNNEL's drop (mirror, square 5 and the trim are all
+    // on at this point), not the form's: the scatter walk runs after them.
+    const nominalDrop = dropSentIn(testPacket);
+    window.handleScatterChange(0, 3);
+    Math.random = () => 0.99;   // the last half-unit step: drop + scatter
+    let scatteredTest = null;
+    try {
+        const before = drillsSent().length;
+        await window.handleTestBall(0, 0);
+        scatteredTest = drillsSent()[before];
+    } finally {
+        Math.random = realRandom;
+    }
+    ok('a scattered ball is tested where the scatter puts it, not at the nominal drop',
+       scatteredTest && Math.abs(dropSentIn(scatteredTest) - nominalDrop) > 1,
+       scatteredTest ? `${nominalDrop} -> ${dropSentIn(scatteredTest).toFixed(2)}` : 'no packet');
+    ok('and at the top of drop ± scatter with the last draw of the walk',
+       scatteredTest && Math.abs(dropSentIn(scatteredTest) - nominalDrop - 3) <= 0.05,
+       scatteredTest ? `funnel ${nominalDrop}, sent ${dropSentIn(scatteredTest).toFixed(2)}, scatter 3` : 'no packet');
 
     RUN.stopRun();
     closeEditor();

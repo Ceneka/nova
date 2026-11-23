@@ -47,6 +47,18 @@
  * revés" is a rally push, and the same depth-word rule still turns "corte
  * corto" into a serve. The two readings stay in step because it is one rule.
  *
+ * **That rule is why the plural adjectives had to be added.** "dos cortes
+ * cortos" is the short-push drill, and with only the singular in
+ * `depth.short` the adjective was dropped: the drill played at MID depth and
+ * the trace said half the sentence was unread. `cortos / largos / fuertes`
+ * and their -as and diminutive forms are in the table now. What the role then
+ * becomes is the documented cost of one rule: **any depth word makes the
+ * entry a serve, `corte` included**, so "cortes cortos" is a SHORT SERVE and
+ * "corte al revés" (no depth word) is the push. That is deliberate and pinned
+ * by `tests/ai.test.mjs`; a short push cannot be asked for in words at all,
+ * which is a vocabulary gap rather than a parsing bug. The draft card names
+ * the reading it took ("Saque corto..."), so it is visible rather than silent.
+ *
  * ## The `drop` sign
  *
  * `side` uses the app's own vocabulary - `bh` / `center` / `fh` - which
@@ -278,9 +290,15 @@ const VOCAB = {
     },
 
     // How deep it lands. A proxy, not a height: see aiCompile.js.
+    //
+    // The plural and diminutive forms are here because the vocabulary has to
+    // read the sentence a coach actually says: "dos cortes cortos" is the
+    // short-push drill, and with only the singular the adjective was dropped -
+    // a drill at MID depth, reported as half-understood.
     depth: {
         short: {
-            es: ['corto', 'corta', 'cortito', 'corta corta'],
+            es: ['corto', 'corta', 'cortito', 'cortita', 'corta corta',
+                 'cortos', 'cortas', 'cortitos', 'cortitas'],
             en: ['short', 'shortish'],
             label: { es: 'corto', en: 'short' }
         },
@@ -294,23 +312,28 @@ const VOCAB = {
             label: { es: 'medio', en: 'mid' }
         },
         long: {
-            es: ['largo', 'larga', 'largo largo', 'profundo'],
+            es: ['largo', 'larga', 'largo largo', 'profundo', 'profunda',
+                 'largos', 'largas', 'profundos', 'profundas'],
             en: ['long', 'deep'],
             label: { es: 'largo', en: 'long' }
         }
     },
 
     // "fuerte" is a speed bump. It never adds scatter - that stays an explicit
-    // "con dispersion", so a drill can never surprise you mid-rally.
+    // "con dispersion", so a drill can never surprise you mid-rally. The
+    // plurals matter for the same reason as the depth ones: "cortes fuertes"
+    // dropped "fuertes" and built the neutral ball.
     intensity: {
         low: {
-            es: ['suave', 'lento', 'lenta', 'tranquilo', 'facil', 'suavito', 'cortito y suave'],
+            es: ['suave', 'lento', 'lenta', 'tranquilo', 'facil', 'suavito', 'cortito y suave',
+                 'suaves', 'lentos', 'lentas', 'tranquilos', 'faciles'],
             en: ['soft', 'slow', 'gentle', 'easy', 'light'],
             value: INTENSITY.low,
             label: { es: 'suave', en: 'soft' }
         },
         high: {
-            es: ['fuerte', 'duro', 'dura', 'potente', 'rapido', 'rapida', 'a tope', 'con fuerza', 'violento'],
+            es: ['fuerte', 'duro', 'dura', 'potente', 'rapido', 'rapida', 'a tope', 'con fuerza', 'violento',
+                 'fuertes', 'duros', 'duras', 'potentes', 'rapidos', 'rapidas', 'violentos', 'violentas'],
             en: ['strong', 'hard', 'fast', 'heavy', 'powerful', 'full'],
             value: INTENSITY.high,
             label: { es: 'fuerte', en: 'strong' }
@@ -451,7 +474,12 @@ for (const [slot, table] of Object.entries(VOCAB)) {
                     value,
                     also: def.also || null,
                     intensity: def.value,
-                    label: def.label?.[lang] || raw
+                    // The label is kept PER LANGUAGE, not resolved here. It used
+                    // to be `def.label?.[lang] || raw` - one string - while
+                    // `intentLabel()` read `p.label[lang]`, i.e. a property of a
+                    // string: undefined, so every step label the assistant sent
+                    // the model was ''. See `intentLabel()`.
+                    labels: def.label || null
                 });
             }
         }
@@ -465,7 +493,9 @@ for (const [value, table] of Object.entries(FLAGS)) {
 }
 
 for (const raw of MID_DEPTH_PHRASES) {
-    PHRASES.push({ phrase: fold(raw), slot: 'depth', value: 'mid', label: raw });
+    // No `labels`: these are extra spellings of the `mid` entry above, whose
+    // own labels `intentLabel()` reads.
+    PHRASES.push({ phrase: fold(raw), slot: 'depth', value: 'mid' });
 }
 
 // Longest first is what makes multi-word entries win over their own substrings.
@@ -509,6 +539,47 @@ function scan(text) {
 }
 
 // --- counts -----------------------------------------------------------------
+
+/**
+ * The verbs that ask for a drill: "hazme diez tops", "decime tres cortes".
+ *
+ * They are stripped from the START of a clause before the count is read,
+ * because `readCount()` only looks at the beginning and a verb in front of the
+ * number hid it completely: "haceme diez tops" parsed to `reps: null` and
+ * reported "diez" as a word nobody read, while "diez tops" read as ten.
+ *
+ * **The voseo forms are the point.** The app's copy is rioplatense ("tocá",
+ * "elegí"), and `haceme` / `decime` / `armame` are how the audience asks; the
+ * list used to carry only the Peninsular `hazme`. They are folded forms, so
+ * "armá" is `arma` and "decí" is `deci` - see `fold()`.
+ *
+ * The same list feeds `FILLER`, so a verb the strip did not catch (a second
+ * verb after a connector) is still not reported as a word nobody read.
+ */
+const REQUEST_VERBS = [
+    'haceme', 'hace', 'hazme', 'haz',
+    'dame', 'dale',
+    'decime', 'deci',
+    'tirame', 'tira',
+    'mandame', 'manda', 'mandale',
+    'armame', 'arma',
+    'poneme', 'pone', 'pon',
+    'agregame', 'agrega',
+    'sumame', 'suma',
+    'generame', 'genera',
+    'quiero', 'necesito'
+];
+
+/** Strip one or more leading request verbs, in the original (accented) text. */
+export function stripRequestVerbs(text) {
+    const src = String(text ?? '');
+    const { text: folded, map } = foldWithMap(src);
+    const m = new RegExp(`^\\s*(?:(?:${REQUEST_VERBS.join('|')})\\s+)+`, 'i').exec(folded);
+    if (!m) return src;
+    // `map` maps a folded index back to the original, so the accents in the
+    // rest of the sentence survive the cut.
+    return src.slice(map[m[0].length] ?? src.length);
+}
 
 /**
  * A leading count is reps: "3Push b" is three repetitions of one step. A count
@@ -733,8 +804,10 @@ const FILLER = new Set([
     'un', 'una', 'uno', 'unos', 'unas', 'el', 'la', 'lo', 'los', 'las', 'de', 'del',
     'y', 'e', 'o', 'u', 'a', 'al', 'en', 'para', 'por', 'con', 'sin', 'que', 'me',
     'mi', 'te', 'se', 'su', 'sus', 'le', 'les', 'muy', 'mas', 'pero', 'otra', 'otro',
-    'genera', 'generame', 'haz', 'hazme', 'dame', 'quiero', 'necesito', 'pon',
-    'agrega', 'anade', 'añade', 'sigue', 'continue', 'drill', 'drills',
+    // The request verbs, from the one list `stripRequestVerbs()` uses: a verb
+    // the strip did not reach is grammar, not a shot modifier.
+    ...REQUEST_VERBS,
+    'anade', 'añade', 'sigue', 'continue', 'drill', 'drills',
     'ejercicio', 'ejercicios', 'ronda', 'serie', 'vez', 'veces', 'va', 'venga',
     // The ball itself is not a shot modifier. "pelota" is the word the app and
     // the audience use ("bola" survives from the Peninsular build), and a
@@ -831,6 +904,9 @@ export function parseUtterance(text, { presets = null } = {}) {
         // leads the shot or trails it as "push b x3".
         const bpm = readBpm(body);
         body = body.replace(/(\d{1,3})\s*(?:bpm|por minuto)/gi, ' ');
+        // "haceme diez tops": the verb sits where the count wants to be, so it
+        // goes before the count is read rather than after.
+        body = stripRequestVerbs(body);
         const counted = readCount(body);
         body = counted.rest;
 
@@ -910,7 +986,9 @@ export function intentLabel(intent, lang = 'es') {
     const words = [];
     const forValue = (slot, value) => {
         for (const p of PHRASES) {
-            if (p.slot === slot && p.value === value && p.label) return p.label[lang] || p.label.en;
+            if (p.slot !== slot || p.value !== value || !p.labels) continue;
+            const label = p.labels[lang] || p.labels.en;
+            if (label) return label;
         }
         return value;
     };

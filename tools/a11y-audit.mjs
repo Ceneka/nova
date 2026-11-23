@@ -21,16 +21,25 @@
  *
  *   contrast      text 4.5:1 (3:1 for large text), composited through opacity
  *                 and every painted background - not a guess at the pair.
- *   non-text      a control's border or fill must be 3:1 against what is
- *                 behind it (WCAG 1.4.11), or the control has no visible bound.
+ *   non-text      3:1 (WCAG 1.4.11) for the controls whose outline or fill IS
+ *                 their affordance - inputs, toggle tracks, the robot grid,
+ *                 the stars, the mode/tab switches, the rotation capsule, the
+ *                 theme cards. Those FAIL. A labelled button is named by its
+ *                 text, and AGENTS.md is explicit that `--control-line` must
+ *                 NOT go on one ("a 3:1 outline on every button turns the app
+ *                 into a wireframe"), so those are reported as WARN.
  *   tap targets   <44px warns (a target used one-handed at a table), <32px
- *                 fails.
+ *                 fails. A visually hidden input (`clip-path`, 1x1) is skipped:
+ *                 its <label> is the target and is measured on its own.
  *   font size     <10.4px fails. 0.65rem is the app's floor, not a preference.
  *   accessible    a control with no name, or an icon named only by `title`,
  *     names       is reported (the second as a warning).
- *   closed        `.modal-overlay` is hidden with opacity only, so the controls
- *     modals      inside a closed modal stay in the tab order. Any of them is
- *                 a failure.
+ *   closed        `.modal-overlay` is hidden with `visibility: hidden` (not
+ *     modals      opacity, which keeps the tab order), so the question is
+ *                 whether the browser still renders anything in it. Any
+ *                 focusable the browser reports as rendered is a failure;
+ *                 see "6. focusables inside CLOSED modals" for why the test
+ *                 is `checkVisibility()` and not a rectangle.
  *
  * FAIL-level findings exit non-zero. Warnings are printed and do not. The
  * colour maths follows audit of the real computed styles, so a theme token
@@ -466,15 +475,28 @@ function probe(opts) {
     }
 
     // ---------- 2. non-text contrast (control boundaries) ----------
-    const CONTROL_SEL = [
+    // The set the design judges at 3:1: controls whose outline or fill IS the
+    // affordance - inputs, the robot grid, the stars, the mode/tab switches,
+    // the rotation capsule, the theme cards and the toggle tracks. AGENTS.md
+    // (Design) is explicit that `--control-line` is for these and NOT for
+    // labelled buttons, whose text names them. The audit keeps both: `strict`
+    // controls FAIL below 3:1, the rest are reported as WARN, because a rule
+    // WCAG 1.4.11 applied to a "Save" button can only be satisfied by turning
+    // the app into a wireframe.
+    const BOUNDARY_SEL = [
         'input[type=number]', 'input[type=text]', 'input[type=url]', 'input[type=password]',
         'select', 'textarea', '.pos-cell', '.lvl-dot', '.sc-opt', '.mode-option', '.theme-card',
-        '.settings-btn', '.btn-action', '.ball-more-item', '.toggle-switch', '.preset-edit-btn',
-        '.axis-del-btn', '.btn-swap', '.tab-btn', '.btn-modal', '.about-site', '.ai-btn',
+        '.toggle-switch', '.tab-btn', '.ball-toggle'
+    ].join(',');
+    // Everything else the audit looks at: labelled buttons and rows, measured
+    // so the number is on the screen, but only as a warning.
+    const CONTROL_SEL = BOUNDARY_SEL + ', ' + [
+        '.settings-btn', '.btn-action', '.ball-more-item', '.preset-edit-btn',
+        '.axis-del-btn', '.btn-swap', '.btn-modal', '.about-site', '.ai-btn',
         '.ai-icon-btn', '.ai-input', '.ai-select', '.drill-play', '.drill-main', '.stats-link',
         '.setup-summary', '.settings-group-head', '.drill-grab-handle', '.preset-entry',
         '.btn-preset-add', '.btn-axis-add', '.axis-standard-btn', '.ia-move', '.session-del',
-        '.field-step', '.ball-toggle', '.btn-run-ctrl', '.btn-start-now'
+        '.field-step', '.btn-run-ctrl', '.btn-start-now'
     ].join(',');
     root.querySelectorAll(CONTROL_SEL).forEach((el) => {
         if (!isVisible(el)) return;
@@ -522,7 +544,9 @@ function probe(opts) {
                     ? over(bc || [0, 0, 0, 1], bgOutside) : bgInside),
                 bg: hex(bgOutside), ratio: bestRatio,
                 size: Math.round(r.width) + 'x' + Math.round(r.height),
-                state: el.classList.contains('active') ? 'active' : 'idle'
+                state: el.classList.contains('active') ? 'active' : 'idle',
+                // The distinction the design draws - see BOUNDARY_SEL.
+                strict: el.matches(BOUNDARY_SEL)
             });
         }
     });
@@ -537,6 +561,12 @@ function probe(opts) {
         const r = el.getBoundingClientRect();
         if (r.width < 0.5 || r.height < 0.5) return;
         if (el.classList.contains('sr-only')) return;
+        // A visually hidden input is not the target: its <label> is, and the
+        // label is measured as its own element. Without this, the 1x1px
+        // `#chk-drill-random` (deliberately clipped, NOT display:none, so it
+        // keeps its tab stop) was a failing tap target while the 44px row it
+        // sits in was clean.
+        if (r.width <= 2 && r.height <= 2 && (el.labels?.length || el.closest('label'))) return;
         if (r.width < 44 || r.height < 44) {
             OUT.tap.push({
                 key: keyOf(el), path: pathOf(el),
@@ -618,13 +648,26 @@ function probe(opts) {
     });
 
     // ---------- 6. focusables inside CLOSED modals ----------
-    // `.modal-overlay` is hidden with opacity: 0, not display: none, so its
-    // controls stay in the tab order and the accessibility tree.
+    // A closed `.modal-overlay` is `visibility: hidden` (Design), which is NOT
+    // `display: none`: the subtree keeps its layout, so every control inside
+    // one still has a non-zero rectangle. The rectangle is therefore not the
+    // question - the old version of this block filtered on it and reported all
+    // 76 controls of the modal the app had already fixed. Ask the browser what
+    // it renders: `checkVisibility({checkVisibilityCSS:true})` is false for a
+    // `visibility: hidden` subtree, which is exactly "not in the tab order,
+    // not in the accessibility tree".
     document.querySelectorAll('.modal-overlay:not(.open)').forEach((ov) => {
         ov.querySelectorAll('a[href],button,input:not([type=hidden]),select,textarea,summary').forEach((el) => {
             if (el.disabled) return;
-            const r = el.getBoundingClientRect();
-            if (r.width < 1 || r.height < 1) return;
+            if (typeof el.checkVisibility === 'function') {
+                if (!el.checkVisibility({ checkVisibilityCSS: true })) return;
+            } else {
+                // No checkVisibility (pre-Baseline engines): the rect is all
+                // there is, and it cannot see `visibility`. Count the control
+                // rather than stay silent about it.
+                const r = el.getBoundingClientRect();
+                if (r.width < 1 || r.height < 1) return;
+            }
             OUT.ghostFocusable.push(keyOf(el) + ' <'
                 + (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '')
                     .replace(/\s+/g, ' ').trim().slice(0, 24) + '>');
@@ -700,9 +743,13 @@ for (const theme of THEMES) {
                 + (item.inactive ? '  (inactive/disabled)' : ''));
         }
         for (const item of audit.nonText) {
-            total(theme, 'FAIL', 1);
-            record(theme, name, 'FAIL', 'non-text', item.key,
-                `${item.prop} ${item.ratio}:1 < 3:1  ${item.fg} on ${item.bg}  ${item.size}  (${item.state})`);
+            // FAIL only where the outline IS the affordance; a labelled
+            // button is named by its text and is a WARN - see BOUNDARY_SEL.
+            const level = item.strict ? 'FAIL' : 'WARN';
+            total(theme, level, 1);
+            record(theme, name, level, 'non-text', item.key,
+                `${item.prop} ${item.ratio}:1 < 3:1  ${item.fg} on ${item.bg}  ${item.size}  (${item.state})`
+                + (item.strict ? '' : '  (named by its text, not by its outline)'));
         }
         for (const item of audit.tap) {
             const level = item.below32 ? 'FAIL' : 'WARN';
