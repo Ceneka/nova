@@ -1423,8 +1423,8 @@ button.tab-btn { font-family: inherit; }
 }
 .drill-edit-mark svg,
 .drill-edit svg {
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
     fill: none;
     stroke: currentColor;
     stroke-width: 2;
@@ -1448,10 +1448,11 @@ button.tab-btn { font-family: inherit; }
     justify-content: center;
     border: none;
     background: transparent;
-    color: var(--text-light);
+    color: var(--text);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 }
+.drill-edit svg { width: 22px; height: 22px; }
 .drill-edit:hover { color: var(--primary); }
 
 .btn-drill.last-played { border-color: var(--accent-line); }

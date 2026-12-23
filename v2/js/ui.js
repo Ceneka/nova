@@ -525,13 +525,13 @@ const LONG_PRESS_SLOP = 10;
 /**
  * What a tap on the body of a row does: `getDrillTap()`, a setting.
  *
- *   'edit' (default)  the body opens the editor, only the disc starts it
- *   'play'            the body starts it - a target the width of the phone,
- *                     mid-session - and editing is a press and hold
+ *   'play' (default)  the body starts it, like the disc: mid-session, a tap
+ *                     that misses the disc must not open the editor
+ *   'edit'            the body opens the editor, only the disc starts it
  *
- * The hold is a shortcut and never the only way in: an invisible long press as
- * the sole route to the editor is what made people think drills could not be
- * edited, so in 'play' the pencil becomes a real button beside the body.
+ * In 'play' the pencil is a real button beside the body, and a press and hold
+ * is a shortcut to the same place. Never the only way in: an invisible long
+ * press is what made people think drills could not be edited.
  *
  * Call it once `main` is in the row: the pencil goes right after it.
  */
@@ -593,7 +593,8 @@ function wireRowBody(row, main, key, label) {
  * One row in the drill list: play, name, edit, reorder.
  *
  *   [▶]           starts the drill   (the only action that needs a robot)
- *   name / count  edits or starts it (a setting - see wireRowBody())
+ *   name / count  starts it too, or edits it (a setting - see wireRowBody())
+ *   pencil        edits it
  *   grip          reorders it, or moves it to the set whose tab it is dropped on
  */
 function createButton(container, key, label, allowSort, category) {

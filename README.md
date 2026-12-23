@@ -85,7 +85,7 @@ shows whether the offline copy is ready yet.
   * **Randomization:** Randomize ball sequences or configure multiple variants of a single ball.
   * **Scatter:** Randomize drop point (DP) of a single ball. Configured DP +/- scatter value.
   * **Drag-and-Drop Management:** Hold a drill by its grip to reorder the list, or drop it on another custom set's tab to move it there. Works with a finger, a mouse or the arrow keys.
-  * **Tap to Edit or Tap to Start:** Settings → Drills chooses what tapping a drill does. With *Starts*, press and hold (or tap the pencil) to edit.
+  * **Tap to Start:** Tapping a drill starts it, on the ▶ or anywhere on the row. The pencil, or a press and hold, opens the editor. Settings → Drills can make the row open the editor instead.
   * **Controls:** Set the count or the time, the pause between balls, and sets with a rest between them. **START NOW** skips the countdown; the run screen has pause/resume, stop, and REPEAT when the drill finishes.
   * **Difficulty stars:** one, two or three stars. On a factory drill each star selects one of its three hand-tuned stored levels; on a custom or AI drill each extra star adds 0.5 speed, 0.5 spin and 6 balls/minute at playback, so one saved drill covers all three.
   * **Robot position:** a nine-square grid drawn the way the manufacturer's app draws it — the back edge at the top as `9 8 7`, then `6 5 4`, then `3 2 1` by the net, with **8** the standard position. The app compensates every ball for the square, so moving the robot changes how a drill lands without rewriting the drill.
@@ -95,7 +95,7 @@ shows whether the offline copy is ready yet.
 
 **Editor Tools**
 
-  * **Drill Editor:** Tap the body of a drill row to open it (the green disc plays it). Supports renaming a custom drill, deletion, "save as", and testing entire sequences.
+  * **Drill Editor:** Tap the pencil on a drill row to open it, or press and hold the row. Supports renaming a custom drill, deletion, "save as", and testing entire sequences.
   * **Ball Editor:** Add/remove balls, adjust the sequence, and test single balls without saving. Every ball field has a **− / +** stepper, which is also the only way to reach a negative height on a phone whose keypad has no minus key.
   * **Undo a delete:** Removing a ball offers **Deshacer / Undo** in the toast. It belongs to the drill it was deleted from, so it cannot drop the ball into a different drill.
   * **Ball Presets:** Library of named ball recipes ("Short under serve", "Fast drive", …). Add one into any drill with its placement and depth variations expanded, or save a ball you have tuned by hand as a new preset.

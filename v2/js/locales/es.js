@@ -493,7 +493,7 @@ export const es = {
             edit: 'Se edita',
             play: 'Se inicia',
             editDesc: 'Abre el editor. El botón de play lo inicia.',
-            playDesc: 'Lo inicia. Para editarlo, mantenelo apretado o tocá el lápiz.',
+            playDesc: 'Lo inicia. Para editarlo, tocá el lápiz o mantenelo apretado.',
             editNote: 'Tocar para editar',
             playNote: 'Tocar para iniciar'
         },

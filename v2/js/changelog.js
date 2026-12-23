@@ -15,7 +15,7 @@ export const CHANGELOG = [
         date: '2026-12-23',
         en: [
             'Reordering drills works on phones again: rest a finger on the dots at the right of a drill, then drag.',
-            'New option in Settings → Drills: choose whether tapping a drill edits it or starts it. When it starts it, press and hold to edit.',
+            'Tapping anywhere on a drill starts it, not just the play button. To edit, tap the bigger pencil or press and hold. Prefer the old way? Settings → Drills.',
             'Drag a custom drill onto another Custom tab to move it there, with a finger too.',
             'The play button is bigger, and long drill names are shown in full.',
             'A favourite keeps its star when you move it to another set.',
@@ -23,7 +23,7 @@ export const CHANGELOG = [
         ],
         es: [
             'Volvió el reordenar en el celular: apoyá el dedo en los puntos a la derecha de un ejercicio y arrastrá.',
-            'Nueva opción en Ajustes → Ejercicios: elegí si tocar un ejercicio lo edita o lo inicia. Si lo inicia, mantenelo apretado para editarlo.',
+            'Tocar cualquier parte de un ejercicio lo inicia, no solo el botón. Para editarlo, tocá el lápiz, ahora más grande, o mantenelo apretado. ¿Preferís como antes? Ajustes → Ejercicios.',
             'Arrastrá un ejercicio personal hasta otra pestaña Personal para moverlo ahí, también con el dedo.',
             'El botón de iniciar es más grande y los nombres largos se ven completos.',
             'Un favorito conserva su estrella cuando lo movés a otro grupo.',

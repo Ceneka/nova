@@ -466,7 +466,7 @@ export const en = {
             edit: 'Edits',
             play: 'Starts',
             editDesc: 'Opens the editor. The play button starts the drill.',
-            playDesc: 'Starts the drill. Press and hold it, or tap the pencil, to edit.',
+            playDesc: 'Starts the drill. Tap the pencil, or press and hold, to edit.',
             editNote: 'Tap to edit',
             playNote: 'Tap to start'
         },

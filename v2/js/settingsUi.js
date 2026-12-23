@@ -186,7 +186,7 @@ function languageRowHtml() {
  */
 function drillTapRowHtml() {
     const active = getDrillTap();
-    const options = ['edit', 'play'].map((mode) => `
+    const options = ['play', 'edit'].map((mode) => `
         <button type="button" class="mode-option ${mode === active ? 'active' : ''}"
                 role="radio" aria-checked="${mode === active}"
                 onclick="window.handleSettingsDrillTap('${mode}')">${t(`settings.drillTap.${mode}`)}</button>`).join('');

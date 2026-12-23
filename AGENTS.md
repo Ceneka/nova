@@ -1547,8 +1547,8 @@ the layout below is built on, not decoration.
 - **A drill row.** Play disc = run it (the only control that needs a robot, so
   it is the only thing that dims when disconnected; tapping it while
   disconnected connects first and then plays - see "One tap to a drill"). Row
-  body = edit it, or run it when the user chose that in Settings → Drills - see
-  "What a tap on a row does". Grip = reorder, on every device.
+  body = run it too, or edit it when the user chose that in Settings → Drills -
+  see "What a tap on a row does". Pencil = edit it. Grip = reorder, on every device.
   A custom set also carries a "+" at the end of its list to create a drill, and
   an empty set says what that "+" is for instead of showing a lone plus.
 - **The ball editor.** One card per step: a header (number against the cap,
@@ -1809,17 +1809,16 @@ at ~650px; it now begins at ~300px.
   with a MutationObserver rather than trusting the four call sites that close
   the menu (two of them are in `state.js`) to keep the attribute honest. The
   dropdown is still **inside** the sticky header - see Conventions.
-- **A drill row is play, name, edit.** The green disc is a real `<button>`,
-  and only it needs a robot (`handleDrillClick`). Two small chips can follow the
+- **A drill row is play, name, edit.** The green disc is a real `<button>`
+  (`handleDrillClick`). Two small chips can follow the
   ball count in the row's meta line: **"Last"** for the drill just played (it
   used to be a 6px dot painted at `right: 12px`, which is exactly where the
   pencil sits, so it read as a green blob on the edit glyph) and **★** for a
   favourite. Both are words/glyphs rather than colour alone, which is what
   survives 2m and colour blindness. The body of the row is
-  another `<button>` that opens the editor, with a pencil affordance that is
-  always visible on touch and on hover on desktop. This is the fix for "a tap
-  starts a drill and I cannot get to the editor": the common action got an
-  explicit control and the hidden one got a visible one. Rows are containers
+  another `<button>` that starts the drill as well, and the pencil beside it is a
+  third one that opens the editor. This is the fix for "a tap starts a drill and
+  I cannot get to the editor": both actions have a visible control. Rows are containers
   rather than buttons, because a button cannot contain a button. The name wraps
   to as many as three lines rather than ellipsising: combined drills differ in
   their LAST stroke, so on a phone the ellipsis made several rows read the same.
@@ -1827,12 +1826,14 @@ at ~650px; it now begins at ~300px.
 ### What a tap on a row does
 
 `nova_drill_tap` (`getDrillTap()` in `state.js`), the first row of Settings →
-Drills. `edit` is the default and what the paragraph above describes. `play`
-makes the body start the drill, because mid-session the disc is a small target
-for the only action anybody wants - a player asked for it. Rules:
+Drills. `play` is the default: mid-session, starting is the only action anybody
+wants, and a tap that misses the disc must not open the editor. `edit` makes the
+body open the editor and leaves only the disc to start it. The default was
+`edit` for a while and a player complained. Rules:
 
 - **The hold is a shortcut, never the only way in.** In `play` a 500ms press
-  opens the editor, and the pencil becomes a real 44px button beside the body.
+  opens the editor, and the pencil is a real 44px button with a 22px glyph beside
+  the body. In `edit` it is only a mark, because the body is already the editor.
   A long press nobody is told about is how editing got lost the first time.
 - **The click that ends a hold is swallowed**, or it would start the robot
   behind the editor it just opened. The flag is reset on `pointerdown`, and a
@@ -2769,7 +2770,7 @@ for exactly this reason. Fixing it belongs in `sendPacket`, not in a caller.
   whose steps were flat arrays instead of arrays-of-arrays.
 - The MD5 in `utils.js` is a minified vendored implementation, used only for
   the BLE handshake. Leave it.
-- Drill rows are separate controls, not one: the green play disc starts the
-  drill, the row's body opens the editor (`aria-label` "Edit drill"), and the
-  grip reorders it. The body starting the drill instead is a setting, not a
-  regression - see "What a tap on a row does".
+- Drill rows are separate controls, not one: the green play disc and the row's
+  body both start the drill, the pencil opens the editor, and the grip reorders
+  it. The body opening the editor instead is a setting - see "What a tap on a row
+  does".

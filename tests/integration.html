@@ -1446,7 +1446,7 @@ ok('the new Training group has a live note too', noteOf('training') === 'Cues on
 // Drills and Data used to render an empty note, which among nine rows reads as
 // missing data. Every closed group now says something.
 ok('every closed group carries a note',
-   groupNotes.every(n => n !== '') && noteOf('drills') === 'Tap to edit' && noteOf('data') === 'Erases everything',
+   groupNotes.every(n => n !== '') && noteOf('drills') === 'Tap to start' && noteOf('data') === 'Erases everything',
    JSON.stringify(groupNotes));
 
 // --- the account group ------------------------------------------------------
@@ -2903,7 +2903,7 @@ localStorage.setItem('custom_data', JSON.stringify(userCustomDrills));
     const iaRowEl = () => document.querySelector('#view-ia .ia-row');
 
     ok('the IA row is there to tap', !!iaRowEl());
-    iaRowEl().querySelector('.drill-main').click();
+    iaRowEl().querySelector('.drill-edit').click();
     ok('tapping the row body opens the editor', document.getElementById('editor-modal').classList.contains('open'));
     eq('titled with the drill name, not the clock-minted key',
        document.getElementById('editor-drill-name').textContent, 'Dos pasos');
@@ -4949,23 +4949,25 @@ ok('every row is born in the offline state',
 
     localStorage.setItem('nova_drill_tap', '<junk>');
     renderDrillButtons();
-    eq('a broken setting means "edit"', body().getAttribute('aria-label'), `${t('a11y.editDrill')}: ${name()}`);
-    body().click();
-    ok('and a tap on the row opens the editor', editorOpen());
-    closeEditor();
+    eq('a broken setting means "play"', body().getAttribute('aria-label'), `${t('a11y.playDrill')}: ${name()}`);
+    localStorage.removeItem('nova_drill_tap');
 
     window.openSettings();
     const row = () => document.querySelector('#settings-body [data-row="drill-tap"]');
-    eq('Settings > Drills has the switch, on "edit"',
-       row()?.querySelector('[aria-checked="true"]')?.textContent, t('settings.drillTap.edit'));
+    eq('Settings > Drills has the switch, on "start"',
+       row()?.querySelector('[aria-checked="true"]')?.textContent, t('settings.drillTap.play'));
     row().querySelectorAll('[role="radio"]')[1].click();
-    eq('choosing "start" is stored', localStorage.getItem('nova_drill_tap'), 'play');
+    eq('choosing "edit" is stored', localStorage.getItem('nova_drill_tap'), 'edit');
     eq('and the closed group says so',
-       document.querySelector('[data-group="drills"] .settings-group-note')?.textContent.trim(), t('settings.drillTap.playNote'));
+       document.querySelector('[data-group="drills"] .settings-group-note')?.textContent.trim(), t('settings.drillTap.editNote'));
+    eq('the list redraws with the row as the way into the editor',
+       body().getAttribute('aria-label'), `${t('a11y.editDrill')}: ${name()}`);
+    body().click();
+    ok('and a tap on the row opens it', editorOpen());
+    closeEditor();
+    row().querySelectorAll('[role="radio"]')[0].click();
     window.closeSettings();
 
-    eq('the list redraws with the row as the play control',
-       body().getAttribute('aria-label'), `${t('a11y.playDrill')}: ${name()}`);
     resetBle(); cancelPendingDrill();
     installFakeRobot();
     body().click();
