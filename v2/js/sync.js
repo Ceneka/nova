@@ -55,6 +55,8 @@ export const SYNC_KEYS = [
     'nova_active_session',
     'nova_lang',
     'nova_theme_pref',
+    // How this person drives the drill list, not a fact about the phone.
+    'nova_drill_tap',
     'nova_last_played'
 ];
 

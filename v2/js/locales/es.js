@@ -43,6 +43,8 @@
  * English word.
  */
 
+import { APP_VERSION } from '../changelog.js';
+
 export const es = {
     app: {
         title: 'Nova Drill | Tenisdemesa.ar',
@@ -261,13 +263,20 @@ export const es = {
         viewOnGithub: 'Ver en GitHub',
         siteBlurb: 'Encontrá torneos de tenis de mesa en toda la Argentina.',
         thanks: 'Continuación independiente de la app Nova original. Gracias a su autor por el trabajo en el que se apoya.',
-        originalProject: 'Ver el proyecto original'
+        originalProject: 'Ver el proyecto original',
+        whatsNew: 'Novedades'
+    },
+
+    // The text itself is in js/changelog.js.
+    changelog: {
+        title: 'Novedades',
+        version: 'Versión {version}'
     },
 
     // --- ui.js: the footer counter ---
     footer: {
         totals: 'Pelotas: {balls} | Ejercicios: {drills}',
-        version: 'Versión 2.5a'
+        version: `Versión ${APP_VERSION}`
     },
 
     // --- bluetooth.js: los mensajes de una conexion fallida ---
@@ -479,7 +488,15 @@ export const es = {
         trainingOff: 'Silenciado',
         presets: 'Presets',
         drills: 'Ejercicios',
-        drillsNote: 'Predeterminados',
+        drillTap: {
+            title: 'Al tocar un ejercicio',
+            edit: 'Se edita',
+            play: 'Se inicia',
+            editDesc: 'Abre el editor. El botón de play lo inicia.',
+            playDesc: 'Lo inicia. Para editarlo, mantenelo apretado o tocá el lápiz.',
+            editNote: 'Tocar para editar',
+            playNote: 'Tocar para iniciar'
+        },
         exportDrills: 'Exportar ejercicios (CSV)',
         exportDrillsDesc: 'El archivo completo, compatible con otras apps.',
         importDrills: 'Importar ejercicios (CSV)',
@@ -530,7 +547,7 @@ export const es = {
         resetStatsDesc: '{balls} pelotas · {drills} ejercicios · también borra el historial.',
         factoryReset: 'Restablecer de fábrica',
         factoryResetDesc: 'Borra todo, incluidos los presets.',
-        foot: 'Nova Drill | Tenisdemesa.ar · Versión 2.5a'
+        foot: 'Nova Drill | Tenisdemesa.ar · Versión ' + APP_VERSION
     },
 
     // --- account.js / sync.js: la cuenta de tenisdemesa.ar ---
@@ -951,6 +968,7 @@ export const es = {
         deleteSessionTitle: 'Eliminar esta sesión',
         createNewDrill: 'Crear un ejercicio nuevo',
         dragToReorder: 'Arrastrá para reordenar',
+        swapBalls: 'Intercambiar estas dos pelotas',
         playDrill: 'Iniciar ejercicio',
         editDrill: 'Editar ejercicio',
         installApp: 'Instalar Nova',

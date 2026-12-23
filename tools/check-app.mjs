@@ -291,6 +291,7 @@ const SCREENS = [
     ['download drill', `document.getElementById('download-modal').classList.add('open')`],
     ['the session summary', `document.getElementById('summary-modal').classList.add('open')`],
     ['about', `window.openAboutModal()`],
+    ['what is new', `window.openChangelog()`],
     ['settings', `window.openSettings()`],
     ['statistics', `window.openStatsView()`],
     ['the assistant', `window.openAiView()`]
@@ -308,7 +309,7 @@ for (const width of [320, 430]) {
         if (bad.length) overflows.push(`${width}px ${name}: ${bad.slice(0, 3).join(' | ')}`);
         await send('Runtime.evaluate', {
             expression: `window.closeEditor && closeEditor(); window.closePresetSheet && closePresetSheet();
-                ['save-as-modal','download-modal','summary-modal','about-modal']
+                ['save-as-modal','download-modal','summary-modal','about-modal','changelog-modal']
                     .forEach(id => document.getElementById(id)?.classList.remove('open'));
                 window.closeSettings(); window.closeStatsView(); window.closeAiView();
                 const setup = document.getElementById('session-setup');

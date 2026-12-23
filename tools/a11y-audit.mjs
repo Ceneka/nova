@@ -282,6 +282,7 @@ const SCREENS = [
         return true;
     })()` },
     { name: 'about', scope: '#about-modal', open: `${CLOSE_ALL}; window.openAboutModal()` },
+    { name: 'whats-new', scope: '#changelog-modal', open: `${CLOSE_ALL}; window.openChangelog()` },
     { name: 'download-share-code', scope: '#download-modal', open: `${CLOSE_ALL}; document.getElementById('download-modal').classList.add('open')` },
     { name: 'save-as', scope: '#save-as-modal', open: `${CLOSE_ALL}; document.getElementById('save-as-modal').classList.add('open')` },
     { name: 'session-summary', scope: '#summary-modal', open: `${CLOSE_ALL}; document.getElementById('summary-modal').classList.add('open')` },

@@ -806,6 +806,13 @@ button.mode-option {
     justify-content: center;
 }
 
+/* A switch whose description is a sentence: side by side, a 320px phone gives
+   the sentence 58px. */
+.settings-row.stacked { flex-wrap: wrap; }
+.settings-row.stacked .settings-row-main { flex: 1 0 100%; }
+.settings-row.stacked .mode-switch { flex: 1 1 100%; }
+.settings-row.stacked .mode-option { flex: 1 1 0; }
+
 /* --- DIFFICULTY ---
    A one-line control: three real buttons with radio semantics. 44px is the tap
    floor for a control used at the table with one hand; `box-sizing` is not
@@ -1298,8 +1305,8 @@ button.tab-btn { font-family: inherit; }
    "start this" there is, and it is the only control that needs a robot: with
    no connection it stays legible but muted, and the row still edits normally. */
 .drill-play {
-    flex: 0 0 46px;
-    width: 46px;
+    flex: 0 0 54px;
+    width: 54px;
     border: none;
     background: transparent;
     color: var(--primary);
@@ -1312,9 +1319,9 @@ button.tab-btn { font-family: inherit; }
     -webkit-tap-highlight-color: transparent;
 }
 .drill-play svg {
-    width: 30px;
-    height: 30px;
-    padding: 7px;
+    width: 38px;
+    height: 38px;
+    padding: 9px;
     box-sizing: border-box;
     border-radius: 50%;
     background: var(--primary-dim);
@@ -1364,9 +1371,14 @@ button.tab-btn { font-family: inherit; }
     width: 100%;
     font-size: 0.92rem;
     font-weight: 600;
-    white-space: nowrap;
+    line-height: 1.25;
+    /* Up to three lines, not an ellipsis: combined drills differ in their LAST stroke,
+       so on a phone the ellipsis made several rows read exactly the same. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
     overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
 }
 .drill-meta {
     display: flex;
@@ -1409,7 +1421,8 @@ button.tab-btn { font-family: inherit; }
     opacity: 0;
     transition: opacity 0.15s;
 }
-.drill-edit-mark svg {
+.drill-edit-mark svg,
+.drill-edit svg {
     width: 15px;
     height: 15px;
     fill: none;
@@ -1420,9 +1433,26 @@ button.tab-btn { font-family: inherit; }
 }
 .drill-main:hover .drill-edit-mark,
 .drill-main:focus-visible .drill-edit-mark { opacity: 0.9; }
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
     .drill-edit-mark { opacity: 0.55; }
 }
+
+/* With "tap starts it" the body is the play button, so the pencil is the editor's
+   own control and not a decoration on somebody else's. */
+.drill-edit {
+    flex: 0 0 44px;
+    width: 44px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--text-light);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.drill-edit:hover { color: var(--primary); }
 
 .btn-drill.last-played { border-color: var(--accent-line); }
 .btn-drill.last-played .drill-play { background: var(--primary-dim); }
@@ -1441,28 +1471,45 @@ button.tab-btn { font-family: inherit; }
     line-height: 1.4;
 }
 
-/* Dragging is desktop-only (HTML5 DnD does not fire on touch), so the grip is
-   a quiet strip at the right edge rather than a visible control on a phone. */
+/* The reorder grip, the same thumb-sized target on every device: hiding it where
+   there is no hover is what took reordering away from phones, and a phone that
+   claims to hover exists too. `pan-y` and not `none`, because this
+   column is where a right thumb scrolls - see js/rowDrag.js. */
 .drill-grab-handle {
-    flex: 0 0 26px;
-    width: 26px;
+    flex: 0 0 44px;
+    width: 44px;
+    padding: 0;
+    background: transparent;
+    border: 0 solid transparent;
+    border-left-width: 1px;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: grab;
+    touch-action: pan-y;
     color: var(--text-light);
-    opacity: 0.28;
-    border-left: 1px solid transparent;
+    opacity: 0.7;
     border-radius: 0 11px 11px 0;
     transition: opacity 0.2s, border-color 0.2s, color 0.2s;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
 }
-.drill-grab-handle svg { width: 15px; height: 15px; fill: currentColor; stroke: none; }
-.drill-grab-handle:hover {
+.drill-grab-handle svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
+.drill-grab-handle:hover,
+.drill-grab-handle:focus-visible,
+.dragging .drill-grab-handle {
     opacity: 1;
     color: var(--primary);
     border-left-color: var(--border);
 }
-@media (hover: none) { .drill-grab-handle { display: none; } }
+.dragging .drill-grab-handle { cursor: grabbing; }
+/* The set a dragged drill would land in. */
+.tab-btn.drop-target {
+    background: var(--accent-fill);
+    border-color: var(--primary);
+    border-style: dashed;
+    color: var(--primary);
+}
 
 /* --- STATUS, FOOTER, LOG --- */
 /* #status-text is the `.conn-label` inside .session-card now; the state colours
@@ -3343,6 +3390,24 @@ button.sc-opt {
     letter-spacing: 0.04em;
 }
 .about-original:hover { background: var(--accent-fill); }
+button.about-original {
+    min-height: 44px;
+    background: transparent;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+/* --- What's new --- */
+.changelog-entry + .changelog-entry {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+}
+.changelog-head { margin: 0 0 8px; font-size: 0.95rem; color: var(--text); }
+.changelog-version { margin-right: 6px; }
+.changelog-date { font-size: 0.75rem; font-weight: 500; color: var(--text-light); }
+.changelog-list { margin: 0; padding-left: 18px; font-size: 0.85rem; line-height: 1.5; color: var(--text); }
+.changelog-list li + li { margin-top: 6px; }
 
 /* ==========================================================================
    STATISTICS SCREEN

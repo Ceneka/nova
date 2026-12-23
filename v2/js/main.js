@@ -57,6 +57,8 @@ import './presetUi.js';
 
 // Registers the window.* settings-screen handlers
 import './settingsUi.js';
+// Registers the window.* handlers of the What's new screen
+import './changelogUi.js';
 
 // Registers the window.* statistics-screen handlers
 import './statsUi.js';

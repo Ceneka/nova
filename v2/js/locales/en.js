@@ -18,6 +18,8 @@
  * heading, not like something the app just told you.
  */
 
+import { APP_VERSION } from '../changelog.js';
+
 export const en = {
     app: {
         title: 'Nova Drill | Tenisdemesa.ar',
@@ -234,14 +236,21 @@ export const en = {
         viewOnGithub: 'View on GitHub',
         siteBlurb: 'Find table tennis tournaments all over Argentina.',
         thanks: 'An independent continuation of the original Nova app. Thanks to its author for the work this is built on.',
-        originalProject: 'Visit the original project'
+        originalProject: 'Visit the original project',
+        whatsNew: "What's new"
+    },
+
+    // The text itself is in js/changelog.js.
+    changelog: {
+        title: "What's new",
+        version: 'Version {version}'
     },
 
     // --- ui.js: the footer counter. JS owns this line after boot; the markup
     //     copy only exists so the page reads right before then. ---
     footer: {
         totals: 'Balls: {balls} | Drills: {drills}',
-        version: 'Version 2.5a'
+        version: `Version ${APP_VERSION}`
     },
 
     // --- bluetooth.js: the sentences behind a failed connection. This is the
@@ -452,7 +461,15 @@ export const en = {
         trainingOff: 'Silent',
         presets: 'Presets',
         drills: 'Drills',
-        drillsNote: 'Defaults',
+        drillTap: {
+            title: 'Tapping a drill',
+            edit: 'Edits',
+            play: 'Starts',
+            editDesc: 'Opens the editor. The play button starts the drill.',
+            playDesc: 'Starts the drill. Press and hold it, or tap the pencil, to edit.',
+            editNote: 'Tap to edit',
+            playNote: 'Tap to start'
+        },
         exportDrills: 'Export drills (CSV)',
         exportDrillsDesc: 'The complete file, compatible with other apps.',
         importDrills: 'Import drills (CSV)',
@@ -500,7 +517,7 @@ export const en = {
         resetStatsDesc: '{balls} balls · {drills} drills · clears the history too.',
         factoryReset: 'Factory reset',
         factoryResetDesc: 'Erases everything, including presets.',
-        foot: 'Nova Drill | Tenisdemesa.ar · Version 2.5a'
+        foot: 'Nova Drill | Tenisdemesa.ar · Version ' + APP_VERSION
     },
 
     // --- account.js / sync.js: the tenisdemesa.ar account ---
@@ -936,6 +953,7 @@ export const en = {
         deleteSessionTitle: 'Delete this session',
         createNewDrill: 'Create New Drill',
         dragToReorder: 'Drag to reorder',
+        swapBalls: 'Swap these two balls',
         playDrill: 'Play drill',
         editDrill: 'Edit drill',
         installApp: 'Install Nova',

@@ -1,6 +1,6 @@
 name: Tests
 
-# The gates, with no deploy. The site is served by Cloudflare Pages, which
+# The gates, with no deploy, and the release notes. The site is served by Cloudflare Pages, which
 # builds from the branch itself: no build command, output directory `v2/`.
 #
 # Keeping the gates is the reason this file still exists. Cloudflare will
@@ -161,3 +161,54 @@ jobs:
           name: site
           path: v2
           retention-days: 7
+
+  # The same check as .githooks/pre-push, for a clone that never enabled it and
+  # for merges made on GitHub, where no hook runs.
+  changelog:
+    name: The changelog covers this push
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "::warning::$BASE is not in the history (forced push?), nothing to compare with"
+            exit 0
+          fi
+          node tools/changelog.mjs check "$BASE" HEAD
+
+  # One GitHub release per numbered version. It walks every version rather than
+  # only the newest, because a run cancelled by a quicker push would otherwise
+  # leave its version without one.
+  release:
+    name: Publish the release notes
+    needs: [test, site, changelog]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for version in $(node tools/changelog.mjs versions); do
+            gh release view "v$version" >/dev/null 2>&1 && continue
+            node tools/changelog.mjs notes "$version" > notes.md
+            gh release create "v$version" --target "$GITHUB_SHA" --title "$version" --notes-file notes.md
+          done

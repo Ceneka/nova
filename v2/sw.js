@@ -22,7 +22,7 @@
  *     install at all, rather than an app that half-works offline.
  */
 
-const VERSION = 'v41';
+const VERSION = 'v42';
 const CACHE = `nova-shell-${VERSION}`;
 
 /** The precached address of the app itself. Serve as the navigation fallback. */
@@ -102,6 +102,8 @@ const PRECACHE = [
     'js/account.js',
     'js/ball.js',
     'js/bluetooth.js',
+    'js/changelog.js',
+    'js/changelogUi.js',
     'js/cloud.js',
     'js/constants.js',
     'js/cue.js',
@@ -116,6 +118,7 @@ const PRECACHE = [
     'js/presetUi.js',
     'js/pwa.js',
     'js/robotPosition.js',
+    'js/rowDrag.js',
     'js/runner.js',
     'js/screenLock.js',
     'js/sets.js',

@@ -1,5 +1,5 @@
 import { getPresets } from './presets.js';
-import { appStats, saveAsDefault, resetToDefault, resetStats, factoryReset } from './state.js';
+import { appStats, saveAsDefault, resetToDefault, resetStats, factoryReset, getDrillTap, setDrillTap } from './state.js';
 import { getTotals } from './stats.js';
 import { setTheme } from './ui.js';
 import { toggleBodyScroll, showToast } from './utils.js';
@@ -178,6 +178,33 @@ function languageRowHtml() {
             <div class="mode-switch" data-lang-switch role="radiogroup"
                  aria-label="${t('settings.language')}">${options}</div>
         </div>`;
+}
+
+/**
+ * What a tap on a drill does. The description says what the CURRENT choice does
+ * with the other action, because that is the question either one raises.
+ */
+function drillTapRowHtml() {
+    const active = getDrillTap();
+    const options = ['edit', 'play'].map((mode) => `
+        <button type="button" class="mode-option ${mode === active ? 'active' : ''}"
+                role="radio" aria-checked="${mode === active}"
+                onclick="window.handleSettingsDrillTap('${mode}')">${t(`settings.drillTap.${mode}`)}</button>`).join('');
+
+    return `
+        <div class="settings-row stacked" data-row="drill-tap">
+            <div class="settings-row-main">
+                <div class="settings-row-title">${t('settings.drillTap.title')}</div>
+                <div class="settings-row-desc">${t(`settings.drillTap.${active}Desc`)}</div>
+            </div>
+            <div class="mode-switch" role="radiogroup"
+                 aria-label="${t('settings.drillTap.title')}">${options}</div>
+        </div>`;
+}
+
+export function handleSettingsDrillTap(mode) {
+    setDrillTap(mode);
+    renderSettings();
 }
 
 /**
@@ -710,6 +737,7 @@ export function renderSettings() {
                         </div>
         `, t('settings.presetsInLibrary', { n: presetCount }))}
         ${group('drills', 'settings.drills', `
+                        ${drillTapRowHtml()}
                         <div class="settings-row" data-row="export-drills">
                             <div class="settings-row-main">
                                 <div class="settings-row-title">${t('settings.exportDrills')}</div>
@@ -738,7 +766,7 @@ export function renderSettings() {
                             </div>
                             <button class="settings-btn" onclick="window.resetToDefault()">${t('action.restore')}</button>
                         </div>
-        `, t('settings.drillsNote'))}
+        `, t(`settings.drillTap.${getDrillTap()}Note`))}
         ${group('statistics', 'settings.statistics', `
                         <div class="settings-row" data-row="open-stats">
                             <div class="settings-row-main">
@@ -1144,6 +1172,7 @@ window.closeSettings = closeSettings;
 window.handleSettingsTheme = handleSettingsTheme;
 window.handleSettingsLang = handleSettingsLang;
 window.handleTrainingToggle = handleTrainingToggle;
+window.handleSettingsDrillTap = handleSettingsDrillTap;
 window.handlePresetImportPick = handlePresetImportPick;
 window.handleInstallApp = handleInstallApp;
 window.handleSignIn = handleSignIn;

@@ -344,7 +344,7 @@ function renderEditor(focusStep = null) {
         if (stepIndex > 0) {
             const swapDiv = document.createElement('div');
             swapDiv.className = 'swap-zone';
-            swapDiv.innerHTML = `<button class="btn-swap" onclick="window.handleSwapSteps(${stepIndex - 1}, ${stepIndex})" title="${t('a11y.dragToReorder')}" aria-label="${t('a11y.dragToReorder')}">⇅</button>`;
+            swapDiv.innerHTML = `<button class="btn-swap" onclick="window.handleSwapSteps(${stepIndex - 1}, ${stepIndex})" title="${t('a11y.swapBalls')}" aria-label="${t('a11y.swapBalls')}">⇅</button>`;
             modalBody.appendChild(swapDiv);
         }
 

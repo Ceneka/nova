@@ -9,7 +9,8 @@ An independent, actively developed continuation of the original
 
 Repository: **[Ceneka/nova](https://github.com/Ceneka/nova)** · App:
 **<https://nova.tenisdemesa.ar/>** · Introduced on
-[tenisdemesa.ar/nova](https://tenisdemesa.ar/nova)
+[tenisdemesa.ar/nova](https://tenisdemesa.ar/nova) · What's new:
+**[CHANGELOG.md](CHANGELOG.md)**
 
 | Main | Editor | Countdown |
 | :---: | :---: | :---: |
@@ -83,7 +84,8 @@ shows whether the offline copy is ready yet.
   * **Sharing:** Import/export via CSV or share online specific drills using codes.
   * **Randomization:** Randomize ball sequences or configure multiple variants of a single ball.
   * **Scatter:** Randomize drop point (DP) of a single ball. Configured DP +/- scatter value.
-  * **Drag-and-Drop Management:** Easily reorder drill sequences or move drills between categories using drag-and-drop.
+  * **Drag-and-Drop Management:** Hold a drill by its grip to reorder the list, or drop it on another custom set's tab to move it there. Works with a finger, a mouse or the arrow keys.
+  * **Tap to Edit or Tap to Start:** Settings → Drills chooses what tapping a drill does. With *Starts*, press and hold (or tap the pencil) to edit.
   * **Controls:** Set the count or the time, the pause between balls, and sets with a rest between them. **START NOW** skips the countdown; the run screen has pause/resume, stop, and REPEAT when the drill finishes.
   * **Difficulty stars:** one, two or three stars. On a factory drill each star selects one of its three hand-tuned stored levels; on a custom or AI drill each extra star adds 0.5 speed, 0.5 spin and 6 balls/minute at playback, so one saved drill covers all three.
   * **Robot position:** a nine-square grid drawn the way the manufacturer's app draws it — the back edge at the top as `9 8 7`, then `6 5 4`, then `3 2 1` by the net, with **8** the standard position. The app compensates every ball for the square, so moving the robot changes how a drill lands without rewriting the drill.
@@ -364,6 +366,12 @@ sources; regenerate the PNGs with `tools/make-icons.sh` after editing one
 (needs ImageMagick). `v2/sw.js` is also hand-written, not generated — when you
 add or remove a file the app loads, update its `PRECACHE` list. The integration
 suite fails if you forget.
+
+Every push to `main` that changes the app carries a changelog entry, written
+once in `v2/js/changelog.js`: it is the app's **About → What's new** screen,
+[CHANGELOG.md](CHANGELOG.md) and the GitHub release notes. Run
+`git config core.hooksPath .githooks` once per clone to have a push without one
+refused. [AGENTS.md](AGENTS.md), "Releasing", has the steps.
 
 Pushing to `main` runs both suites (`.github/workflows/ci.yml`). Cloudflare
 Pages publishes the `v2/` folder with **no build command at all** — it serves

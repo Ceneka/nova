@@ -128,6 +128,25 @@ export function setLastPlayed(key) {
 }
 // ------------------------------
 
+// --- What a tap on a drill row does ---
+const DRILL_TAP_KEY = 'nova_drill_tap';
+
+/** 'play' or 'edit'. Anything else in storage, or no storage at all, is 'edit'. */
+export function getDrillTap() {
+    try {
+        return localStorage.getItem(DRILL_TAP_KEY) === 'play' ? 'play' : 'edit';
+    } catch {
+        return 'edit';
+    }
+}
+
+export function setDrillTap(mode) {
+    try {
+        localStorage.setItem(DRILL_TAP_KEY, mode === 'play' ? 'play' : 'edit');
+    } catch { /* full or blocked storage: the setting is not worth an error */ }
+    document.dispatchEvent(new CustomEvent('drill-tap-changed'));
+}
+
 export function initData() {
     const savedTheme = localStorage.getItem('nova_theme_pref');
     if (savedTheme) document.documentElement.setAttribute('data-theme', savedTheme);

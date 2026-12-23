@@ -1,0 +1,17 @@
+#!/bin/sh
+# Refuse a push to main that changes the app without a changelog entry.
+# Enable once per clone:  git config core.hooksPath .githooks
+#
+# CI runs the same check, but only after Cloudflare has already published the
+# push. This is the half that can still stop it.
+while read -r _ local_sha remote_ref remote_sha; do
+    [ "$remote_ref" = refs/heads/main ] || continue
+    case "$local_sha$remote_sha" in
+        *0000000000000000000000000000000000000000*) continue ;;  # created or deleted
+    esac
+    git cat-file -e "$remote_sha^{commit}" 2>/dev/null || {
+        echo "changelog: origin has commits you do not have. Fetch first." >&2
+        exit 1
+    }
+    node "$(git rev-parse --show-toplevel)/tools/changelog.mjs" check "$remote_sha" "$local_sha" || exit 1
+done

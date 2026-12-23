@@ -327,23 +327,17 @@
         <div class="tab-row tab-row-4">
             <button type="button" class="tab-btn" id="tab-custom-a" role="tab"
                  data-tab="custom-a" aria-selected="false" aria-controls="view-custom-a"
-                 onclick="switchTab('custom-a', this)"
-                 ondrop="window.handleTabDrop(event, 'custom-a')"
-                 ondragover="window.allowTabDrop(event)">
+                 onclick="switchTab('custom-a', this)">
                 <span data-i18n="tab.custom-a">Custom A</span>
             </button>
             <button type="button" class="tab-btn" id="tab-custom-b" role="tab"
                  data-tab="custom-b" aria-selected="false" aria-controls="view-custom-b"
-                 onclick="switchTab('custom-b', this)"
-                 ondrop="window.handleTabDrop(event, 'custom-b')"
-                 ondragover="window.allowTabDrop(event)">
+                 onclick="switchTab('custom-b', this)">
                 <span data-i18n="tab.custom-b">Custom B</span>
             </button>
             <button type="button" class="tab-btn" id="tab-custom-c" role="tab"
                  data-tab="custom-c" aria-selected="false" aria-controls="view-custom-c"
-                 onclick="switchTab('custom-c', this)"
-                 ondrop="window.handleTabDrop(event, 'custom-c')"
-                 ondragover="window.allowTabDrop(event)">
+                 onclick="switchTab('custom-c', this)">
                 <span data-i18n="tab.custom-c">Custom C</span>
             </button>
             <!-- The assistant's own category. It is NOT a custom set: AI drills
@@ -385,7 +379,7 @@
             <span id="stats-display">Balls: 0 | Drills: 0</span>
             <span class="sr-only" data-i18n="menu.statistics">Statistics</span>
         </button>
-        <div data-i18n="footer.version">Version 2.5a</div>
+        <div data-i18n="footer.version">Version</div>
     </div>
     
     <div id="log" class="log-box"></div>
@@ -654,7 +648,9 @@
         </div>
         <div class="modal-body about-body">
             <h3 class="about-title" data-i18n="app.title">Nova Drill | Tenisdemesa.ar</h3>
-            <p class="about-version" data-i18n="footer.version">Version 2.5a</p>
+            <p class="about-version" data-i18n="footer.version">Version</p>
+            <button type="button" class="about-original" onclick="window.openChangelog()"
+                    data-i18n="about.whatsNew">What's new</button>
             <a class="about-link" href="https://github.com/Ceneka/nova" target="_blank" rel="noopener noreferrer"
                data-i18n="about.viewOnGithub">View on GitHub</a>
 
@@ -676,6 +672,18 @@
                    data-i18n="about.originalProject">Visit the original project</a>
             </div>
         </div>
+    </div>
+</div>
+
+<!-- Opened from About, so it has to come after it to stack on top. -->
+<div id="changelog-modal" class="modal-overlay">
+    <div class="modal" style="height:auto; width:88%; max-width:420px;">
+        <div class="modal-header">
+            <div class="modal-title" data-i18n="changelog.title">What's new</div>
+            <button type="button" class="modal-close" onclick="window.closeChangelog()"
+                    data-i18n-attr="aria-label:action.close">×</button>
+        </div>
+        <div class="modal-body" id="changelog-body" tabindex="0"></div>
     </div>
 </div>
 

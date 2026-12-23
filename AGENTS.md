@@ -71,7 +71,10 @@ v2/                 THE APP. Nothing outside this directory is part of it.
     sets.js           series with rest: the schedule, the clamps, the clock
     robotPosition.js  the nine-square robot grid and its ball compensation
     playback.js       the one funnel: stars, mirror, square, table trim
-    ui.js             drill lists, tabs, drag-and-drop, session summary
+    ui.js             drill lists, tabs, the row tap, session summary
+    changelog.js      what changed per version, en + es; owns APP_VERSION
+    changelogUi.js    the What's new screen, opened from About
+    rowDrag.js        reordering rows by the grip: finger, mouse, arrow keys
     favourites.js     the editor star and the cross-category Favourites view
     bluetooth.js      Web Bluetooth + the wire packet format
     cloud.js          share-code upload/download
@@ -94,6 +97,7 @@ v2/                 THE APP. Nothing outside this directory is part of it.
 images/             README screenshots. The app never loads any of these.
 tools/
   make-icons.sh      regenerates v2/icons/*.png. Not part of the build
+  changelog.mjs      CHANGELOG.md, release notes and the push check
   run-checks.sh      both test gates in one command, on $PORT (default 8123)
   #   serving THIS checkout; a server already on the port is reused only when
   #   it serves this tree, and $CHROME picks the browser - see "Tests"
@@ -1543,7 +1547,8 @@ the layout below is built on, not decoration.
 - **A drill row.** Play disc = run it (the only control that needs a robot, so
   it is the only thing that dims when disconnected; tapping it while
   disconnected connects first and then plays - see "One tap to a drill"). Row
-  body = edit it, with a pencil and an `aria-label`. Grip = reorder on desktop.
+  body = edit it, or run it when the user chose that in Settings → Drills - see
+  "What a tap on a row does". Grip = reorder, on every device.
   A custom set also carries a "+" at the end of its list to create a drill, and
   an empty set says what that "+" is for instead of showing a lone plus.
 - **The ball editor.** One card per step: a header (number against the cap,
@@ -1815,9 +1820,42 @@ at ~650px; it now begins at ~300px.
   always visible on touch and on hover on desktop. This is the fix for "a tap
   starts a drill and I cannot get to the editor": the common action got an
   explicit control and the hidden one got a visible one. Rows are containers
-  rather than buttons, because a button cannot contain a button; the grip
-  still reorders on desktop only, since HTML5 drag-and-drop does not fire on
-  touch.
+  rather than buttons, because a button cannot contain a button. The name wraps
+  to as many as three lines rather than ellipsising: combined drills differ in
+  their LAST stroke, so on a phone the ellipsis made several rows read the same.
+
+### What a tap on a row does
+
+`nova_drill_tap` (`getDrillTap()` in `state.js`), the first row of Settings →
+Drills. `edit` is the default and what the paragraph above describes. `play`
+makes the body start the drill, because mid-session the disc is a small target
+for the only action anybody wants - a player asked for it. Rules:
+
+- **The hold is a shortcut, never the only way in.** In `play` a 500ms press
+  opens the editor, and the pencil becomes a real 44px button beside the body.
+  A long press nobody is told about is how editing got lost the first time.
+- **The click that ends a hold is swallowed**, or it would start the robot
+  behind the editor it just opened. The flag is reset on `pointerdown`, and a
+  keyboard click (`detail === 0`) is never swallowed.
+- **`wireRowBody()` is the one implementation**, for ordinary, favourite and AI
+  rows alike. It travels in a backup: it is a habit, not a fact about the phone.
+
+### Reordering, and the grip
+
+`js/rowDrag.js`, on Pointer Events. It replaced HTML5 drag-and-drop, whose grip
+was hidden behind `@media (hover: none)`, so phones had no way to reorder at all.
+
+- **A finger has to rest 150ms before it drags.** The grips are the column a
+  right thumb scrolls with; `touch-action: none` would turn those scrolls into
+  silent reorders. It is `pan-y`, plus a non-passive `touchmove` that holds the
+  page still once the drag has started.
+- **The dragged row is never re-inserted; its neighbours move around it.**
+  `insertBefore()` on an attached node drops the pointer capture and the focus.
+- **Dropping a custom drill on another set's tab moves it** (`moveDrillToSet()`).
+  That mints a new key, so it dispatches `drill-renamed` like a rename does, and
+  so does moving an AI drill into a set - both used to lose the favourite.
+- The grip is a button and Up/Down move the row, because a drag is not
+  something a keyboard can do.
 
 ### One tap to a drill, and one to reconnect
 
@@ -2273,7 +2311,7 @@ load-bearing rather than taste:
   `nova_ball_presets`, `nova_sessions`, `nova_active_session`, `nova_lang`,
   `nova_ai_drills`, `nova_ai_config`, `nova_robot_square`, `nova_run_setup`,
   `nova_calibration`, `nova_training_prefs`, `nova_favourites`,
-  `nova_last_robot`, plus the account
+  `nova_last_robot`, `nova_drill_tap`, plus the account
   trio `nova_account`, `nova_last_sync`, `nova_api_base`.
   `nova_robot_position` is the pre-renumbering square: read once, converted to
   `nova_robot_square`, then removed — see "Robot position".
@@ -2367,8 +2405,8 @@ load-bearing rather than taste:
     "Not set up", "Ready offline"). A collapsed row you cannot read is just a
     row, and the list still has to be scannable. Drills and Data used to render
     an empty note - two blank rows among nine look like missing data, which is
-    why they now say "Defaults" and "Erases everything" (`settings.drillsNote`,
-    `settings.dataNote`). The Account note shows the **last backup time**, not
+    why they now say what a tap on a drill does ("Tap to edit" / "Tap to start") and
+    "Erases everything" (`settings.dataNote`). The Account note shows the **last backup time**, not
     "signed in": the timestamp is what a returning user scans for, and it is
     compact (`21/11`) because the note is capped at 45% of the row.
   - **The Drills group is where a user looks for their drills**, so it carries
@@ -2453,6 +2491,26 @@ Rules that have bitten people before:
   A folded name that comes back through an import is the export talking, not
   the app mangling your data.
 
+## Releasing
+
+**Every push to `main` that changes `v2/` carries a new changelog entry.** A push
+to `main` is a release: Cloudflare publishes it at once. The steps, and how to
+write the lines, are in `.claude/skills/changelog/SKILL.md` - follow it whatever
+agent you are, before the push.
+
+- **`js/changelog.js` is the only place the text is written**, in both
+  languages. The "What's new" screen (About), the version number (`APP_VERSION`,
+  read by `footer.version` and `settings.foot`), `CHANGELOG.md` and the GitHub
+  release all come from it. The version used to be typed in six places and sat
+  at 2.5a through several releases.
+- `CHANGELOG.md` is generated (`node tools/changelog.mjs write`) and committed;
+  `tests/changelog.test.mjs` fails if the two differ.
+- **`.githooks/pre-push` is the guard that matters**, because CI only runs after
+  Cloudflare has published. It needs `git config core.hooksPath .githooks` once
+  per clone; worktrees share it. It also refuses a push that forgot to bump
+  `VERSION` in `sw.js`. CI repeats the check for GitHub merges.
+- The `release` job creates the GitHub release after the tests pass.
+
 ## Deployment
 
 The site is served by **Cloudflare Pages**, which builds from the branch
@@ -2489,7 +2547,7 @@ a copy.
 
 ### The tests are not a deploy gate any more
 
-They are `.github/workflows/ci.yml`, and they are the *only* thing that runs
+Apart from the changelog hook above, they are `.github/workflows/ci.yml`, and they are the *only* thing that runs
 them: Cloudflare publishes a branch that fails its tests, and nothing else in
 this repository would notice. There is no build step, no bundler and no test
 runner in production, so what these two commands catch is the export-format
@@ -2497,7 +2555,7 @@ regression, a half-translated dictionary, and a settings group that renders
 empty — none of which breaks a page load, and therefore none of which
 anything else would see. Keep them.
 
-`node --test tests/*.test.mjs` (eight suites - the preset engine, the playback
+`node --test tests/*.test.mjs` (nine suites - the changelog, the preset engine, the playback
 funnel that turns a stored ball into a packet, the sets/rest schedule, training
 history, favourites, the assistant's core, the model tier against a fake
 endpoint, and the account / backup invariants; the live counterpart is
@@ -2518,13 +2576,13 @@ belong on somebody else's *server* either.
 ## Tests
 
 ```bash
-node --test tests/*.test.mjs            # 198 unit tests, no dependencies
+node --test tests/*.test.mjs            # 203 unit tests, no dependencies
 # or, both gates plus the browser suite, in one command:
 tools/run-checks.sh
 PORT=8361 tools/run-checks.sh           # default 8123; see below
 ```
 
-Browser integration (1213 checks, needs the HTTP server above):
+Browser integration (1246 checks, needs the HTTP server above):
 
 ```bash
 google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
@@ -2711,9 +2769,7 @@ for exactly this reason. Fixing it belongs in `sendPacket`, not in a caller.
   whose steps were flat arrays instead of arrays-of-arrays.
 - The MD5 in `utils.js` is a minified vendored implementation, used only for
   the BLE handshake. Leave it.
-- Drill rows are two controls, not one: the green play disc starts the drill,
-  the row's body opens the editor (`aria-label` "Edit drill"), and the grip
-  reorders it on desktop. There is no long-press any more - editing was the
-  thing nobody could find, and a drill that starts on a tap is a drill you
-  cannot look at. The `.dragging` class still guards the play button during
-  drag-and-drop.
+- Drill rows are separate controls, not one: the green play disc starts the
+  drill, the row's body opens the editor (`aria-label` "Edit drill"), and the
+  grip reorders it. The body starting the drill instead is a setting, not a
+  regression - see "What a tap on a row does".

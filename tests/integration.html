@@ -323,7 +323,7 @@ import { getRobotPosition, setRobotPosition, forgetRobotPosition, normalizePosit
 import { asciiSlug, drillKeyName, showToast } from '../../v2/js/utils.js';
 import { DEFAULT_DRILLS, CATEGORIES, MSG_DONE } from '../../v2/js/constants.js';
 import { bleState, connectDevice, disconnectDevice, setConnectTimeouts, setAdvertiseWait, packBall } from '../../v2/js/bluetooth.js';
-import { updateDrillButtonStates, renderDrillButtons, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary, switchTab, toggleMenu, handleDrillClick, getPendingDrill, setPendingStartTimeout, cancelPendingDrill, setFavouritesView, isFavouritesView, renderFavouritesList, updateLastPlayedHighlight } from '../../v2/js/ui.js';
+import { updateDrillButtonStates, renderDrillButtons, moveDrillToSet, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary, switchTab, toggleMenu, handleDrillClick, getPendingDrill, setPendingStartTimeout, cancelPendingDrill, setFavouritesView, isFavouritesView, renderFavouritesList, updateLastPlayedHighlight } from '../../v2/js/ui.js';
 import * as FAV from '../../v2/js/favourites.js';
 import { isDrillRunning, stopRun as stopRunner } from '../../v2/js/runner.js';
 // The harness is not index.html, so the window.* bindings main.js would make
@@ -1446,7 +1446,7 @@ ok('the new Training group has a live note too', noteOf('training') === 'Cues on
 // Drills and Data used to render an empty note, which among nine rows reads as
 // missing data. Every closed group now says something.
 ok('every closed group carries a note',
-   groupNotes.every(n => n !== '') && noteOf('drills') === 'Defaults' && noteOf('data') === 'Erases everything',
+   groupNotes.every(n => n !== '') && noteOf('drills') === 'Tap to edit' && noteOf('data') === 'Erases everything',
    JSON.stringify(groupNotes));
 
 // --- the account group ------------------------------------------------------
@@ -4865,6 +4865,139 @@ ok('every row is born in the offline state',
     ok('a set with drills in it shows no empty sentence', !document.querySelector('#view-custom-a .ia-empty'));
 }
 
+/* ---- 20f1. reordering with a finger, and what a tap on a row does ----
+   Both came from a player on a phone: the grip was `display: none` wherever
+   there is no hover, and a tap mid-session opened the editor. */
+{
+    const at = (type, x, y, extra = {}) => new PointerEvent(type, {
+        bubbles: true, cancelable: true, isPrimary: true, pointerId: 7, button: 0,
+        pointerType: 'touch', clientX: x, clientY: y, ...extra
+    });
+    const keys = (id = 'view-basic') => viewRows(id).map(r => r.dataset.key);
+    const mid = (el) => { const b = el.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; };
+    const css = await readFile('css/style.css');
+
+    switchTab('basic', document.getElementById('tab-basic'));
+    renderDrillButtons();
+    ok('the grip is a named button on every sortable row',
+       viewRows('view-basic').every(r => r.querySelector('button.drill-grab-handle')?.getAttribute('aria-label')));
+    ok('and no rule hides it on a touch screen',
+       !/\.drill-grab-handle\s*\{[^}]*display:\s*none/.test(css));
+
+    const start = keys();
+    const drag = async (hold, type) => {
+        const rows = viewRows('view-basic');
+        const grip = rows[0].querySelector('.drill-grab-handle');
+        const [x, y] = mid(grip);
+        const [, y3] = mid(rows[2]);
+        grip.dispatchEvent(at('pointerdown', x, y, { pointerType: type }));
+        if (hold) await sleep(hold);
+        grip.dispatchEvent(at('pointermove', x, y3 + 4, { pointerType: type }));
+        return { grip, x, y: y3 + 4 };
+    };
+    const moved = [start[1], start[2], start[0], ...start.slice(3)];
+
+    let d = await drag(200, 'touch');
+    ok('a finger that rests on the grip picks the row up', viewRows('view-basic')[2].classList.contains('dragging'));
+    d.grip.dispatchEvent(at('pointerup', d.x, d.y));
+    eq('and drops it where it was dragged', keys(), moved);
+    eq('and the order is stored', JSON.parse(localStorage.getItem('drill_order')).basic, moved);
+
+    d = await drag(0, 'touch');
+    d.grip.dispatchEvent(at('pointerup', d.x, d.y));
+    eq('a swipe that starts on the grip is a scroll, not a reorder', keys(), moved);
+
+    d = await drag(200, 'touch');
+    d.grip.dispatchEvent(at('pointercancel', d.x, d.y));
+    eq('a cancelled drag puts the list back', keys(), moved);
+
+    let grip = viewRows('view-basic')[2].querySelector('.drill-grab-handle');
+    grip.focus();
+    for (let i = 0; i < 2; i++) {
+        grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    }
+    eq('the arrow keys move a row too', keys(), start);
+    ok('without losing the focus', document.activeElement === grip);
+
+    d = await drag(0, 'mouse');
+    d.grip.dispatchEvent(at('pointerup', d.x, d.y, { pointerType: 'mouse' }));
+    eq('a mouse drags at once', keys(), moved);
+    grip = viewRows('view-basic')[2].querySelector('.drill-grab-handle');
+    for (let i = 0; i < 2; i++) {
+        grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    }
+
+    // Changing set mints a new key, and the star has to follow it.
+    const movedKey = 'cust_A_Mover_1';
+    userCustomDrills['custom-a'].push({ name: 'Mover', key: movedKey });
+    currentDrills[movedKey] = JSON.parse(JSON.stringify(currentDrills['push(b)']));
+    localStorage.setItem('nova_favourites', JSON.stringify([movedKey]));
+    moveDrillToSet(movedKey, 'custom-c');
+    const landed = userCustomDrills['custom-c'].find(x => x.name === 'Mover');
+    ok('dropping a drill on another set moves it', !!landed && !!currentDrills[landed.key] && !currentDrills[movedKey]);
+    eq('and its favourite goes with it', FAV.getFavourites(), [landed?.key]);
+    userCustomDrills['custom-c'].length = 0;
+    delete currentDrills[landed?.key];
+    localStorage.setItem('custom_data', JSON.stringify(userCustomDrills));
+    localStorage.removeItem('nova_favourites');
+    switchTab('basic', document.getElementById('tab-basic'));
+
+    // --- the tap setting ---
+    const body = () => viewRows('view-basic')[0].querySelector('.drill-main');
+    const editorOpen = () => document.getElementById('editor-modal').classList.contains('open');
+    const name = () => viewRows('view-basic')[0].querySelector('.drill-name').textContent;
+
+    localStorage.setItem('nova_drill_tap', '<junk>');
+    renderDrillButtons();
+    eq('a broken setting means "edit"', body().getAttribute('aria-label'), `${t('a11y.editDrill')}: ${name()}`);
+    body().click();
+    ok('and a tap on the row opens the editor', editorOpen());
+    closeEditor();
+
+    window.openSettings();
+    const row = () => document.querySelector('#settings-body [data-row="drill-tap"]');
+    eq('Settings > Drills has the switch, on "edit"',
+       row()?.querySelector('[aria-checked="true"]')?.textContent, t('settings.drillTap.edit'));
+    row().querySelectorAll('[role="radio"]')[1].click();
+    eq('choosing "start" is stored', localStorage.getItem('nova_drill_tap'), 'play');
+    eq('and the closed group says so',
+       document.querySelector('[data-group="drills"] .settings-group-note')?.textContent.trim(), t('settings.drillTap.playNote'));
+    window.closeSettings();
+
+    eq('the list redraws with the row as the play control',
+       body().getAttribute('aria-label'), `${t('a11y.playDrill')}: ${name()}`);
+    resetBle(); cancelPendingDrill();
+    installFakeRobot();
+    body().click();
+    eq('a tap on the row starts it', getPendingDrill(), viewRows('view-basic')[0].dataset.key);
+    ok('without opening the editor', !editorOpen());
+    await sleep(80);
+    RUN.stopRun();
+    await sleep(0);
+    resetBle(); cancelPendingDrill();
+
+    const [bx, by] = mid(body());
+    body().dispatchEvent(at('pointerdown', bx, by));
+    await sleep(600);
+    ok('a press and hold opens the editor', editorOpen());
+    body().dispatchEvent(at('pointerup', bx, by));
+    body().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    ok('and the click that ends it does not start the drill', !getPendingDrill() && !isDrillRunning());
+    closeEditor();
+
+    body().dispatchEvent(at('pointerdown', bx, by));
+    body().dispatchEvent(at('pointercancel', bx, by));
+    await sleep(600);
+    ok('a scroll that starts on a row does not count as a hold', !editorOpen());
+
+    viewRows('view-basic')[0].querySelector('button.drill-edit').click();
+    ok('and the pencil is a visible way in', editorOpen());
+    closeEditor();
+
+    localStorage.removeItem('nova_drill_tap');
+    renderDrillButtons();
+}
+
 /* ---- 20f2. favourites ---- */
 {
     localStorage.removeItem('nova_favourites');
@@ -5300,6 +5433,28 @@ ok('and so does the markup fallback, so the page reads right before the module l
    new RegExp(`<title[^>]*>${APP_NAME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</title>`).test(indexHtml));
 ok('the Spanish dictionary carries the same name - it is a brand, not a sentence',
    es.app.title === APP_NAME, `${es.app.title} != ${APP_NAME}`);
+{
+    const { CHANGELOG, APP_VERSION } = await import('../v2/js/changelog.js');
+    const { renderChangelog } = await import('../v2/js/changelogUi.js');
+    ok('both footers show the changelog\'s version', [en, es].every(d =>
+        d.footer.version.endsWith(' ' + APP_VERSION) && d.settings.foot.endsWith(' ' + APP_VERSION)), en.footer.version);
+    ok('and the page itself carries no number to go stale', !/Version \d/.test(indexHtml));
+    ok('What\'s new stacks on top of the About box that opens it',
+       indexHtml.indexOf('id="about-modal"') < indexHtml.indexOf('id="changelog-modal"'));
+    const langBefore = getLang();
+    const body = document.createElement('div');
+    for (const lang of ['en', 'es']) {
+        setLang(lang);
+        renderChangelog(body);
+        eq(`What's new lists every entry (${lang})`, body.querySelectorAll('.changelog-entry').length, CHANGELOG.length);
+        eq(`and its lines are in the app's language (${lang})`,
+           body.querySelector('li').textContent, CHANGELOG[0][lang][0]);
+        ok(`and it dates the release on its own day (${lang})`,
+           body.querySelector('.changelog-date').textContent.includes(String(Number(CHANGELOG[0].date.slice(8)))),
+           body.querySelector('.changelog-date').textContent);
+    }
+    setLang(langBefore);
+}
 ok('the Settings footer leads with the name', en.settings.foot.startsWith(APP_NAME + ' · '),
    en.settings.foot);
 

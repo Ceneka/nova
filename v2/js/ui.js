@@ -7,7 +7,8 @@ import {
     saveDrillsToStorage, 
     lastPlayedDrill,
     getSessionSummary,
-    resolveDrillLevel
+    resolveDrillLevel,
+    getDrillTap
 } from './state.js';
 import { bleState, connectDevice } from './bluetooth.js';
 import { getSessions, getActiveSession } from './stats.js';
@@ -23,6 +24,7 @@ import { getFavourites, isFavourite } from './favourites.js';
 // calls handleDone, runner calls sendPacket), and neither module touches the
 // other's exports while it is being evaluated - the same holds here.
 import { startDrillSequence } from './runner.js';
+import { attachRowDrag } from './rowDrag.js';
 
 // --- NEW: Handle Create New Drill ---
 window.handleCreateNewDrill = (category) => {
@@ -64,16 +66,14 @@ window.handleCreateNewDrill = (category) => {
     openEditor(newKey);
 };
 
-// --- NEW: Drag & Drop to Tab Handlers ---
-
-window.allowTabDrop = (e) => {
-    e.preventDefault(); 
-};
-
-window.handleTabDrop = (e, targetCat) => {
-    e.preventDefault();
-    const key = e.dataTransfer.getData('text/plain');
-    if (!key) return;
+/**
+ * Move a drill to another custom set, by dropping its row on that set's tab.
+ *
+ * The set letter is part of the key, so moving mints a new one - and everything
+ * that holds the old key has to be told, exactly as a rename does.
+ */
+export function moveDrillToSet(key, targetCat) {
+    if (!key || !userCustomDrills[targetCat]) return;
 
     let sourceCat = null;
     let drillObj = null;
@@ -116,13 +116,14 @@ window.handleTabDrop = (e, targetCat) => {
 
     localStorage.setItem('custom_data', JSON.stringify(userCustomDrills));
     saveDrillsToStorage();
+    document.dispatchEvent(new CustomEvent('drill-renamed', { detail: { from: key, to: newKey } }));
 
     renderDrillButtons(); 
     showToast(t('toast.movedTo', { bank: targetChar }));
     
     const targetBtn = document.querySelector(`.tab-btn[data-tab="${targetCat}"]`);
     if(targetBtn) switchTab(targetCat, targetBtn);
-};
+}
 
 // --- EXISTING UI LOGIC ---
 
@@ -280,8 +281,6 @@ function iaRow(drill) {
     const main = document.createElement('button');
     main.type = 'button';
     main.className = 'drill-main';
-    main.title = t('a11y.editDrill');
-    main.setAttribute('aria-label', `${t('a11y.editDrill')}: ${drill.name}`);
 
     const text = document.createElement('span');
     text.className = 'drill-text';
@@ -309,19 +308,15 @@ function iaRow(drill) {
     glyph.title = t(`ia.source.${drill.source}`);
     main.appendChild(glyph);
 
-    // Tap the body to edit it, exactly like every other drill. Playing lives on
-    // its own button; on this row that button is also the only thing that needs
-    // a robot.
-    //
-    // `openDrill()`, NOT `openEditor()`: the editor is driven entirely by
+    // The body does what it does on every other row, see wireRowBody(). Editing
+    // goes through `openDrill()`, NOT `openEditor()`: the editor is driven by
     // currentDrills and an AI drill lives in nova_ai_drills, so opening it
     // directly showed one default ball - the same "empty drill" the scratch
     // copy in openDrill() exists to prevent. Favourites already went through
     // openDrill() and always showed the real steps.
-    main.onclick = () => openDrill(drill.key);
-
     row.appendChild(play);
     row.appendChild(main);
+    wireRowBody(row, main, drill.key, drill.name);
     wrap.appendChild(row);
 
     const actions = document.createElement('div');
@@ -373,6 +368,9 @@ export function moveAiDrillTo(key, category) {
         return null;
     }
     showToast(t('toast.aiMoved', { bank: category.split('-')[1].toUpperCase() }));
+    // Same drill, new key: without this a starred AI drill lost its star the
+    // moment it was moved into a custom set.
+    document.dispatchEvent(new CustomEvent('drill-renamed', { detail: { from: key, to: newKey } }));
     renderDrillButtons();
     document.dispatchEvent(new CustomEvent('drills-updated'));
     return newKey;
@@ -518,16 +516,85 @@ function openDrill(key) {
     openEditor(key);
 }
 
+const ICON_PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18 10l-4-4L4 16v4z"></path>'
+    + '<path d="M13.5 6.5l4 4"></path></svg>';
+
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP = 10;
+
 /**
- * One row in the drill list: play, name, edit.
+ * What a tap on the body of a row does: `getDrillTap()`, a setting.
  *
- * A single tap used to *start* the drill and editing was hidden behind a 600ms
- * press, which meant the common action was easy and the one people could not
- * find was invisible. Now the row says what it does:
+ *   'edit' (default)  the body opens the editor, only the disc starts it
+ *   'play'            the body starts it - a target the width of the phone,
+ *                     mid-session - and editing is a press and hold
  *
- *   [▶]  starts the drill          (the only action that needs a robot)
- *   name / count  opens the editor  (the row's body, with a pencil affordance)
- *   grip  reorders it               (desktop drag, as before)
+ * The hold is a shortcut and never the only way in: an invisible long press as
+ * the sole route to the editor is what made people think drills could not be
+ * edited, so in 'play' the pencil becomes a real button beside the body.
+ *
+ * Call it once `main` is in the row: the pencil goes right after it.
+ */
+function wireRowBody(row, main, key, label) {
+    if (getDrillTap() !== 'play') {
+        main.title = t('a11y.editDrill');
+        main.setAttribute('aria-label', `${t('a11y.editDrill')}: ${label}`);
+        main.onclick = () => openDrill(key);
+        return;
+    }
+
+    // No title here: Android shows it as a tooltip on a long press.
+    main.setAttribute('aria-label', `${t('a11y.playDrill')}: ${label}`);
+
+    let timer = 0;
+    let held = false;
+    let x = 0;
+    let y = 0;
+    const cancel = () => clearTimeout(timer);
+
+    main.addEventListener('pointerdown', (e) => {
+        cancel();
+        held = false;
+        if (!e.isPrimary || e.button !== 0) return;
+        x = e.clientX;
+        y = e.clientY;
+        timer = setTimeout(() => {
+            // Redrawn mid-press: the release never reached this node.
+            if (!row.isConnected) return;
+            held = true;
+            openDrill(key);
+        }, LONG_PRESS_MS);
+    });
+    main.addEventListener('pointermove', (e) => {
+        if (Math.hypot(e.clientX - x, e.clientY - y) > LONG_PRESS_SLOP) cancel();
+    });
+    // `pointercancel` is what a scroll sends.
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) main.addEventListener(type, cancel);
+    main.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    main.onclick = (e) => {
+        // The click that ends a hold must not start the robot behind the editor
+        // it just opened. A keyboard click (detail 0) never follows a hold.
+        if (held && e.detail) { held = false; return; }
+        handleDrillClick(key, row);
+    };
+
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'drill-edit';
+    edit.innerHTML = ICON_PENCIL;
+    edit.title = t('a11y.editDrill');
+    edit.setAttribute('aria-label', `${t('a11y.editDrill')}: ${label}`);
+    edit.onclick = () => openDrill(key);
+    main.after(edit);
+}
+
+/**
+ * One row in the drill list: play, name, edit, reorder.
+ *
+ *   [▶]           starts the drill   (the only action that needs a robot)
+ *   name / count  edits or starts it (a setting - see wireRowBody())
+ *   grip          reorders it, or moves it to the set whose tab it is dropped on
  */
 function createButton(container, key, label, allowSort, category) {
     const row = document.createElement('div');
@@ -542,15 +609,12 @@ function createButton(container, key, label, allowSort, category) {
     play.setAttribute('aria-label', `${t('a11y.playDrill')}: ${label}`);
     play.onclick = (e) => {
         e.stopPropagation();
-        if (row.classList.contains('dragging')) return;
         handleDrillClick(key, row);
     };
 
     const main = document.createElement('button');
     main.type = 'button';
     main.className = 'drill-main';
-    main.title = t('a11y.editDrill');
-    main.setAttribute('aria-label', `${t('a11y.editDrill')}: ${label}`);
 
     const text = document.createElement('span');
     text.className = 'drill-text';
@@ -576,61 +640,43 @@ function createButton(container, key, label, allowSort, category) {
         main.appendChild(rMark);
     }
 
-    const edit = document.createElement('span');
-    edit.className = 'drill-edit-mark';
-    edit.setAttribute('aria-hidden', 'true');
-    edit.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 20h4L18 10l-4-4L4 16v4z"></path><path d="M13.5 6.5l4 4"></path></svg>';
-    main.appendChild(edit);
-
-    main.onclick = () => openDrill(key);
+    if (getDrillTap() !== 'play') {
+        const mark = document.createElement('span');
+        mark.className = 'drill-edit-mark';
+        mark.setAttribute('aria-hidden', 'true');
+        mark.innerHTML = ICON_PENCIL;
+        main.appendChild(mark);
+    }
 
     row.appendChild(play);
     row.appendChild(main);
+    wireRowBody(row, main, key, label);
 
     if (allowSort) {
-        const grip = document.createElement('div');
+        const grip = document.createElement('button');
+        grip.type = 'button';
         grip.className = 'drill-grab-handle';
         grip.innerHTML = ICON_GRIP;
         grip.title = t('a11y.dragToReorder');
+        grip.setAttribute('aria-label', `${t('a11y.dragToReorder')}: ${label}`);
 
-        row.draggable = false;
-
-        const enableDrag = () => { row.draggable = true; };
-        const disableDrag = () => { row.draggable = false; };
-
-        grip.addEventListener('mousedown', enableDrag);
-        grip.addEventListener('touchstart', enableDrag, {passive: true});
-        grip.addEventListener('mouseup', disableDrag);
-        grip.addEventListener('mouseleave', disableDrag);
-        grip.addEventListener('touchend', disableDrag);
-
-        row.addEventListener('dragstart', (e) => {
-            e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData('text/plain', key);
-            row.classList.add('dragging');
+        const isCustom = category.startsWith('custom-');
+        attachRowDrag(grip, row, {
+            rowSelector: '.btn-drill',
+            // Only a custom drill can change set, and only into another one.
+            findTarget: (x, y) => {
+                if (!isCustom) return null;
+                const tab = document.elementFromPoint(x, y)?.closest('.tab-btn[data-tab^="custom-"]');
+                return tab && tab.dataset.tab !== category ? tab : null;
+            },
+            onReorder: () => handleReorder(container, category),
+            onTarget: (tab) => {
+                moveDrillToSet(key, tab.dataset.tab);
+                // Refused (a full set): the row is still wherever it was dragged.
+                renderDrillButtons();
+            },
+            onCancel: renderDrillButtons
         });
-
-        row.addEventListener('dragend', () => {
-            row.classList.remove('dragging');
-            row.draggable = false;
-            handleReorder(container, category);
-        });
-
-        row.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            const draggingItem = container.querySelector('.dragging');
-            if (draggingItem && draggingItem !== row) {
-                const box = row.getBoundingClientRect();
-                const offset = e.clientY - box.top - (box.height / 2);
-                if (offset < 0) {
-                    container.insertBefore(draggingItem, row);
-                } else {
-                    container.insertBefore(draggingItem, row.nextSibling);
-                }
-            }
-        });
-
-        grip.onclick = (e) => e.stopPropagation();
         row.appendChild(grip);
     }
 
@@ -1043,6 +1089,7 @@ document.addEventListener('favourites-updated', () => {
 });
 
 document.addEventListener('locale-changed', syncFavouritesUi);
+document.addEventListener('drill-tap-changed', renderDrillButtons);
 
 // --- NEW: About Modal Handlers ---
 window.openAboutModal = () => {
