@@ -2,6 +2,16 @@
 
 <!-- Generated from v2/js/changelog.js by `node tools/changelog.mjs write`. Edit that file, not this one. -->
 
+## 2.7 (2026-12-23)
+
+- No more gap between rounds: with the pause at 0, the robot keeps the rhythm from one round to the next.
+- Pause really pauses: Resume carries on from the same ball, and the ball count is what the robot actually threw.
+- Drills with more than 9 balls play in full, with a very short break along the way.
+- Recently played: tap the clock next to the ★ to see your last 20 drills.
+- Settings → Training: choose the countdown (0 to 5 seconds), set a goal in minutes for each session, or pause and stop with a Bluetooth remote.
+- Statistics shows how long you really trained, not only how long you were connected.
+- On iPhone, try the app in the Bluefy browser. Tell us how it goes.
+
 ## 2.6 (2026-12-23)
 
 - Reordering drills works on phones again: rest a finger on the dots at the right of a drill, then drag.

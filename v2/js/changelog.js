@@ -11,6 +11,28 @@
  */
 export const CHANGELOG = [
     {
+        version: '2.7',
+        date: '2026-12-23',
+        en: [
+            'No more gap between rounds: with the pause at 0, the robot keeps the rhythm from one round to the next.',
+            'Pause really pauses: Resume carries on from the same ball, and the ball count is what the robot actually threw.',
+            'Drills with more than 9 balls play in full, with a very short break along the way.',
+            'Recently played: tap the clock next to the ★ to see your last 20 drills.',
+            'Settings → Training: choose the countdown (0 to 5 seconds), set a goal in minutes for each session, or pause and stop with a Bluetooth remote.',
+            'Statistics shows how long you really trained, not only how long you were connected.',
+            'On iPhone, try the app in the Bluefy browser. Tell us how it goes.'
+        ],
+        es: [
+            'Sin cortes entre rondas: con la pausa en 0, el robot mantiene el ritmo de una ronda a la siguiente.',
+            'La pausa ahora pausa de verdad: Seguir continúa desde la misma pelota, y se cuentan las pelotas que el robot realmente tiró.',
+            'Los ejercicios de más de 9 pelotas se juegan completos, con una pausa muy corta en el medio.',
+            'Jugados recién: tocá el reloj al lado de la ★ para ver tus últimos 20 ejercicios.',
+            'Ajustes → Entrenamiento: elegí la cuenta regresiva (de 0 a 5 segundos), poné una meta de minutos por sesión, o pausá y pará con un control remoto Bluetooth.',
+            'Las estadísticas muestran cuánto entrenaste de verdad, no solo cuánto estuviste conectado.',
+            'En iPhone, probá la app en el navegador Bluefy. Contanos cómo te va.'
+        ]
+    },
+    {
         version: '2.6',
         date: '2026-12-23',
         en: [
