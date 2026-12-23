@@ -246,8 +246,18 @@
      markup. -->
 <div class="section-label-row">
     <div class="section-label" id="label-drill-selection">Drill Selection</div>
-    <button type="button" class="fav-toggle" id="btn-favourites" onclick="window.toggleFavouritesView()"
-            aria-pressed="false" aria-controls="view-favourites" aria-label="Favorites">☆</button>
+    <div class="list-toggles">
+        <button type="button" class="fav-toggle" id="btn-favourites" onclick="window.toggleFavouritesView()"
+                aria-pressed="false" aria-controls="view-favourites" aria-label="Favorites">☆</button>
+        <button type="button" class="fav-toggle" id="btn-recent" onclick="window.toggleRecentView()"
+                aria-pressed="false" aria-controls="view-recent" aria-label="Recently played">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <path d="M12 7v5l3.5 2"></path>
+            </svg>
+        </button>
+    </div>
 </div>
 <div class="tabs-container" role="tablist" aria-label="Drill Selection">
     <div class="tab-row">
@@ -263,6 +273,7 @@
 <div id="view-custom-b" class="drill-list hidden" role="tabpanel"></div>
 <div id="view-custom-c" class="drill-list hidden" role="tabpanel"></div>
 <div id="view-favourites" class="drill-list hidden"></div>
+<div id="view-recent" class="drill-list hidden"></div>
 
 <!-- Mirrors index.html's run overlay. runner.js caches these ids when it is
      imported, so they must exist before the module script runs - and the
@@ -323,8 +334,9 @@ import { getRobotPosition, setRobotPosition, forgetRobotPosition, normalizePosit
 import { asciiSlug, drillKeyName, showToast } from '../../v2/js/utils.js';
 import { DEFAULT_DRILLS, CATEGORIES, MSG_DONE } from '../../v2/js/constants.js';
 import { bleState, connectDevice, disconnectDevice, setConnectTimeouts, setAdvertiseWait, packBall } from '../../v2/js/bluetooth.js';
-import { updateDrillButtonStates, renderDrillButtons, moveDrillToSet, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary, switchTab, toggleMenu, handleDrillClick, getPendingDrill, setPendingStartTimeout, cancelPendingDrill, setFavouritesView, isFavouritesView, renderFavouritesList, updateLastPlayedHighlight } from '../../v2/js/ui.js';
+import { updateDrillButtonStates, renderDrillButtons, moveDrillToSet, moveAiDrillTo, clearIaCategory, deleteAiDrillRow, showSessionSummary, switchTab, toggleMenu, handleDrillClick, getPendingDrill, setPendingStartTimeout, cancelPendingDrill, setFavouritesView, isFavouritesView, renderFavouritesList, updateLastPlayedHighlight, setRecentView, isRecentView, renderRecentList } from '../../v2/js/ui.js';
 import * as FAV from '../../v2/js/favourites.js';
+import * as REC from '../../v2/js/recent.js';
 import { isDrillRunning, stopRun as stopRunner } from '../../v2/js/runner.js';
 // The harness is not index.html, so the window.* bindings main.js would make
 // for the inline onclick handlers have to be made here.
@@ -5188,6 +5200,195 @@ ok('every row is born in the offline state',
     delete currentDrills[ghostKey];
     localStorage.setItem('custom_data', JSON.stringify(userCustomDrills));
     localStorage.removeItem('nova_favourites');
+    renderDrillButtons();
+}
+
+/* ---- 20f2c. recently played ---- */
+{
+    localStorage.removeItem('nova_recent_drills');
+    localStorage.removeItem('nova_favourites');
+    switchTab('basic', document.getElementById('tab-basic'));
+    renderDrillButtons();
+
+    const recentBtn = () => document.getElementById('btn-recent');
+    const recentRows = () => [...document.querySelectorAll('#view-recent .btn-drill')];
+    const recentKeys = () => recentRows().map(r => r.dataset.key);
+    const listLabel = () => document.getElementById('label-drill-selection');
+    const runSteps = [[makeBall({ speed: 5, spin: 2, type: 'top', height: 50, drop: 0, bpm: 60, reps: 1 })]];
+
+    // Empty state first, through the visible toggle the user taps.
+    window.toggleRecentView();
+    ok('the clock filter opens the recently played list, not an eighth tab',
+       isRecentView() && !document.getElementById('view-recent').classList.contains('hidden'));
+    ok('the clock button says it is on', recentBtn().getAttribute('aria-pressed') === 'true');
+    eq('the row label says what you are looking at',
+       listLabel().textContent, t('recent.title'));
+    eq('there are still only the existing tabs',
+       document.querySelectorAll('.tab-btn').length, 3);
+    ok('the clock toggle is a usable tap target',
+       recentBtn().getBoundingClientRect().width >= 44
+       && recentBtn().getBoundingClientRect().height >= 44,
+       `${recentBtn().getBoundingClientRect().width}x${recentBtn().getBoundingClientRect().height}`);
+    const emptySentence = document.querySelector('#view-recent .ia-empty')?.textContent || '';
+    eq('the empty state says what will appear here', emptySentence, t('recent.empty'));
+    ok('in one sentence', /^[^.]+\.$/.test(emptySentence.trim()), emptySentence);
+    ok('and no tab claims to be selected underneath it',
+       [...document.querySelectorAll('.tab-btn')].every(b => b.getAttribute('aria-selected') === 'false'));
+
+    // Order and the shape of a row.
+    REC.recordRecent('drive(f)');
+    REC.recordRecent('push(b)');
+    setRecentView(true);
+    eq('rows are newest first', recentKeys(), ['push(b)', 'drive(f)']);
+    ok('a recent row has the same play disc, pencil and ball count as favourites',
+       !!recentRows()[0]?.querySelector('.drill-play')
+       && !!recentRows()[0]?.querySelector('.drill-edit')
+       && !!recentRows()[0]?.querySelector('.drill-chip-count'));
+    ok('and no reorder grip', recentRows().every(r => !r.querySelector('.drill-grab-handle')));
+    ok('and its play disc is a usable tap target', (() => {
+        const box = recentRows()[0]?.querySelector('.drill-play')?.getBoundingClientRect();
+        return !!box && box.width >= 32 && box.height >= 32;
+    })());
+
+    if (!FAV.isFavourite('push(b)')) FAV.toggleFavourite('push(b)');
+    renderDrillButtons();
+    ok('a recent row that is also a favourite carries the ★ chip',
+       !!document.querySelector('#view-recent .btn-drill[data-key="push(b)"] .drill-chip-fav'));
+    FAV.toggleFavourite('push(b)');
+    renderDrillButtons();
+    setLastPlayed('push(b)');
+    setRecentView(false);
+    setRecentView(true);
+    ok('a recent row marks the drill played last with the Last chip',
+       !!document.querySelector('#view-recent .btn-drill[data-key="push(b)"] .drill-chip-last'));
+
+    // Exclusivity with the star view.
+    window.toggleFavouritesView();
+    ok('turning the star on turns the clock view off',
+       isFavouritesView() && !isRecentView()
+       && recentBtn().getAttribute('aria-pressed') === 'false'
+       && document.getElementById('btn-favourites').getAttribute('aria-pressed') === 'true'
+       && document.getElementById('view-recent').classList.contains('hidden')
+       && !document.getElementById('view-favourites').classList.contains('hidden'));
+    eq('and the label says Favorites', listLabel().textContent, t('favourites.title'));
+    window.toggleRecentView();
+    ok('and turning the clock on turns the star off',
+       isRecentView() && !isFavouritesView()
+       && recentBtn().getAttribute('aria-pressed') === 'true'
+       && document.getElementById('btn-favourites').getAttribute('aria-pressed') === 'false'
+       && document.getElementById('view-favourites').classList.contains('hidden'));
+    eq('with the recent label back', listLabel().textContent, t('recent.title'));
+
+    // A rename moves the key, a delete retires it - through the real editor.
+    const recKey = `cust_A_Recent_${Date.now()}`;
+    userCustomDrills['custom-a'].push({ name: 'Recent Owner', key: recKey });
+    currentDrills[recKey] = JSON.parse(JSON.stringify(currentDrills['push(b)']));
+    localStorage.setItem('custom_data', JSON.stringify(userCustomDrills));
+    REC.recordRecent(recKey);
+    setRecentView(true);
+    ok('a recorded custom drill is in the recent list', recentKeys().includes(recKey), recentKeys().join(','));
+    openEditor(recKey);
+    const realPromptRecent = window.prompt;
+    window.prompt = () => 'Recent Renamed';
+    try { window.handleRenameDrill(); } finally { window.prompt = realPromptRecent; }
+    const renamedRecent = userCustomDrills['custom-a'].find(d => d.name === 'Recent Renamed');
+    ok('renaming the drill moves its recent key', !!renamedRecent && renamedRecent.key !== recKey
+       && REC.isRecent(renamedRecent.key) && !REC.isRecent(recKey), JSON.stringify(REC.getRecentDrills()));
+    ok('and the recent list shows the renamed key, not the old one',
+       recentKeys().includes(renamedRecent.key) && !recentKeys().includes(recKey), recentKeys().join(','));
+    const realConfirmRecent = window.confirm;
+    window.confirm = () => true;
+    try { window.handleDeleteDrill(); } finally { window.confirm = realConfirmRecent; }
+    ok('deleting the drill retires its recent key',
+       !!renamedRecent && !REC.isRecent(renamedRecent.key), JSON.stringify(REC.getRecentDrills()));
+    ok('and its row leaves the recent list', !recentKeys().includes(renamedRecent?.key), recentKeys().join(','));
+
+    // AI drills come through openDrill() like every other row.
+    AIS.clearAiDrills();
+    const aiRecord = AIS.persistDrill({
+        name: 'Reciente IA',
+        steps: [
+            [[500, 500, 10, 0, 50, 1, 1, 5, 2, 'top']],
+            [[400, 4283, 20, 0, 50, 1, 1, 2, 4, 'back']]
+        ],
+        source: 'text'
+    });
+    REC.recordRecent(aiRecord.key);
+    setRecentView(true);
+    const aiRecentRow = recentRows().find(r => r.dataset.key === aiRecord.key);
+    ok('an AI drill can appear in the recent list', !!aiRecentRow);
+    aiRecentRow?.querySelector('.drill-edit').click();
+    ok('and its pencil opens the editor with its own steps, not one empty ball',
+       document.getElementById('editor-modal').classList.contains('open')
+       && document.getElementById('editor-drill-name').textContent === 'Reciente IA'
+       && document.querySelectorAll('#editor-body .ball-group').length === 2);
+    closeEditor();
+    AIS.deleteAiDrill(aiRecord.key);
+    document.dispatchEvent(new CustomEvent('drills-updated', { detail: { removed: aiRecord.key } }));
+    AIS.clearAiDrills();
+
+    // A run records only when it really starts playing, and the visible list
+    // is not reordered under the overlaying run screen.
+    localStorage.removeItem('nova_recent_drills');
+    switchTab('basic', document.getElementById('tab-basic'));
+    REC.recordRecent('push(b)');
+    setRecentView(true);
+    eq('one drill is on view before the run', recentKeys(), ['push(b)']);
+
+    resetBle();
+    installFakeRobot();
+    connectDevice();
+    await sleep(30);
+    ok('the fake robot is ready for the run checks', bleState.phase === 'ready', bleState.phase);
+
+    RUN.startSequence(runSteps, { label: 'drive(f)', key: 'drive(f)', stars: 1 });
+    eq('the run is in its countdown', RUN.getRunState(), 'countdown');
+    ok('the countdown alone records nothing', !REC.isRecent('drive(f)'),
+       JSON.stringify(REC.getRecentDrills()));
+    RUN.stopRun();
+    ok('a cancelled countdown leaves no recent entry', !REC.isRecent('drive(f)'),
+       JSON.stringify(REC.getRecentDrills()));
+
+    RUN.startSequence(runSteps, { label: 'drive(f)', key: 'drive(f)', stars: 1 });
+    RUN.skipCountdown();
+    eq('skipping the countdown starts the run', RUN.getRunState(), 'running');
+    ok('the drill is recorded once it really starts playing', REC.isRecent('drive(f)'),
+       JSON.stringify(REC.getRecentDrills()));
+    eq('but the visible list does not reorder under the open overlay',
+       recentKeys(), ['push(b)']);
+    RUN.stopRun();
+    eq('and it refreshes to newest first when the run closes',
+       recentKeys(), ['drive(f)', 'push(b)']);
+
+    // An in-memory draft has no key and must not inherit the previous drill's.
+    const beforeDraft = REC.getRecentDrills();
+    RUN.startSequence(runSteps, { label: 'Draft', key: null, stars: 1 });
+    RUN.skipCountdown();
+    eq('an unsaved draft records nothing', REC.getRecentDrills(), beforeDraft);
+    RUN.stopRun();
+
+    // Spanish: the label and the clock button follow the language, and the
+    // label keeps its data-i18n off while the filtered list is on screen.
+    setRecentView(true);
+    setLang('es');
+    eq('the recent label is Spanish while the view is open',
+       listLabel().textContent, 'Jugados recién');
+    eq('the clock button is named in Spanish too',
+       recentBtn().getAttribute('aria-label'), 'Jugados recién');
+    ok('the label drops data-i18n while filtered', !listLabel().hasAttribute('data-i18n'));
+    switchTab('basic', document.getElementById('tab-basic'));
+    ok('choosing a tab leaves the recent view',
+       !isRecentView() && document.getElementById('view-recent').classList.contains('hidden'));
+    eq('and the Spanish section label comes back', listLabel().textContent, t('label.drillSelection'));
+    ok('with data-i18n restored', listLabel().getAttribute('data-i18n') === 'label.drillSelection');
+    setLang('en');
+    eq('and back in English it says Drill Selection', listLabel().textContent, 'Drill Selection');
+
+    // Tidy up so later checks see the same page they did before.
+    resetBle();
+    localStorage.removeItem('nova_recent_drills');
+    localStorage.removeItem('nova_favourites');
+    switchTab('basic', document.getElementById('tab-basic'));
     renderDrillButtons();
 }
 

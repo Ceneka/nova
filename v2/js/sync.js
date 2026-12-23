@@ -88,7 +88,10 @@ export const LOCAL_ONLY_KEYS = [
     // A Bluetooth device id, which identifies this phone's pairing, not the
     // person. Restoring it onto another phone would point at a radio that is
     // not there.
-    'nova_last_robot'
+    'nova_last_robot',
+    // Recently played drills: what happened on THIS phone. Like the table
+    // facts above, it is local history, not content to carry to another one.
+    'nova_recent_drills'
 ];
 
 const LAST_SYNC_KEY = 'nova_last_sync';

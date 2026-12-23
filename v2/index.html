@@ -290,18 +290,30 @@
         </details>
     </section>
 
-    <!-- The star filter lives here rather than as an eighth tab: the 3+4 strip
-         is a deliberate layout (a 3x3 grid left two holes and cost ~120px) and
-         a cross-category list is not a category. ui.js swaps this label to
-         "Favorites" while the filter is on, and keeps the data-i18n attribute
-         only while it is off, so applyI18n() owns the first paint and a
-         language switch never relabels a filtered list. -->
+    <!-- The ★ and clock filters live here rather than as an eighth tab: the 3+4
+         strip is a deliberate layout (a 3x3 grid left two holes and cost ~120px)
+         and a cross-category list is not a category. ui.js swaps this label to
+         "Favorites" or "Recently played" while a filter is on, and keeps the
+         data-i18n attribute only while both are off, so applyI18n() owns the
+         first paint and a language switch never relabels a filtered list. -->
     <div class="section-label-row">
         <div class="section-label" id="label-drill-selection" data-i18n="label.drillSelection">Drill Selection</div>
-        <button type="button" class="fav-toggle" id="btn-favourites"
-                onclick="window.toggleFavouritesView()"
-                aria-pressed="false" aria-controls="view-favourites"
-                data-i18n-attr="aria-label:favourites.title;title:favourites.title">☆</button>
+        <div class="list-toggles">
+            <button type="button" class="fav-toggle" id="btn-favourites"
+                    onclick="window.toggleFavouritesView()"
+                    aria-pressed="false" aria-controls="view-favourites"
+                    data-i18n-attr="aria-label:favourites.title;title:favourites.title">☆</button>
+            <button type="button" class="fav-toggle" id="btn-recent"
+                    onclick="window.toggleRecentView()"
+                    aria-pressed="false" aria-controls="view-recent"
+                    data-i18n-attr="aria-label:recent.title;title:recent.title">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <path d="M12 7v5l3.5 2"></path>
+                </svg>
+            </button>
+        </div>
     </div>
 
     <!-- Two rows instead of a 3x3 grid: the factory drills read as one group and
@@ -359,6 +371,8 @@
     <!-- Filled by ui.js while the star filter is on. Not a tab, so not a
          tabpanel: it is the same list, filtered. -->
     <div id="view-favourites" class="drill-list hidden"></div>
+    <!-- Same, for the clock filter: recently played drills, newest first. -->
+    <div id="view-recent" class="drill-list hidden"></div>
 
     <div class="footer-row">
         <!-- The running totals are also the way into the statistics screen.

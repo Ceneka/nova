@@ -125,6 +125,13 @@ export let lastPlayedDrill = localStorage.getItem('nova_last_played');
 export function setLastPlayed(key) {
     lastPlayedDrill = key;
     localStorage.setItem('nova_last_played', key);
+    // The run hook for js/recent.js: a keyed run announces its key here,
+    // synchronously just before it enters 'countdown'. A draft has no key and
+    // never reaches this, which is how recent.js tells a real drill from an
+    // in-memory draft without the runner having to know recent.js exists.
+    if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+        document.dispatchEvent(new CustomEvent('last-played-set', { detail: { key } }));
+    }
 }
 // ------------------------------
 

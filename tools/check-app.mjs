@@ -972,6 +972,69 @@ newChecks.push(
     [esState.headerCount > 0 && (esState.spilledHeaders || []).length === 0, `no field header spills at 320px (${(esState.spilledHeaders || []).map(h => h.label)[0] || 'all clean'})` ]
 );
 
+// --- the Drill Selection row, both list filters, en + es at 320/375px -----
+//
+// The ★ favourites toggle and the clock recently-played toggle now share the
+// row with the section label. The Spanish section name is the longest chrome
+// in the row ("Selección de ejercicio"), and 320px is the narrowest phone this
+// app claims to support, so both languages are measured at both widths: each
+// child must stay inside the row without touching its neighbour, and both
+// buttons must still be 44px tap targets.
+const rowStates = [];
+for (const lang of ['en', 'es']) {
+    await send('Runtime.evaluate', { expression: `window.setLang('${lang}')`, returnByValue: true });
+    for (const width of [320, 375]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 667, deviceScaleFactor: 1, mobile: true });
+        await send('Runtime.evaluate', {
+            expression: `window.switchTab('basic', document.getElementById('tab-basic'))`,
+            returnByValue: true
+        });
+        await sleep(120);
+        const r = await send('Runtime.evaluate', {
+            expression: `(() => {
+                const row = document.querySelector('.section-label-row');
+                const label = document.getElementById('label-drill-selection');
+                const fav = document.getElementById('btn-favourites');
+                const recent = document.getElementById('btn-recent');
+                if (!row || !label || !fav || !recent) return JSON.stringify({ missing: true });
+                const rr = row.getBoundingClientRect();
+                const lr = label.getBoundingClientRect();
+                const fr = fav.getBoundingClientRect();
+                const cr = recent.getBoundingClientRect();
+                const inside = (r) => r.left >= rr.left - 0.5 && r.right <= rr.right + 0.5
+                    && r.top >= rr.top - 0.5 && r.bottom <= rr.bottom + 0.5;
+                return JSON.stringify({
+                    label: label.textContent,
+                    lang: document.documentElement.getAttribute('lang'),
+                    rowW: Math.round(rr.width),
+                    viewportW: innerWidth,
+                    gap: Math.round(Math.min(fr.left, cr.left) - lr.right),
+                    labelInside: inside(lr), favInside: inside(fr), recentInside: inside(cr),
+                    favSize: [Math.round(fr.width), Math.round(fr.height)],
+                    recentSize: [Math.round(cr.width), Math.round(cr.height)]
+                });
+            })()`,
+            returnByValue: true
+        });
+        rowStates.push({ lang, width, ...JSON.parse(r.result.value || '{}') });
+    }
+}
+console.log('--- the Drill Selection row, ★ + clock filters, en + es at 320/375px');
+for (const s of rowStates) {
+    console.log(`  ${s.lang} ${String(s.width).padStart(3)}px  label=${JSON.stringify(s.label)} gap=${s.gap}px  toggles=${s.favSize?.join('x')}/${s.recentSize?.join('x')}  inside=${s.labelInside && s.favInside && s.recentInside}`);
+}
+newChecks.push(
+    [rowStates.length === 4 && rowStates.every(s => !s.missing && s.labelInside && s.favInside && s.recentInside),
+        'the label and both list filters fit the row at 320 and 375px in English and Spanish'],
+    [rowStates.every(s => s.gap >= 0),
+        'the section label never touches the list filter buttons'],
+    [rowStates.filter(s => s.lang === 'es').every(s => s.label === 'Selección de ejercicio'),
+        'the Spanish section label is unchanged while unfiltered'],
+    [rowStates.every(s => s.favSize?.[0] >= 44 && s.favSize?.[1] >= 44
+        && s.recentSize?.[0] >= 44 && s.recentSize?.[1] >= 44),
+        'both list filter buttons stay 44px tap targets']
+);
+
 ws.close();
 
 console.log('--- page');

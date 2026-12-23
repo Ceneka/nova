@@ -612,6 +612,12 @@ export const es = {
         empty: 'Todavía no tenés favoritos. Abrí un ejercicio y tocá la estrella.'
     },
 
+    // --- recent.js + ui.js: el reloj y la lista de jugados recién ---
+    recent: {
+        title: 'Jugados recién',
+        empty: 'Los ejercicios que jugués van a aparecer acá.'
+    },
+
     // --- aiConfig.js + settingsUi.js: la sección del asistente IA ---
     settingsAi: {
         section: 'Asistente IA',

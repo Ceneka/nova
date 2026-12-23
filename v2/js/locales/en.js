@@ -583,6 +583,12 @@ export const en = {
         empty: 'No favorites yet. Open a drill and tap the star.'
     },
 
+    // --- recent.js + ui.js: the clock filter and the Recently played list ---
+    recent: {
+        title: 'Recently played',
+        empty: 'Drills you play will show up here.'
+    },
+
     // --- aiConfig.js + settingsUi.js: the AI assistant settings section ---
     settingsAi: {
         section: 'AI assistant',
