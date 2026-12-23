@@ -171,6 +171,13 @@ function bit_rol(d, _) {
     return d << _ | d >>> 32 - _
 }
 
+/** Whole minutes of real training time, floored. Used for goal progress. */
+export function trainingMinutes(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.floor(n / 60000);
+}
+
 // --- NEW: Duration Formatter ---
 export function formatDuration(ms) {
     if (!ms || ms < 0) return "0:00";

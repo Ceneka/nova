@@ -36,51 +36,21 @@
  *
  * ## Preferences are local
  *
- * `nova_training_prefs` is `{ sound, vibrate }` and nothing else. It is
- * deliberately NOT in `SYNC_KEYS`: it describes this phone (whether its ringer
- * is on, whether it has a motor), not the user, and a backup restored onto a
- * different device should not turn somebody's sound on.
+ * `nova_training_prefs` is shared with the countdown, goal and remote rows and
+ * lives in `js/trainingPrefs.js`. It is deliberately NOT in `SYNC_KEYS`: it
+ * describes this phone, not the user, and a backup restored onto a different
+ * device should not turn somebody's sound on. The re-exports below keep the
+ * older call sites and the suite reading the same normalized object.
  */
 
-const PREFS_KEY = 'nova_training_prefs';
+import {
+    getTrainingPrefs, setTrainingPrefs, TRAINING_PREFS_DEFAULTS
+} from './trainingPrefs.js';
+
+export { getTrainingPrefs, setTrainingPrefs };
 
 /** What a phone that has never been asked should do. */
-export const CUE_DEFAULTS = { sound: true, vibrate: true };
-
-/**
- * The stored preferences, with anything missing or malformed filled in.
- *
- * Read on every call rather than cached: the Settings toggles and the runner
- * live in different modules, and a cached copy is how a toggle that says "On"
- * stops making a noise until a reload.
- */
-export function getTrainingPrefs() {
-    try {
-        if (typeof localStorage === 'undefined' || !localStorage) return { ...CUE_DEFAULTS };
-        const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
-        if (!raw || typeof raw !== 'object') return { ...CUE_DEFAULTS };
-        return {
-            sound: raw.sound === undefined ? CUE_DEFAULTS.sound : !!raw.sound,
-            vibrate: raw.vibrate === undefined ? CUE_DEFAULTS.vibrate : !!raw.vibrate
-        };
-    } catch {
-        return { ...CUE_DEFAULTS };
-    }
-}
-
-/** Merge a patch into the stored preferences. Never throws. */
-export function setTrainingPrefs(patch) {
-    const next = { ...getTrainingPrefs(), ...(patch && typeof patch === 'object' ? patch : {}) };
-    try {
-        if (typeof localStorage !== 'undefined' && localStorage) {
-            localStorage.setItem(PREFS_KEY, JSON.stringify({
-                sound: !!next.sound,
-                vibrate: !!next.vibrate
-            }));
-        }
-    } catch { /* full or blocked storage: keep the in-memory answer */ }
-    return { sound: !!next.sound, vibrate: !!next.vibrate };
-}
+export const CUE_DEFAULTS = TRAINING_PREFS_DEFAULTS;
 
 /** Whether this device can buzz at all (Android; iOS has no Vibration API). */
 export function isVibrationSupported() {
@@ -212,4 +182,21 @@ export function restStart() {
  */
 export function restEnd() {
     return play({ freq: 660, second: 990, dur: 0.12, gain: 0.2, pattern: [60, 60, 60] });
+}
+
+/**
+ * The session goal was reached: three rising tones and a longer buzz, clearly
+ * different from the two-tone finish and the rest pair. It obeys the same
+ * sound/vibrate switches as every other cue and never stops the drill.
+ */
+export function goalReached() {
+    if (!cueAllowed()) return false;
+    const prefs = getTrainingPrefs();
+    if (prefs.sound) {
+        tone(660, { at: 0, dur: 0.12, gain: 0.2 });
+        tone(880, { at: 0.16, dur: 0.12, gain: 0.22 });
+        tone(1100, { at: 0.32, dur: 0.18, gain: 0.24 });
+    }
+    if (prefs.vibrate) buzz([60, 50, 60, 50, 120]);
+    return true;
 }

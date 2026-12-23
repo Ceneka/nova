@@ -228,7 +228,8 @@ export const en = {
     // --- index.html: the session summary pills ---
     summary: {
         complete: 'Training session complete!',
-        topDrills: 'Most played this session'
+        topDrills: 'Most played this session',
+        trainingTime: 'Training time: {time}'
     },
 
     // --- index.html: the About modal ---
@@ -330,6 +331,9 @@ export const en = {
         drills: 'Drills',
         balls: 'Balls',
         time: 'Time',
+        connected: 'Connected',
+        training: 'Training',
+        minutes: '{n} min',
         sessions: 'Sessions',
         countDrills: {
             one: '{n} drill',
@@ -460,6 +464,14 @@ export const en = {
         trainingSoundDesc: 'A tick through the countdown, a higher go, and two tones at the end.',
         trainingVibrate: 'Vibration',
         trainingVibrateDesc: 'The same cues as a short buzz, for a muted phone.',
+        trainingCountdown: 'Countdown',
+        trainingCountdownDesc: 'Seconds before the drill starts. 0 starts immediately.',
+        trainingGoal: 'Session goal',
+        trainingGoalDesc: 'Training time target for each session. Off disables it.',
+        trainingGoalOff: 'Off',
+        trainingRemote: 'Bluetooth remote',
+        trainingRemoteDesc: 'Works with a media remote\'s play/pause button, or an Android selfie remote mapped to F9 with Key Mapper. One press pauses or resumes; two quick presses stop.',
+        secondsShort: '{n} s',
         trainingOn: 'Cues on',
         trainingOff: 'Silent',
         presets: 'Presets',
@@ -684,6 +696,10 @@ export const en = {
             one: 'This week: {n} session · {balls} balls',
             other: 'This week: {n} sessions · {balls} balls'
         },
+        trainingThisWeek: 'Training this week: {time}',
+        connectedTime: 'Connected: {time}',
+        trainingTime: 'Training: {time}',
+        goalProgress: '{done} of {goal} min',
         streak: {
             one: '{n}-day streak',
             other: '{n}-day streak'
@@ -913,6 +929,8 @@ export const en = {
         savedAsDefault: 'Saved as default',
         restored: 'Restored',
         statsReset: 'Statistics reset',
+        goalReached: 'Goal reached: {n} min',
+        remoteDetected: 'Remote detected',
         drillsImported: 'Imported successfully',
         drillsImportFailed: 'Import failed',
         invalidCode: 'Invalid code (must be 6 characters)',

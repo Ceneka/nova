@@ -86,6 +86,7 @@
             <div id="sum-drills-val">0</div>
             <div id="sum-balls-val">0</div>
             <div id="sum-time-val">0:00</div>
+            <div id="sum-training-val" hidden></div>
         </div>
     </div>
 </div>
@@ -298,6 +299,7 @@
                 </div>
                 <div class="status-label run-state-label" id="run-label" data-i18n="run.getReady">GET READY</div>
                 <div class="run-note" id="run-note"></div>
+                <div class="run-goal" id="run-goal"></div>
             </div>
             <div class="run-controls">
                 <button id="btn-start-now" type="button" class="btn-start-now" data-when="countdown"
@@ -361,6 +363,8 @@ import * as RUN from '../../v2/js/runner.js';
 import * as PB from '../../v2/js/playback.js';
 import * as LOCK from '../../v2/js/screenLock.js';
 import * as CUE from '../../v2/js/cue.js';
+import * as TCK from '../../v2/js/trainingClock.js';
+import * as REMOTE from '../../v2/js/remote.js';
 import * as S from '../../v2/js/stats.js';
 import { t, setLang, getLang, initI18n, detectLang, applyI18n, drillDisplayName, axisLabel, LANGUAGES } from '../../v2/js/i18n.js';
 import { en } from '../../v2/js/locales/en.js';
@@ -5523,6 +5527,84 @@ if (navigator.vibrate) window.handleTrainingToggle('vibrate');
 eq('turning them back on restores the note',
    document.querySelector('[data-group="training"] .settings-group-note')?.textContent.trim(),
    t('settings.trainingOn'));
+
+// Countdown 0..5s, session goal 5..120 by 5 (off = 0) and the Bluetooth remote
+// toggle. The steppers are real buttons with translated accessible names.
+{
+    CUE.setTrainingPrefs({ countdown: 4, goalMin: 0, remote: false, sound: true, vibrate: true });
+    renderSettings();
+    const row = (field) => document.querySelector(`#settings-body [data-row="training-${field}"]`);
+    const stepBtns = (field) => [...row(field).querySelectorAll('.settings-step')];
+    ok('Training has countdown, goal and remote rows',
+       !!row('countdown') && !!row('goal') && !!row('remote'));
+    ok('the countdown and goal steppers are real buttons with names',
+       ['countdown', 'goal'].every((field) => {
+           const btns = stepBtns(field);
+           return btns.length === 2 && btns.every(b => b.tagName === 'BUTTON'
+               && (b.getAttribute('aria-label') || '').trim().length > 0
+               && b.getBoundingClientRect().height >= 40);
+       }),
+       ['countdown', 'goal'].map((field) => stepBtns(field).map(b => b.getAttribute('aria-label')).join('/')).join(' | '));
+    eq('the countdown starts at the default 4 s',
+       document.getElementById('training-countdown-val').textContent, t('settings.secondsShort', { n: 4 }));
+    eq('and the goal is off by default', CUE.getTrainingPrefs().goalMin, 0);
+    eq('and the remote is off by default', CUE.getTrainingPrefs().remote, false);
+
+    stepBtns('countdown')[1].click();
+    eq('+ raises the countdown', CUE.getTrainingPrefs().countdown, 5);
+    for (let i = 0; i < 7; i++) stepBtns('countdown')[1].click();
+    eq('and clamps it at 5 s', CUE.getTrainingPrefs().countdown, 5);
+    for (let i = 0; i < 7; i++) stepBtns('countdown')[0].click();
+    eq('and - clamps it at 0 s', CUE.getTrainingPrefs().countdown, 0);
+    eq('the value on screen follows', document.getElementById('training-countdown-val').textContent,
+       t('settings.secondsShort', { n: 0 }));
+
+    for (let i = 0; i < 3; i++) stepBtns('goal')[1].click();
+    eq('the goal steps by 5 minutes and shows its value', CUE.getTrainingPrefs().goalMin, 15);
+    eq('on screen too', document.getElementById('training-goal-val').textContent,
+       t('unit.minutes', { n: 15 }));
+    for (let i = 0; i < 30; i++) stepBtns('goal')[1].click();
+    eq('and clamps at 120 min', CUE.getTrainingPrefs().goalMin, 120);
+    for (let i = 0; i < 30; i++) stepBtns('goal')[0].click();
+    eq('all the way back to Off', CUE.getTrainingPrefs().goalMin, 0);
+    eq('which says Off, not 0 min', document.getElementById('training-goal-val').textContent,
+       t('settings.trainingGoalOff'));
+
+    const remoteBtn = row('remote').querySelector('.settings-btn');
+    ok('the remote row has a toggle button with a description',
+       remoteBtn?.getAttribute('aria-pressed') === 'false'
+       && /play\/pause|Key Mapper/i.test(row('remote').textContent));
+    remoteBtn.click();
+    eq('tapping it turns the remote on', CUE.getTrainingPrefs().remote, true);
+    ok('and redraws the pressed state',
+       row('remote').querySelector('.settings-btn').getAttribute('aria-pressed') === 'true');
+    row('remote').querySelector('.settings-btn').click();
+    eq('and off again', CUE.getTrainingPrefs().remote, false);
+
+    // Spanish: every label and aria-label is translated, the note fits its row.
+    setLang('es');
+    const esRows = document.getElementById('settings-body').textContent;
+    ok('the new Training rows are in Spanish too',
+       esRows.includes(es.settings.trainingCountdown)
+       && esRows.includes(es.settings.trainingGoal)
+       && esRows.includes(es.settings.trainingRemote)
+       && !esRows.includes(en.settings.trainingCountdown),
+       cut(esRows, 160));
+    ok('the stepper accessible names are translated',
+       ['countdown', 'goal'].every((field) => stepBtns(field).every((b) => {
+           const label = b.getAttribute('aria-label') || '';
+           return /Bajar|Subir|Disminuir|Aumentar/.test(label) && !/Decrease|Increase/.test(label);
+       })),
+       stepBtns('goal').map(b => b.getAttribute('aria-label')).join(' | '));
+    const noteEl = document.querySelector('[data-group="training"] .settings-group-note');
+    ok('the closed Training note stays readable in Spanish',
+       noteEl.scrollWidth <= noteEl.clientWidth + 1
+       && noteEl.getBoundingClientRect().width <= noteEl.parentElement.getBoundingClientRect().width * 0.45 + 1,
+       `${noteEl.scrollWidth}/${noteEl.clientWidth} in ${Math.round(noteEl.getBoundingClientRect().width)}px`);
+    setLang('en');
+    CUE.setTrainingPrefs({ countdown: 4, goalMin: 0, remote: false, sound: true, vibrate: true });
+    renderSettings();
+}
 window.closeSettings();
 
 /* Between the two blocks: the run block above drops a link, leaves the run
@@ -5534,6 +5616,197 @@ setRobotPosition(8);
 document.getElementById('input-reps').value = '10';
 document.getElementById('input-pause').value = '0';
 resetBle();
+
+/* ---- 20e2. countdown length, training time/goal, and the Bluetooth remote ---- */
+{
+    resetBle();
+    const waveRobot = installFakeRobot({ replyToDrill: true });
+    connectDevice();
+    await sleep(40);
+    ok('the fake robot is ready for the countdown/goal/remote checks',
+       bleState.phase === 'ready', bleState.phase);
+
+    const steps = [[makeBall({ speed: 5, spin: 2, type: 'top', height: 50, drop: 0, bpm: 60, reps: 1 })]];
+    const startWave = (opts = {}) => RUN.startSequence(steps, {
+        label: 'push(b)', key: 'push(b)', stars: 1, ...opts
+    });
+
+    /* --- the countdown length: 2 seconds, then the ring, then 0 --- */
+    CUE.setTrainingPrefs({ countdown: 2, goalMin: 0, remote: false, sound: true, vibrate: true });
+    ok('a two-second countdown starts in countdown', startWave() === true && RUN.getRunState() === 'countdown');
+    eq('with the chosen number on screen', document.getElementById('run-display').textContent, '2');
+    eq('and the ring animation lasts the chosen time',
+       getComputedStyle(document.getElementById('run-progress')).animationDuration, '2s');
+    eq('driven by the CSS custom property',
+       document.getElementById('run-ui').style.getPropertyValue('--countdown-duration').trim(), '2s');
+    RUN.stopRun();
+
+    CUE.setTrainingPrefs({ countdown: 0 });
+    const heardStates = [];
+    const onState = (e) => heardStates.push(e.detail.state);
+    document.addEventListener('run-state-changed', onState);
+    startWave();
+    document.removeEventListener('run-state-changed', onState);
+    eq('zero countdown still passes through countdown then running synchronously',
+       heardStates.slice(-2), ['countdown', 'running']);
+    eq('and starts running immediately with no wait', RUN.getRunState(), 'running');
+    ok('recent records the drill on that transition', REC.isRecent('push(b)'));
+    RUN.stopRun();
+
+    /* --- the training clock and the session goal --- */
+    let fakeNow = 500000;
+    TCK.setTrainingClockNow(() => fakeNow);
+    TCK.resetTrainingClock();
+    CUE.setTrainingPrefs({ countdown: 0, goalMin: 5, remote: false });
+    startWave();
+    eq('the run is running for the goal check', RUN.getRunState(), 'running');
+    fakeNow += 5 * 60000;
+    TCK.tickTrainingClock();
+    eq('crossing the goal plays its toast', document.getElementById('toast').textContent,
+       t('toast.goalReached', { n: 5 }));
+    eq('and stores the fact on the active session', S.getActiveSession().goalReachedMin, 5);
+    ok('while the real training time is stored too', S.getActiveSession().activeMs >= 5 * 60000,
+       S.getActiveSession().activeMs);
+    document.getElementById('toast').textContent = '';
+    fakeNow += 60000;
+    TCK.tickTrainingClock();
+    eq('the same goal does not fire a second time',
+       document.getElementById('toast').textContent, '');
+
+    // The live statistics card updates in place from the clock tick and shows
+    // progress while a goal is set.
+    window.openStatsView();
+    const liveNode = document.getElementById('stats-live-card');
+    ok('the statistics live card is shown', !!liveNode);
+    eq('with the goal progress in minutes before the next tick',
+       document.getElementById('stats-live-goal')?.textContent,
+       t('stats.goalProgress', { done: 6, goal: 5 }));
+    fakeNow += 60000;
+    TCK.tickTrainingClock();
+    ok('a tick updates the live card in place, without rebuilding the screen',
+       document.getElementById('stats-live-card') === liveNode);
+    eq('and the goal line moves with it',
+       document.getElementById('stats-live-goal')?.textContent,
+       t('stats.goalProgress', { done: 7, goal: 5 }));
+    window.closeStatsView();
+
+    // The finished card carries the same short goal line; the rest state does
+    // not (there is no height for it there).
+    RUN.stopRun();
+    document.getElementById('input-reps').value = '1';
+    document.getElementById('input-sets').value = '1';
+    startWave({ key: null, reps: 1, sets: 1, mode: 'reps', pause: 0 });
+    await sleep(120);
+    eq('the short run reaches the finished card', RUN.getRunState(), 'finished', RUN.getRunState());
+    eq('and shows the goal line on it', document.getElementById('run-goal').textContent,
+       t('stats.goalProgress', { done: 7, goal: 5 }));
+    ok('visible on the finished card',
+       getComputedStyle(document.getElementById('run-goal')).display !== 'none');
+    RUN.stopRun();
+    document.getElementById('input-reps').value = '10';
+
+    /* --- the Bluetooth remote key --- */
+    // Settings is open and the toggle is on: the key only shows the detection
+    // toast, so a person can check a remote without a drill.
+    CUE.setTrainingPrefs({ remote: true, countdown: 4, goalMin: 0 });
+    window.openSettings();
+    document.getElementById('toast').textContent = '';
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F9', bubbles: true, cancelable: true }));
+    eq('with Settings open and the remote on, the key reports detection',
+       document.getElementById('toast').textContent, t('toast.remoteDetected'));
+    window.closeSettings();
+
+    let remoteNow = 100000;
+    REMOTE.setRemoteNowFactory(() => remoteNow);
+    const pressRemote = (key = 'F9') => {
+        const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        document.dispatchEvent(ev);
+        return ev;
+    };
+
+    CUE.setTrainingPrefs({ countdown: 4, goalMin: 0, remote: true });
+    RUN.stopRun();
+    startWave();
+    eq('remote test starts in the countdown', RUN.getRunState(), 'countdown');
+    remoteNow += 1000;
+    pressRemote('F9');
+    eq('one remote press starts now from countdown', RUN.getRunState(), 'running');
+    remoteNow += 1000;
+    pressRemote('F9');
+    eq('a press while running pauses', RUN.getRunState(), 'paused');
+    remoteNow += 1000;
+    pressRemote('MediaPlayPause');
+    eq('a press while paused resumes', RUN.getRunState(), 'running');
+
+    // Bounce: one press can arrive twice within 150 ms. The duplicate must not
+    // count as the second press of a double press and stop the run.
+    remoteNow += 1000;
+    pressRemote('F9');
+    eq('a press pauses again', RUN.getRunState(), 'paused');
+    pressRemote('F9');
+    eq('an immediate duplicate event is ignored, not treated as a double press',
+       RUN.getRunState(), 'paused');
+    remoteNow += 1000;
+    pressRemote('F9');
+    eq('and a later single press resumes normally', RUN.getRunState(), 'running');
+
+    // Double press within 600 ms: stop the run whatever the first one did.
+    remoteNow += 1000;
+    pressRemote('F9');
+    eq('first press of the pair pauses', RUN.getRunState(), 'paused');
+    remoteNow += 300;
+    pressRemote('F9');
+    eq('a second press within 600 ms stops the run', RUN.getRunState(), 'closed');
+
+    // Rest -> skip the rest, finished -> repeat.
+    CUE.setTrainingPrefs({ countdown: 4, goalMin: 0, remote: true });
+    startWave({ key: null, reps: 1, sets: 2, rest: 60, mode: 'reps', pause: 0 });
+    RUN.skipCountdown();
+    await sleep(120);
+    eq('two sets with a rest reach the rest state', RUN.getRunState(), 'rest', RUN.getRunState());
+    remoteNow += 1000;
+    pressRemote('F9');
+    eq('one press in a rest skips it into the next set', RUN.getRunState(), 'running');
+    await sleep(120);
+    eq('the second set finishes the run', RUN.getRunState(), 'finished', RUN.getRunState());
+    remoteNow += 1000;
+    pressRemote('F9');
+    eq('one press on the finished card repeats the drill', RUN.getRunState(), 'countdown');
+    RUN.stopRun();
+
+    // Lost is terminal and a single press does nothing.
+    waveRobot.replyToDrill = false;
+    CUE.setTrainingPrefs({ countdown: 0, goalMin: 0, remote: true });
+    startWave();
+    eq('a run is running before the remote link drop', RUN.getRunState(), 'running');
+    document.dispatchEvent(new CustomEvent('robot-link-lost'));
+    eq('the drop shows the lost state', RUN.getRunState(), 'lost');
+    remoteNow += 1000;
+    pressRemote('F9');
+    eq('a single press on lost does nothing', RUN.getRunState(), 'lost');
+    RUN.stopRun();
+
+    // Off by default means the key passes through untouched even with the
+    // overlay open.
+    waveRobot.replyToDrill = true;
+    CUE.setTrainingPrefs({ countdown: 4, goalMin: 0, remote: false });
+    startWave();
+    remoteNow += 1000;
+    const untouched = pressRemote('F9');
+    eq('with the remote off the key is not cancelled', untouched.defaultPrevented, false);
+    eq('and the run is still in its countdown', RUN.getRunState(), 'countdown');
+    RUN.stopRun();
+
+    // Restore everything the later blocks expect.
+    REMOTE.setRemoteNowFactory(null);
+    TCK.setTrainingClockNow(null);
+    TCK.resetTrainingClock();
+    CUE.setTrainingPrefs({ sound: true, vibrate: true, countdown: 4, goalMin: 0, remote: false });
+    document.getElementById('input-reps').value = '10';
+    document.getElementById('input-sets').value = '1';
+    document.getElementById('input-rest').value = '30';
+    resetBle();
+}
 
 /* ---- 20f. the drill list: honest offline state, the last-played chip, an
        empty custom set ---- */

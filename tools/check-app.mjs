@@ -585,6 +585,10 @@ const FAKE_ROBOT = `(() => {
             fake.writes.push(bytes);
             setTimeout(() => fire(new Uint8Array([0]).buffer), 0);
             if (fake.replyToDrill && bytes[0] === 0x81) setTimeout(() => fire(DONE_BYTES.buffer), 20);
+            // A stop's answer is a MSG_DONE the app swallows in its stop-ack
+            // window. Without it the next state's start waited out the whole
+            // 1.2 s ack window and the rest drive never sent its first packet.
+            if (bytes[0] === 0x80 && bytes[3] === 1) setTimeout(() => fire(DONE_BYTES.buffer), 0);
         }
     };
 
@@ -634,6 +638,32 @@ for (let i = 0; i < 30; i++) {
     await sleep(100);
 }
 
+// The finished card now carries a goal line whenever a session goal is set.
+// Give the active session 12 minutes and a 30-minute goal so the line measured
+// in the run audit is the real "12 of 30 min", not an empty node.
+const goalSetup = await send('Runtime.evaluate', {
+    expression: `(async () => {
+        const base = document.baseURI;
+        const prefs = await import(new URL('js/trainingPrefs.js', base).href);
+        const stats = await import(new URL('js/stats.js', base).href);
+        prefs.setTrainingPrefs({ goalMin: 30, remote: false });
+        if (stats.getActiveSession()) stats.noteSessionTime(12 * 60000);
+        return JSON.stringify({
+            goal: prefs.getTrainingPrefs().goalMin,
+            activeMs: stats.getActiveSession()?.activeMs ?? null
+        });
+    })()`,
+    returnByValue: true,
+    awaitPromise: true
+});
+let goalReady = false;
+try {
+    goalReady = JSON.parse(goalSetup.result?.value || '{}').goal === 30;
+} catch { /* reported below */ }
+if (!goalReady) {
+    console.log('  goal setup FAILED', goalSetup.exceptionDetails?.exception?.description || '(no value)');
+}
+
 // Pins the setup first: the session-setup section above left time mode behind
 // (it measures the widest summary), and `runMode` is persisted, so a drive that
 // did not say "reps" would get a clock and never reach the finished card.
@@ -641,7 +671,7 @@ for (let i = 0; i < 30; i++) {
 // be run twice in one profile, and a run left at 3 sets turns the "finished"
 // drive into a REST card (the first set ends, the schedule is not complete) -
 // which read as "wrong state" on three viewports for a layout that was fine.
-const RUN_SETUP = `window.__novaFakeRobot.replyToDrill = false; window.stopRun();
+const RUN_SETUP = `window.__novaFakeRobot.replyToDrill = false;
     window.setMode('reps'); document.getElementById('input-reps').value = '10';
     document.getElementById('input-pause').value = '0';
     document.getElementById('input-sets').value = '1';
@@ -707,7 +737,7 @@ const RUN_AUDIT = `(() => {
 
     const mr = modal.getBoundingClientRect();
     const smallLabels = [];
-    ui.querySelectorAll('#run-drill, #run-meta, #run-display, #run-unit, #run-label, .run-controls > button').forEach((el) => {
+    ui.querySelectorAll('#run-drill, #run-meta, #run-display, #run-unit, #run-label, #run-goal, .run-controls > button').forEach((el) => {
         if (el.closest('.sr-only')) return;
         const cs = getComputedStyle(el);
         if (cs.display === 'none' || cs.visibility === 'hidden') return;
@@ -741,6 +771,7 @@ const RUN_AUDIT = `(() => {
         freeze: getComputedStyle(modal).overflowY,
         label: (document.getElementById('run-label')?.textContent || '').trim(),
         display: (document.getElementById('run-display')?.textContent || '').trim(),
+        goal: (document.getElementById('run-goal')?.textContent || '').trim(),
         stop: shown('btn-stop-run'),
         close: shown('btn-close-run'),
         repeat: shown('btn-repeat')
@@ -758,6 +789,11 @@ for (const viewport of runViewports) {
         width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: true
     });
     for (const stateName of RUN_STATES) {
+        // Close the previous state first and give its stop ack a turn to
+        // settle before the next run starts, so one state's stop DONE cannot
+        // be mistaken for the next state's drill DONE.
+        await send('Runtime.evaluate', { expression: `window.stopRun && window.stopRun()`, returnByValue: true });
+        await sleep(40);
         await send('Runtime.evaluate', { expression: RUN_DRIVE[stateName], returnByValue: true });
         await sleep(RUN_SETTLE[stateName]);
         const raw = await send('Runtime.evaluate', { expression: RUN_AUDIT, returnByValue: true });
@@ -772,8 +808,13 @@ for (const viewport of runViewports) {
             ? row.stop === true
             : row.stop === false;
         row.closeOk = ['finished', 'lost'].includes(stateName) ? row.close === true : true;
+        // The goal line is part of the finished-card measurement now: present
+        // with its text on `finished`, and absent from every other state.
+        row.goalOk = stateName === 'finished'
+            ? /^12 of 30 min$/.test(row.goal || '')
+            : row.goal === '';
         row.ok = row.stateOk && row.modalInside && row.modalFits && row.past.length === 0
-            && row.smallLabels.length === 0 && row.stopOk && row.closeOk;
+            && row.smallLabels.length === 0 && row.stopOk && row.closeOk && row.goalOk;
         runRows.push(row);
     }
 }
@@ -783,22 +824,25 @@ console.log('--- the run screen, every state at three viewports (375, 320, lands
 for (const row of runRows) {
     console.log(`  ${row.viewport.padEnd(19)} ${row.state.padEnd(9)} `
         + `${row.ok ? 'ok' : 'BAD'}  "${row.label}" ${row.display} · stops=${row.stop} · past=${row.past.length} · labels<15.2px=${row.smallLabels.length}`
-        + ` · fits=${row.modalFits}`);
+        + ` · fits=${row.modalFits}` + (row.goal ? ` · goal="${row.goal}"` : ''));
     if (!row.ok) {
         console.log(`      modal ${row.modal?.top}..${row.modal?.bottom} inside=${row.modalInside}`
             + `${row.past.length ? ' | ' + row.past.join(' | ') : ''}`
             + `${row.smallLabels.length ? ' | ' + row.smallLabels.join(' | ') : ''}`
-            + `${row.modalFits ? '' : ' | the dialog needs its own scroller'}`);
+            + `${row.modalFits ? '' : ' | the dialog needs its own scroller'}`
+            + `${row.goalOk ? '' : ' | goal line'}`);
     }
 }
 newChecks.push(
     [robotReady, 'the injected fake robot completes the real handshake' ],
+    [goalReady, 'the active session carries 12 min with a 30 min goal for the finished-card line' ],
     ...runRows.map(row => [
         row.ok,
         `the run screen is clean in its ${row.state} state at ${row.viewport}`
             + ` (${row.stateOk ? 'state' : 'wrong state'}${row.past.length ? ', ' + row.past[0] : ''}`
             + `${row.modalFits ? '' : ', content taller than the dialog'}`
-            + `${row.smallLabels.length ? ', ' + row.smallLabels[0] : ''}${row.stopOk ? '' : ', STOP visibility'})`
+            + `${row.smallLabels.length ? ', ' + row.smallLabels[0] : ''}${row.stopOk ? '' : ', STOP visibility'}`
+            + `${row.goalOk ? '' : ', goal line'})`
     ])
 );
 
@@ -958,6 +1002,33 @@ const spanish = await send('Runtime.evaluate', {
 const esState = JSON.parse(spanish.result.value || '{}');
 await send('Runtime.evaluate', { expression: `window.closeEditor()`, returnByValue: true });
 
+// The closed Training group's note has to answer at a glance and stay inside
+// the 45% cap at 320px in Spanish, not truncate into an ellipsis.
+const spanishTraining = await send('Runtime.evaluate', {
+    expression: `(() => {
+        window.openSettings();
+        const group = document.querySelector('#settings-body [data-group="training"]');
+        if (!group) return JSON.stringify({ missing: true });
+        group.open = true;
+        const note = group.querySelector('.settings-group-note');
+        const head = group.querySelector('.settings-group-head');
+        const steps = [...group.querySelectorAll('.settings-step')];
+        const ns = getComputedStyle(note);
+        const res = {
+            text: note.textContent.trim(),
+            noteW: note.getBoundingClientRect().width,
+            headW: head.getBoundingClientRect().width,
+            overflow: note.scrollWidth > note.clientWidth + 1,
+            ellipsis: ns.textOverflow,
+            stepsSmall: steps.filter(b => b.getBoundingClientRect().height < 40).length
+        };
+        window.closeSettings();
+        return JSON.stringify(res);
+    })()`,
+    returnByValue: true
+});
+const esTraining = JSON.parse(spanishTraining.result.value || '{}');
+
 console.log('--- Spanish at 320px: the editor footer and field headers');
 console.log('  language      ', esState.lang);
 console.log('  modal width   ', esState.modalWidth, '| footer', `${esState.footerScrollW}/${esState.footerClientW}px`);
@@ -969,7 +1040,10 @@ newChecks.push(
     [esState.footerInsideModal === true, 'the footer sits inside the modal' ],
     [ (esState.buttons || []).every(b => b.insideModal && b.insideViewport), 'every Spanish footer button is inside the screen' ],
     [ (esState.buttons || []).every(b => b.height >= 32), 'every Spanish footer button is still a 32px tap target' ],
-    [esState.headerCount > 0 && (esState.spilledHeaders || []).length === 0, `no field header spills at 320px (${(esState.spilledHeaders || []).map(h => h.label)[0] || 'all clean'})` ]
+    [esState.headerCount > 0 && (esState.spilledHeaders || []).length === 0, `no field header spills at 320px (${(esState.spilledHeaders || []).map(h => h.label)[0] || 'all clean'})` ],
+    [esTraining.overflow === false && esTraining.noteW <= esTraining.headW * 0.45 + 1,
+      `the Spanish Training note fits within 45% of its row at 320px (${Math.round(esTraining.noteW)}/${Math.round(esTraining.headW)}px "${esTraining.text}")` ],
+    [esTraining.stepsSmall === 0, 'the Spanish Training steppers are 40px tap targets at 320px' ]
 );
 
 // --- the Drill Selection row, both list filters, en + es at 320/375px -----

@@ -18,6 +18,7 @@ import {
 import { chat } from './aiClient.js';
 import { isScreenLockSupported, apiSttReady } from './aiVoice.js';
 import { getTrainingPrefs, setTrainingPrefs, isVibrationSupported } from './cue.js';
+import { COUNTDOWN_MIN, COUNTDOWN_MAX, GOAL_MIN, GOAL_MAX, GOAL_STEP } from './trainingPrefs.js';
 import { getInstallState, promptInstall, isOfflineReady } from './pwa.js';
 import { isSignedIn, getUser, startSignIn, signOut } from './account.js';
 import { pushBundle, restoreFromCloud, getLastSyncAt } from './sync.js';
@@ -539,11 +540,34 @@ function trainingRowsHtml() {
             </button>
         </div>`;
 
+    const stepper = (field, titleKey, descKey, valueText) => `
+        <div class="settings-row stacked" data-row="training-${field}">
+            <div class="settings-row-main">
+                <div class="settings-row-title">${t(titleKey)}</div>
+                <div class="settings-row-desc">${t(descKey)}</div>
+            </div>
+            <div class="settings-stepper">
+                <button type="button" class="settings-step" onclick="window.handleTrainingStep('${field}', -1)"
+                        aria-label="${esc(t('a11y.decrease', { name: t(titleKey) }))}">&minus;</button>
+                <span class="calib-value" id="training-${field}-val">${esc(valueText)}</span>
+                <button type="button" class="settings-step" onclick="window.handleTrainingStep('${field}', 1)"
+                        aria-label="${esc(t('a11y.increase', { name: t(titleKey) }))}">+</button>
+            </div>
+        </div>`;
+
+    const countdownText = t('settings.secondsShort', { n: prefs.countdown });
+    const goalText = prefs.goalMin > 0
+        ? t('unit.minutes', { n: prefs.goalMin })
+        : t('settings.trainingGoalOff');
+
     return `
                         ${toggle('sound', 'settings.trainingSound', 'settings.trainingSoundDesc')}
                         ${isVibrationSupported()
                             ? toggle('vibrate', 'settings.trainingVibrate', 'settings.trainingVibrateDesc')
-                            : ''}`;
+                            : ''}
+                        ${stepper('countdown', 'settings.trainingCountdown', 'settings.trainingCountdownDesc', countdownText)}
+                        ${stepper('goal', 'settings.trainingGoal', 'settings.trainingGoalDesc', goalText)}
+                        ${toggle('remote', 'settings.trainingRemote', 'settings.trainingRemoteDesc')}`;
 }
 
 /** The same idea for the App group: installable, offline-ready, or neither. */
@@ -1030,9 +1054,34 @@ export function handleSettingsLang(code) {
  * what makes the first beep of the next countdown reliable.
  */
 export function handleTrainingToggle(field) {
-    if (field !== 'sound' && field !== 'vibrate') return;
+    if (field !== 'sound' && field !== 'vibrate' && field !== 'remote') return;
     const prefs = getTrainingPrefs();
     setTrainingPrefs({ [field]: !prefs[field] });
+    document.dispatchEvent(new CustomEvent('training-prefs-updated'));
+    renderSettings();
+}
+
+/** Step the countdown (0..5 s) or the session goal (off / 5..120 by 5 min). */
+export function handleTrainingStep(field, dir) {
+    const prefs = getTrainingPrefs();
+    const step = Number(dir) < 0 ? -1 : 1;
+    if (field === 'countdown') {
+        const next = Math.max(COUNTDOWN_MIN, Math.min(COUNTDOWN_MAX, prefs.countdown + step));
+        setTrainingPrefs({ countdown: next });
+    } else if (field === 'goal') {
+        let next;
+        if (prefs.goalMin <= 0) {
+            next = step > 0 ? GOAL_MIN : 0;
+        } else {
+            next = prefs.goalMin + step * GOAL_STEP;
+            if (next < GOAL_MIN) next = 0;
+            if (next > GOAL_MAX) next = GOAL_MAX;
+        }
+        setTrainingPrefs({ goalMin: next });
+    } else {
+        return;
+    }
+    document.dispatchEvent(new CustomEvent('training-prefs-updated'));
     renderSettings();
 }
 
@@ -1172,6 +1221,7 @@ window.closeSettings = closeSettings;
 window.handleSettingsTheme = handleSettingsTheme;
 window.handleSettingsLang = handleSettingsLang;
 window.handleTrainingToggle = handleTrainingToggle;
+window.handleTrainingStep = handleTrainingStep;
 window.handleSettingsDrillTap = handleSettingsDrillTap;
 window.handlePresetImportPick = handlePresetImportPick;
 window.handleInstallApp = handleInstallApp;

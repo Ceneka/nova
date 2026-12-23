@@ -14,7 +14,7 @@ import { bleState, connectDevice } from './bluetooth.js';
 import { getSessions, getActiveSession } from './stats.js';
 import { drillNameFor } from './statsUi.js';
 import { makeBall } from './ball.js';
-import { showToast, formatDuration, drillKeyName } from './utils.js'; 
+import { showToast, formatDuration, drillKeyName, trainingMinutes } from './utils.js'; 
 import { openEditor } from './editor.js';
 import { t, drillDisplayName } from './i18n.js';
 import { getAiDrills, getAiDrill, deleteAiDrill, clearAiDrills, moveToCustom } from './aiStore.js';
@@ -1225,6 +1225,24 @@ export function showSessionSummary() {
     if(dVal) dVal.textContent = drills;
     if(bVal) bVal.textContent = balls;
     if(tVal) tVal.textContent = formatDuration(duration); // <--- NEW
+
+    // Real training time is a different number from the connected duration
+    // above. Older sessions have no activeMs at all, which is unknown - hide
+    // the line rather than claiming "0 min".
+    const trainingVal = document.getElementById('sum-training-val');
+    const hasTraining = statsSession
+        && typeof statsSession.activeMs === 'number' && Number.isFinite(statsSession.activeMs);
+    if (trainingVal) {
+        if (hasTraining) {
+            trainingVal.hidden = false;
+            trainingVal.textContent = t('summary.trainingTime', {
+                time: t('unit.minutes', { n: trainingMinutes(statsSession.activeMs) })
+            });
+        } else {
+            trainingVal.hidden = true;
+            trainingVal.textContent = '';
+        }
+    }
 
     // The top three drills of the sitting, from the session's byDrill map. The
     // modal used to be three numbers and no way to tell what you had played.

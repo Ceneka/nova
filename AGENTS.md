@@ -67,7 +67,10 @@ v2/                 THE APP. Nothing outside this directory is part of it.
     pwa.js            service worker registration, install prompt, theme colour
     editor.js         drill editor: renders ball cards, handles edits
     runner.js         plays a drill: countdown, overlay states, repeat
-    cue.js            the drill's ears: synthesised countdown/end cues
+    cue.js            the drill's ears: synthesised countdown/end/goal cues
+    trainingPrefs.js  nova_training_prefs: cues, countdown, session goal, remote
+    trainingClock.js  real training time + session goal (run-state listener)
+    remote.js         optional F9 / MediaPlayPause key for the run screen
     screenLock.js     the wake lock, held while any owner (ai, run) wants it
     sets.js           series with rest: the schedule, the clamps, the clock
     robotPosition.js  the nine-square robot grid and its ball compensation
@@ -113,10 +116,10 @@ tools/
   #   worker against a fake CacheStorage, which cannot tell you that a page
   #   came back as the wrong document - see "The worker must not swallow
   #   the callback"
-  #   check-app.mjs audits 12 screens at two widths for boxes past the edge,
+  #   check-app.mjs audits 13 screens at two widths for boxes past the edge,
   #   and separately the session setup, the run overlay in all six states at
-  #   three viewports, the editor's ⋯ menu at two widths and the Spanish
-  #   editor at 320px
+  #   three viewports (the finished card includes its goal line), the editor's
+  #   ⋯ menu at two widths, the Spanish editor and Training note at 320px
 tests/              node unit tests + a browser integration page
 nova_drills_v2_example.csv   a sample of the shared drill CSV, for reference
 ```
@@ -573,6 +576,21 @@ Rules that have bitten people before:
   `getWeekTotals(days, now)` and `getStreak(days, now)` take an injectable clock
   so `tests/stats.test.mjs` can stand on both transitions under
   `TZ=America/New_York` without moving the real one.
+- **`activeMs` is real training time, not connected duration.** `js/trainingClock.js`
+  listens to `run-state-changed` and counts only while the state is `running`;
+  it banks each running stretch on leave plus `visibilitychange` hidden,
+  `pagehide` and `session-ending` (fired by `bluetooth.js` just before sealing),
+  moving its anchor so a double flush never double counts. `noteSessionTime()`
+  stores it on the open session; older sessions have no `activeMs` at all and
+  read as unknown, never as 0 minutes. `getWeekTotals()` derives `activeMs` and
+  `activeMsKnown` from the same daily buckets; connected duration is unchanged.
+  The live card's tick event updates only its two numbers in place.
+- **The session goal is stored on the session.** `nova_training_prefs.goalMin`
+  is 0 (off) or 5..120 in steps of 5. `trainingClock.js` compares the live time
+  with it, persists `goalReachedMin` on the open session before announcing, and
+  fires `cue.js#goalReached()` + the toast once at the crossing. Raising it
+  after a fire may fire again at the new value; lowering it below time already
+  trained marks it reached silently. It never pauses or stops the drill.
 - `MAX_SESSIONS` (500) is ~100 KB, deliberately a fraction of the ~5 MB
   budget that has to stay free for drills and presets.
 
@@ -597,11 +615,16 @@ left pointing at the other key puts the wrong label back on the next switch.
 Do not add a second Escape listener for the footer route — see below.
 
 **What the screen says, and where it comes from.** Above the tiles there is a
-live card during a session ("Training now · 3 drills · 120 balls", from
-`getActiveSession()`), then a facts strip: last training (`getTotals().lastAt`,
-formatted with the app language), sessions and balls this week
-(`getWeekTotals(7)`) and the current streak (`getStreak()`). All three are
-selectors over the same log, never stored counters.
+live card during a session ("Training now · 3 drills · 120 balls" + live
+training time, and "12 of 30 min" while a goal is set, from
+`getActiveSession()` and `getLiveTrainingMs()`), then a facts strip: last
+training (`getTotals().lastAt`, formatted with the app language), sessions and
+balls this week (`getWeekTotals(7)`), training time this week when at least one
+session has `activeMs`, and the current streak (`getStreak()`). All derived from
+the same log, never stored counters. Session rows label the connected duration
+and training time separately; the summary modal does the same ("Connected" pill
+plus "Training time"). `training-time-tick` repaints only the live card's
+numbers, not the whole screen.
 
 The 14-day chart draws the count **on** each non-empty bar: the `title` it used
 to carry is hover-only, and this screen is read on a phone at arm's length.
@@ -1651,6 +1674,30 @@ Three things about that state are easy to undo:
   to lose to a 190px floor) and the padding around it. **No label shrinks**:
   the 0.95rem floor is the reason the ring gives way instead.
 
+**The countdown length is a preference, 0..5 seconds (default 4).** Settings →
+Training's stepper writes `nova_training_prefs.countdown`; `startSequence()`
+reads it for every run (drill, REPEAT, AI draft) and passes it to the ring via
+`--countdown-duration` (`.run-countdown .progress`). The 3-2-1 ticks stay. A
+countdown of 0 still enters `countdown` synchronously and then calls
+`beginDrillExecution()` immediately - no interval and no 800 ms `GO` wait - so
+`js/recent.js` still records the drill on the countdown → running transition.
+
+**The finished card can carry a session-goal line.** With a goal set and a
+known `activeMs`, `#run-goal` shows "12 of 30 min" / "12 de 30 min" (one short
+line, `>= 0.95rem`); it is hidden in every other state, especially the rest
+card, which has no spare height. `paintRunGoal()` reads the session after
+`trainingClock` has banked the final stretch.
+
+**The Bluetooth remote key is opt-in.** `js/remote.js` listens on `document` in
+capture phase; `main.js` wires it to the runner's exported functions. Off by
+default, and with the setting off or neither the run overlay nor Settings on
+screen the key is untouched (no preventDefault). It matches `F9` /
+`MediaPlayPause` (keyCode 120 / 179 only when `key` is empty or
+`Unidentified`), ignores `e.repeat` and events within 150 ms, maps one press to
+start-now / pause-resume / skip-rest / repeat (nothing on lost), and a second
+press within 600 ms to `stopRun()`. While Settings is open and the toggle is
+on, the key only shows "Remote detected" / "Control detectado".
+
 **The robot is fed in packets, and the common case is one gapless packet.**
 `js/packets.js` is the pure wire format: a `0x81` packet has mode 1 (play a
 repetition count 1..255) or mode 3 (endless) and up to **9** ball entries; a
@@ -1788,10 +1835,13 @@ iOS). **Every path fails silently** - headless Chrome is one of the devices this
 has to survive - and both channels skip while `speechSynthesis.speaking`, so a
 cue never lands under the assistant's voice.
 
-Preferences are `nova_training_prefs` `{sound, vibrate}`, toggled in Settings →
-Training. Local only: it describes this phone, not the training, so it is
-deliberately not in `SYNC_KEYS` - a backup restored onto another device should
-not turn somebody's sound on.
+Preferences are `nova_training_prefs`
+`{ sound, vibrate, countdown, goalMin, remote }`, read and normalised in
+`js/trainingPrefs.js` and re-exported through `js/cue.js`. Local only: it
+describes this phone, not the training, so it is deliberately not in
+`SYNC_KEYS` - a backup restored onto another device should not turn somebody's
+sound on or change their countdown. The `goalReached()` cue is three rising
+tones + a longer buzz, gated by the same sound/vibrate switches.
 
 The screen lock this screen takes is covered in the wake-word section above:
 owner `run`, held from the countdown until the overlay closes.
@@ -2418,8 +2468,9 @@ load-bearing rather than taste:
   `factoryReset()` wipes all of them (it calls `localStorage.clear()`; the key
   list here is documentation, not a second implementation).
   `nova_api_base` is developer-only — there is no UI that writes it.
-  `nova_training_prefs` is local-only on purpose — see "The run screen" — and is
-  in `LOCAL_ONLY_KEYS` and pinned by `tests/account.test.mjs`, like the square.
+  `nova_training_prefs` is `{ sound, vibrate, countdown, goalMin, remote }`;
+  local-only on purpose — see "The run screen" — and is pinned by
+  `tests/account.test.mjs`, like the square.
 - **Styling**: CSS custom properties (`--primary`, `--surface`, `--danger`,
   …) so all four themes work for free. Never hardcode a colour in JS — see
   Design for the tokens and the rules behind them.
@@ -2650,12 +2701,13 @@ regression, a half-translated dictionary, and a settings group that renders
 empty — none of which breaks a page load, and therefore none of which
 anything else would see. Keep them.
 
-`node --test tests/*.test.mjs` (eleven suites - the changelog, the preset engine, the playback
+`node --test tests/*.test.mjs` (fifteen suites - the changelog, the preset engine, the playback
 funnel that turns a stored ball into a packet, the wire packets/reports/split,
-the sets/rest schedule, training history, favourites, recently played, the
-assistant's core, the model tier against a fake endpoint, and the account /
-backup invariants; the live counterpart is `tools/live-check.mjs`) and the
-browser checks in `tests/integration.html`.
+the sets/rest schedule, training history, session training time, training
+preferences, the training clock and session goal, the remote key, favourites,
+recently played, the assistant's core, the model tier against a fake endpoint,
+and the account / backup invariants; the live counterpart is
+`tools/live-check.mjs`) and the browser checks in `tests/integration.html`.
 `tools/run-checks.sh` runs both in one command and starts the server if it is
 not already up.
 
@@ -2672,13 +2724,13 @@ belong on somebody else's *server* either.
 ## Tests
 
 ```bash
-node --test tests/*.test.mjs            # 231 unit tests, no dependencies
+node --test tests/*.test.mjs            # 264 unit tests, no dependencies
 # or, both gates plus the browser suite, in one command:
 tools/run-checks.sh
 PORT=8361 tools/run-checks.sh           # default 8123; see below
 ```
 
-Browser integration (1379 checks, needs the HTTP server above):
+Browser integration (1439 checks, needs the HTTP server above):
 
 ```bash
 google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
@@ -2718,7 +2770,7 @@ suite stubs the page chrome (the drill list, the menu); this does not, so a
 missing element id or a module that throws on load is caught. Run it with a
 Chrome already listening on `CDP_PORT` (default 9222).
 
-Beyond the console and the 12 screens x 2 widths overflow sweep, it measures
+Beyond the console and the 13 screens x 2 widths overflow sweep, it measures
 the surfaces wave 1 added, because each of them has already shipped a layout bug
 that only a real viewport found:
 

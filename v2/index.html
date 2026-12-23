@@ -538,6 +538,7 @@
                      textContent from the runner, empty in states it does not
                      describe. -->
                 <div class="run-note" id="run-note"></div>
+                <div class="run-goal" id="run-goal"></div>
             </div>
             <div class="run-controls">
                 <button id="btn-start-now" type="button" class="btn-start-now" data-when="countdown"
@@ -720,10 +721,11 @@
                     <div id="sum-balls-val" style="font-size:1.8rem; font-weight:800; color:var(--primary); line-height:1;">0</div>
                 </div>
                 <div class="control-pill">
-                    <label data-i18n="unit.time">Time</label>
+                    <label data-i18n="unit.connected">Connected</label>
                     <div id="sum-time-val" style="font-size:1.8rem; font-weight:800; color:var(--text); line-height:1;">0:00</div>
                 </div>
             </div>
+            <div id="sum-training-val" class="summary-training" hidden></div>
         </div>
         <div class="modal-footer">
              <button class="btn-modal btn-save" onclick="window.closeSummaryModal()" data-i18n="action.close">Close</button>

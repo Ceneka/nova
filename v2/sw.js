@@ -119,6 +119,7 @@ const PRECACHE = [
     'js/presetUi.js',
     'js/pwa.js',
     'js/recent.js',
+    'js/remote.js',
     'js/robotPosition.js',
     'js/rowDrag.js',
     'js/runner.js',
@@ -129,6 +130,8 @@ const PRECACHE = [
     'js/stats.js',
     'js/statsUi.js',
     'js/sync.js',
+    'js/trainingClock.js',
+    'js/trainingPrefs.js',
     'js/ui.js',
     'js/utils.js',
 

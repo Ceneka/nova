@@ -71,8 +71,11 @@ shows whether the offline copy is ready yet.
   * **Themes:** 4 options, all dark — one shared shell in four accent colours.
   * **Languages:** English and Spanish, switchable in Settings. The Spanish is rioplatense — *tocá*, *elegí*, *probá*, *acá* — and uses one word per concept. The first visit follows your browser's language; after that the app remembers your choice.
   * **Settings screen:** themes, language, the preset library, training history, drill defaults and data resets live in one place, behind the menu.
-  * **Statistics:** a stored history of every session you have trained, with totals, a 14-day chart, your most-played drills, and per-session delete. The screen also shows the session in progress, when you last trained, this week's sessions and balls, and your current streak.
+  * **Statistics:** a stored history of every session you have trained, with totals, a 14-day chart, your most-played drills, and per-session delete. The screen also shows the session in progress, when you last trained, this week's sessions, balls and training time, and your current streak.
   * **Built for the table:** the drill list folds the run settings into one line, the run screen is readable from two metres, sound and vibration cues announce the countdown and the end, and the phone's screen is held awake while a drill plays.
+  * **Countdown length:** 0–5 seconds in Settings → Training; 0 starts the drill immediately.
+  * **Training time and session goal:** real training time per session and week, and an optional per-session goal (5–120 min) that chimes once when reached.
+  * **Bluetooth remote:** opt-in F9 / media play-pause control; one press pauses or resumes, two quick presses stop the drill.
   * **Favourites:** star a drill in the editor, then use the ★ in the drill list to see only your favourites across every category.
   * **AI assistant:** say or type a drill in plain words and it builds one. Works with no key and no signal for the common commands; add your own model in Settings for everything else.
   * **Installable:** add it to the home screen and it opens like a normal app — no browser, and no signal needed.

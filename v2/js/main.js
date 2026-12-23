@@ -56,9 +56,12 @@ import { registerServiceWorker } from './pwa.js';
 import './presetUi.js';
 
 // Registers the window.* settings-screen handlers
-import './settingsUi.js';
+import { isSettingsOpen } from './settingsUi.js';
 // Registers the window.* handlers of the What's new screen
 import './changelogUi.js';
+// The real training clock: listens to run-state-changed and counts only while
+// the drill is actually running, banking into the open session.
+import './trainingClock.js';
 
 // Registers the window.* statistics-screen handlers
 import './statsUi.js';
@@ -74,12 +77,29 @@ import './aiUi.js';
 import { 
     startDrillSequence, 
     stopRun, 
-    togglePause
+    togglePause,
+    skipCountdown,
+    skipRest,
+    repeatRun,
+    getRunState,
+    isRunOverlayOpen
 } from './runner.js';
+import { initRemote } from './remote.js';
 
 import { downloadDrill } from './cloud.js';
 
 import { initI18n, applyI18n, t } from './i18n.js';
+
+// The optional media-remote key. Off by default; initRemote installs the
+// capture listener and wires the runner's own exported functions. Top-level so
+// the integration harness (which imports this module for the setup renderers)
+// gets the same listener as the app.
+initRemote({
+    actions: { stopRun, skipCountdown, togglePause, skipRest, repeatRun },
+    getRunState,
+    isRunOverlayOpen,
+    isSettingsOpen
+});
 
 // --- Initialization ---
 

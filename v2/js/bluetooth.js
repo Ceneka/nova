@@ -357,7 +357,10 @@ function onDisconnect() {
     teardownExpected = false;
     // Every path that ends a connection funnels through here, including an
     // unexpected drop, so this is the one place the session has to be sealed.
-    // It is a no-op when no session was ever opened (a failed connect).
+    // It is a no-op when no session was ever opened (a failed connect). The
+    // training clock gets a chance to bank a running stretch BEFORE the active
+    // session is moved into the log, or a drop mid-drill would lose it.
+    if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('session-ending'));
     endStatsSession();
     bleState.device = null;
     bleState.writeChar = null;

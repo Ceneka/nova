@@ -1,7 +1,8 @@
 import { currentDrills, runMode, appStats, setLastPlayed, resolveDrillLevel, userCustomDrills } from './state.js';
-import { noteSessionDrill, noteSessionBalls } from './stats.js';
+import { noteSessionDrill, noteSessionBalls, getActiveSession } from './stats.js';
+import { getTrainingPrefs } from './trainingPrefs.js';
 import { sendPacket, packBall, bleState } from './bluetooth.js';
-import { log, showToast, clamp, toggleBodyScroll } from './utils.js';
+import { log, showToast, clamp, toggleBodyScroll, trainingMinutes } from './utils.js';
 import { t, drillDisplayName } from './i18n.js';
 import { updateStatsUI, updateLastPlayedHighlight } from './ui.js';
 import { B } from './ball.js';
@@ -187,6 +188,7 @@ const ui = {
     meta: document.getElementById('run-meta'),
     live: document.getElementById('run-live'),
     progress: document.getElementById('run-progress'),
+    goal: document.getElementById('run-goal'),
     btnPause: document.getElementById('btn-pause'),
     btnStartNow: document.getElementById('btn-start-now')
 };
@@ -265,6 +267,29 @@ function applyStateLabels() {
     if (ui.label) ui.label.textContent = label;
     paintUnit();
     paintRunNote();
+    paintRunGoal();
+}
+
+/**
+ * The goal line on the finished card: "12 of 30 min", only while a goal is set
+ * and the session has a known training time. Never shown on the rest state -
+ * that card has no spare height.
+ */
+function paintRunGoal() {
+    if (!ui.goal) return;
+    let text = '';
+    if (runState === 'finished') {
+        const prefs = getTrainingPrefs();
+        const session = getActiveSession();
+        if (prefs.goalMin > 0 && session
+            && typeof session.activeMs === 'number' && Number.isFinite(session.activeMs)) {
+            text = t('stats.goalProgress', {
+                done: trainingMinutes(session.activeMs),
+                goal: prefs.goalMin
+            });
+        }
+    }
+    if (ui.goal.textContent !== text) ui.goal.textContent = text;
 }
 
 /**
@@ -494,8 +519,9 @@ export function startSequence(steps, {
     // Until the overlay closes, however it closes. See js/screenLock.js.
     holdScreenLock('run', true);
 
+    const countdownSeconds = getTrainingPrefs().countdown;
     renderRunHead();
-    setDisplay('4', 'reps');
+    setDisplay(countdownSeconds > 0 ? String(countdownSeconds) : t('run.go'), 'reps');
     setUnit('');
     applyStateLabels();
     announce('cue.getReady');
@@ -507,12 +533,23 @@ export function startSequence(steps, {
     // transition does not start on an element that was not rendered in the
     // before-change style. The ring jumped to empty and sat there for the whole
     // four seconds, then snapped full when the work clock began. It is a CSS
-    // animation now (`.run-countdown .progress`, style.css), which starts with
-    // the state rather than with a frame the browser may never paint.
+    // animation now (`.run-countdown .progress`, style.css), whose duration is
+    // the chosen countdown length via --countdown-duration.
+    if (ui.root) ui.root.style.setProperty('--countdown-duration', `${countdownSeconds}s`);
     ui.progress.style.transition = 'none';
     ui.progress.style.strokeDashoffset = '0';
 
-    let count = 4;
+    // Zero is not a four-second countdown with the ticks muted: there is no
+    // countdown and no 800 ms "GO!" wait. The state still passes through
+    // countdown synchronously first, so listeners (js/recent.js records on the
+    // countdown -> running transition) see the same flow.
+    if (countdownSeconds <= 0) {
+        countdownGo();
+        beginDrillExecution();
+        return true;
+    }
+
+    let count = countdownSeconds;
     countdownTimer = setInterval(() => {
         count--;
         if (count > 0) {

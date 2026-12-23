@@ -812,6 +812,14 @@ button.mode-option {
 .settings-row.stacked .settings-row-main { flex: 1 0 100%; }
 .settings-row.stacked .mode-switch { flex: 1 1 100%; }
 .settings-row.stacked .mode-option { flex: 1 1 0; }
+.settings-row.stacked .settings-stepper { flex: 1 1 100%; }
+.settings-stepper {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+.settings-stepper .calib-value { color: var(--primary); }
 
 /* --- DIFFICULTY ---
    A one-line control: three real buttons with radio semantics. 44px is the tap
@@ -1063,7 +1071,8 @@ button.mode-option {
     gap: 4px;
 }
 
-.calib-step {
+.calib-step,
+.settings-step {
     flex: 0 0 44px;
     width: 44px;
     height: 44px;
@@ -1080,9 +1089,11 @@ button.mode-option {
     transition: all var(--trans-speed);
 }
 
-.calib-step:active { background: var(--accent-fill); color: var(--primary); }
+.calib-step:active,
+.settings-step:active { background: var(--accent-fill); color: var(--primary); }
 
-.calib-step:focus-visible {
+.calib-step:focus-visible,
+.settings-step:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
 }
@@ -2629,7 +2640,7 @@ button.sc-opt {
     from { stroke-dashoffset: 0; }
     to { stroke-dashoffset: 565; }
 }
-.run-countdown .progress { animation: ring-drain 4s linear forwards; }
+.run-countdown .progress { animation: ring-drain var(--countdown-duration, 4s) linear forwards; }
 
 .center-text {
     position: absolute;
@@ -2687,6 +2698,18 @@ button.sc-opt {
     line-height: 1.35;
     color: var(--text);
 }
+
+/* The finished card's goal progress ("12 of 30 min"). Hidden everywhere else,
+   in particular on the rest card, which has no spare height. */
+.run-goal {
+    display: none;
+    margin: -4px 0 8px;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--primary);
+}
+.run-finished .run-goal:not(:empty) { display: block; }
 
 /* --- the states --- */
 /* The RING dims, the number does not. `.countdown-circle` carries both, so
@@ -2887,6 +2910,7 @@ button.sc-opt {
     .count-val { font-size: clamp(2.6rem, 12vh, 4.4rem); }
     .status-label { margin-bottom: 0; }
     .run-note { margin: 2px 0 0; min-height: 1.2em; }
+    .run-goal { margin: 2px 0 0; }
     .run-modal { overflow-y: auto; }
 }
 
@@ -3453,8 +3477,9 @@ button.about-original {
 
 .stats-live {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
     padding: 10px 12px;
     margin-bottom: 14px;
     border: 1px solid var(--accent-line);
@@ -3464,6 +3489,15 @@ button.about-original {
     font-size: 0.75rem;
     font-weight: 600;
 }
+.stats-live-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.stats-live-time { font-family: var(--font-mono); font-weight: 700; }
+.stats-live-goal { font-weight: 700; }
 
 /* --- last trained / this week / streak, all derived from the log --- */
 .stats-facts {
@@ -3669,6 +3703,12 @@ button.about-original {
     margin-top: 3px;
 }
 .session-meta .dot { margin: 0 2px; }
+.summary-training {
+    text-align: center;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-light);
+}
 .session-del {
     flex: 0 0 44px;
     width: 44px;

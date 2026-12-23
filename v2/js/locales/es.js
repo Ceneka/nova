@@ -255,7 +255,8 @@ export const es = {
     // --- index.html: the session summary pills ---
     summary: {
         complete: '¡Sesión de entrenamiento completada!',
-        topDrills: 'Lo más jugado de la sesión'
+        topDrills: 'Lo más jugado de la sesión',
+        trainingTime: 'Tiempo de entrenamiento: {time}'
     },
 
     // --- index.html: the About modal ---
@@ -353,6 +354,9 @@ export const es = {
         drills: 'Ejercicios',
         balls: 'Pelotas',
         time: 'Tiempo',
+        connected: 'Conectado',
+        training: 'Entrenamiento',
+        minutes: '{n} min',
         sessions: 'Sesiones',
         countDrills: {
             one: '{n} ejercicio',
@@ -485,6 +489,14 @@ export const es = {
         trainingSoundDesc: 'Un tic en la cuenta regresiva, uno más agudo al arrancar y dos tonos al terminar.',
         trainingVibrate: 'Vibración',
         trainingVibrateDesc: 'Los mismos avisos como una vibración corta, para cuando el teléfono está en silencio.',
+        trainingCountdown: 'Cuenta regresiva',
+        trainingCountdownDesc: 'Segundos antes de que empiece el ejercicio. 0 empieza de inmediato.',
+        trainingGoal: 'Meta de la sesión',
+        trainingGoalDesc: 'Tiempo de entrenamiento objetivo por sesión. Desactivada, no avisa.',
+        trainingGoalOff: 'Desactivada',
+        trainingRemote: 'Control remoto Bluetooth',
+        trainingRemoteDesc: 'Funciona con el botón play/pausa de un control multimedia, o con un control de selfie en Android mapeado a F9 con Key Mapper. Un toque pausa o reanuda; dos toques rápidos paran.',
+        secondsShort: '{n} s',
         trainingOn: 'Avisos activados',
         trainingOff: 'Silenciado',
         presets: 'Presets',
@@ -706,6 +718,10 @@ export const es = {
             one: 'Esta semana: {n} sesión · {balls} pelotas',
             other: 'Esta semana: {n} sesiones · {balls} pelotas'
         },
+        trainingThisWeek: 'Entrenamiento esta semana: {time}',
+        connectedTime: 'Conectado: {time}',
+        trainingTime: 'Entrenamiento: {time}',
+        goalProgress: '{done} de {goal} min',
         streak: {
             one: 'Racha de {n} día',
             other: 'Racha de {n} días'
@@ -926,6 +942,8 @@ export const es = {
         savedAsDefault: 'Guardado como predeterminado',
         restored: 'Restaurado',
         statsReset: 'Estadísticas restablecidas',
+        goalReached: 'Meta alcanzada: {n} min',
+        remoteDetected: 'Control detectado',
         drillsImported: 'Importado correctamente',
         drillsImportFailed: 'La importación falló',
         invalidCode: 'Código no válido (debe tener 6 caracteres)',

@@ -72,7 +72,7 @@ function readJSON(key, fallback) {
 function normalize(s) {
     if (!s || typeof s !== 'object' || !Number.isFinite(s.startedAt)) return null;
     const byDrill = (s.byDrill && typeof s.byDrill === 'object' && !Array.isArray(s.byDrill)) ? s.byDrill : {};
-    return {
+    const out = {
         id: Number.isFinite(s.id) ? s.id : s.startedAt,
         startedAt: s.startedAt,
         // null means "still open". Left null on a finished session by an older
@@ -83,6 +83,17 @@ function normalize(s) {
         balls: Math.max(0, Number(s.balls) || 0),
         byDrill
     };
+    // Training time and goal state arrived after older sessions were stored.
+    // Their absence means UNKNOWN, not zero: a session that predates the clock
+    // must not render as "0 min". Only a real finite number is kept; a
+    // negative one clamps to zero, anything else is omitted.
+    if (typeof s.activeMs === 'number' && Number.isFinite(s.activeMs)) {
+        out.activeMs = Math.max(0, s.activeMs);
+    }
+    if (typeof s.goalReachedMin === 'number' && Number.isFinite(s.goalReachedMin) && s.goalReachedMin > 0) {
+        out.goalReachedMin = s.goalReachedMin;
+    }
+    return out;
 }
 
 function persistSessions() {
@@ -170,7 +181,13 @@ function sealActive() {
 
 export function beginSession() {
     const now = Date.now();
-    active = { id: nextId(now), startedAt: now, endedAt: null, lastActivity: now, drills: 0, balls: 0, byDrill: {} };
+    active = {
+        id: nextId(now), startedAt: now, endedAt: null, lastActivity: now,
+        drills: 0, balls: 0, byDrill: {},
+        // A new session starts with a KNOWN zero training time. Older stored
+        // sessions have no activeMs at all, which stays unknown.
+        activeMs: 0, goalReachedMin: 0
+    };
     persistActive();
 }
 
@@ -202,10 +219,42 @@ export function noteSessionBalls(count) {
     touch();
 }
 
+/**
+ * Add real training time (only running stretches, from js/trainingClock.js) to
+ * the open session. Non-finite and non-positive values are ignored. An older
+ * open session without activeMs starts from zero rather than becoming NaN.
+ */
+export function noteSessionTime(ms) {
+    if (!active) return false;
+    const delta = Number(ms);
+    if (!Number.isFinite(delta) || delta <= 0) return false;
+    const base = typeof active.activeMs === 'number' && Number.isFinite(active.activeMs)
+        ? Math.max(0, active.activeMs) : 0;
+    active.activeMs = base + delta;
+    touch();
+    return true;
+}
+
+/**
+ * Record the minute goal value whose crossing has been reported (or silently
+ * marked reached). Persisted on the session so a reload, a pause or another
+ * tick cannot fire the same goal twice.
+ */
+export function noteSessionGoal(minutes) {
+    if (!active) return false;
+    const n = Number(minutes);
+    if (!Number.isFinite(n) || n <= 0) return false;
+    active.goalReachedMin = n;
+    persistActive();
+    return true;
+}
+
 function touch() {
     active.lastActivity = Date.now();
     persistActive();
-    document.dispatchEvent(new CustomEvent('stats-updated'));
+    if (typeof document !== 'undefined' && typeof document.dispatchEvent === 'function') {
+        document.dispatchEvent(new CustomEvent('stats-updated'));
+    }
 }
 
 // --- editing the history ---
@@ -312,7 +361,10 @@ export function getDailySeries(days = 14, now = Date.now()) {
         // in autumn, costing a day of streak).
         const d = new Date(today);
         d.setDate(today.getDate() - i);
-        buckets.push({ dayStart: d.getTime(), drills: 0, balls: 0, sessions: 0 });
+        buckets.push({
+            dayStart: d.getTime(), drills: 0, balls: 0, sessions: 0,
+            activeMs: 0, activeMsKnown: 0
+        });
     }
     const first = buckets.length ? buckets[0].dayStart : 0;
     for (const s of sessions) {
@@ -324,6 +376,10 @@ export function getDailySeries(days = 14, now = Date.now()) {
         b.drills += s.drills;
         b.balls += s.balls;
         b.sessions += 1;
+        if (typeof s.activeMs === 'number' && Number.isFinite(s.activeMs)) {
+            b.activeMs += Math.max(0, s.activeMs);
+            b.activeMsKnown += 1;
+        }
     }
     return buckets;
 }
@@ -348,8 +404,10 @@ export function getWeekTotals(days = 7, now = Date.now()) {
         acc.sessions += d.sessions;
         acc.drills += d.drills;
         acc.balls += d.balls;
+        acc.activeMs += d.activeMs;
+        acc.activeMsKnown += d.activeMsKnown;
         return acc;
-    }, { sessions: 0, drills: 0, balls: 0 });
+    }, { sessions: 0, drills: 0, balls: 0, activeMs: 0, activeMsKnown: 0 });
 }
 
 /**

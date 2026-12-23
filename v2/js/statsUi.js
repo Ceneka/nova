@@ -4,8 +4,10 @@ import {
 } from './stats.js';
 import { userCustomDrills } from './state.js';
 import { getAiDrills } from './aiStore.js';
-import { showToast, formatDuration } from './utils.js';
+import { showToast, formatDuration, trainingMinutes } from './utils.js';
 import { t, getLang, drillDisplayName } from './i18n.js';
+import { getTrainingPrefs } from './trainingPrefs.js';
+import { getLiveTrainingMs } from './trainingClock.js';
 
 /**
  * The statistics screen: a full screen above Settings, mirroring how Settings
@@ -124,10 +126,66 @@ function renderFacts(totals) {
         n: week.sessions,
         balls: Number(week.balls).toLocaleString(lang)
     }));
+    // Training time is a separate measure from connected duration, and an old
+    // week whose sessions never recorded activeMs is unknown - not "0 min".
+    if (week.activeMsKnown > 0) {
+        rows.push(t('stats.trainingThisWeek', {
+            time: t('unit.minutes', { n: trainingMinutes(week.activeMs) })
+        }));
+    }
     // A zero streak is not news, and a row that says "0 days" every Monday
     // morning is a row a player stops reading.
     if (streak > 0) rows.push(t('stats.streak', { n: streak }));
     return `<div class="stats-facts">${rows.map(row => `<div class="stats-fact">${esc(row)}</div>`).join('')}</div>`;
+}
+
+/**
+ * The live "Training now" card. Its time and goal progress are separate nodes
+ * so the training clock's tick can update them in place without rebuilding the
+ * whole statistics screen (and losing the scroll position) once a second.
+ */
+function renderLiveCard(live) {
+    const goal = getTrainingPrefs().goalMin;
+    const ms = getLiveTrainingMs();
+    const time = t('unit.minutes', { n: trainingMinutes(ms) });
+    const goalLine = goal > 0
+        ? `<div class="stats-live-goal" id="stats-live-goal">${esc(t('stats.goalProgress', {
+            done: trainingMinutes(ms), goal
+        }))}</div>`
+        : '';
+    return `<div class="stats-live" id="stats-live-card">
+        <div class="stats-live-row">
+            <span class="stats-live-text">${esc(t('stats.live', {
+                n: live.drills,
+                balls: Number(live.balls).toLocaleString(getLang())
+            }))}</span>
+            <span class="stats-live-time" id="stats-live-time">${esc(time)}</span>
+        </div>
+        ${goalLine}
+    </div>`;
+}
+
+/** The in-place update for one live tick (never a full render). */
+function updateLiveCard(ms) {
+    const timeNode = document.getElementById('stats-live-time');
+    if (timeNode) timeNode.textContent = t('unit.minutes', { n: trainingMinutes(ms) });
+    const goal = getTrainingPrefs().goalMin;
+    const card = document.getElementById('stats-live-card');
+    if (!card) return;
+    let goalNode = document.getElementById('stats-live-goal');
+    if (goal > 0) {
+        if (!goalNode) {
+            goalNode = document.createElement('div');
+            goalNode.className = 'stats-live-goal';
+            goalNode.id = 'stats-live-goal';
+            card.appendChild(goalNode);
+        }
+        goalNode.textContent = t('stats.goalProgress', {
+            done: trainingMinutes(ms), goal
+        });
+    } else if (goalNode) {
+        goalNode.remove();
+    }
 }
 
 function renderChart(series) {
@@ -227,6 +285,13 @@ function renderSessions(sessions) {
     const rows = sessions.slice().reverse().slice(0, LIST_LIMIT).map(s => {
         const end = s.endedAt ?? s.lastActivity;
         const dur = end > s.startedAt ? end - s.startedAt : 0;
+        const hasTraining = typeof s.activeMs === 'number' && Number.isFinite(s.activeMs);
+        const training = hasTraining
+            ? `<span class="dot">&middot;</span>
+               <span>${esc(t('stats.trainingTime', {
+                   time: t('unit.minutes', { n: trainingMinutes(s.activeMs) })
+               }))}</span>`
+            : '';
         return `<div class="session-row" data-session="${s.id}">
                     <div class="session-main">
                         <div class="session-when">${esc(formatWhen(s.startedAt))}</div>
@@ -235,7 +300,8 @@ function renderSessions(sessions) {
                             <span class="dot">&middot;</span>
                             <span>${t('unit.countBalls', { n: s.balls })}</span>
                             <span class="dot">&middot;</span>
-                            <span>${esc(formatDuration(dur))}</span>
+                            <span>${esc(t('stats.connectedTime', { time: formatDuration(dur) }))}</span>
+                            ${training}
                         </div>
                     </div>
                     <button class="session-del" data-del="${s.id}"
@@ -257,9 +323,7 @@ export function renderStats() {
     // is no training while the robot is throwing balls is the one answer this
     // screen must never give.
     const live = getActiveSession();
-    const liveHtml = live
-        ? `<div class="stats-live">${esc(t('stats.live', { n: live.drills, balls: Number(live.balls).toLocaleString(getLang()) }))}</div>`
-        : '';
+    const liveHtml = live ? renderLiveCard(live) : '';
 
     if (!totals.sessions) {
         body.innerHTML = `${liveHtml}
@@ -275,7 +339,7 @@ export function renderStats() {
         { label: t('unit.sessions'), value: Number(totals.sessions).toLocaleString(lang) },
         { label: t('unit.drills'), value: Number(totals.drills).toLocaleString(lang) },
         { label: t('unit.balls'), value: Number(totals.balls).toLocaleString(lang) },
-        { label: t('unit.time'), value: formatDuration(totals.durationMs) }
+        { label: t('unit.connected'), value: formatDuration(totals.durationMs) }
     // The callback parameter must not be called `t`: that is the translation
     // function imported above, and shadowing it here would break the moment
     // anyone added a t() call inside this map.
@@ -355,6 +419,14 @@ export function openStatsFromDrills() {
 // The log grows while the screen is open (a session is live), so redraw on
 // every change. settingsUi.js listens for the same event and is a no-op here.
 document.addEventListener('stats-updated', () => { if (open) renderStats(); });
+
+// One live tick repaints only the two numbers on the live card. Rebuilding the
+// whole screen once a second would reset the scroll position under the reader.
+document.addEventListener('training-time-tick', (e) => {
+    if (!open) return;
+    const ms = e && e.detail && e.detail.activeMs;
+    if (typeof ms === 'number' && Number.isFinite(ms)) updateLiveCard(ms);
+});
 
 // Switching language redraws this screen and re-points the back button, whose
 // label depends on where it was opened from. Every other full screen listens
