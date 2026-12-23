@@ -1162,20 +1162,27 @@ button.mode-option {
     letter-spacing: 0.1em;
 }
 
-/* The label and the ★ filter share a row. The label is the section's name and
-   the star switches the list to the cross-category favourites view. */
+/* The label and the two filters (★ favourites, clock recently played) share a
+   row. The label is the section's name and the buttons swap the list for the
+   cross-category views. At 320px the Spanish section name and both 44px
+   targets still fit on the one line; check-app measures it in both languages. */
 .section-label-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    /* A 44px row: the star is a thumb target, and it must not spill over the
-       tab card below it - the first version used negative margins to keep the
-       row short and the button painted on top of the tabs. */
+    /* A 44px row: the buttons are thumb targets, and they must not spill over
+       the tab card below it - the first version used negative margins to keep
+       the row short and the button painted on top of the tabs. */
     min-height: 44px;
 }
-.section-label-row .section-label { margin-bottom: 0; }
-
+.section-label-row .section-label { margin-bottom: 0; min-width: 0; }
+.list-toggles {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
 .fav-toggle {
     width: 44px;
     min-height: 44px;
@@ -1195,6 +1202,7 @@ button.mode-option {
     transition: color var(--trans-speed), background var(--trans-speed),
                 border-color var(--trans-speed);
 }
+.fav-toggle svg { display: block; width: 20px; height: 20px; }
 .fav-toggle:hover { color: var(--primary); background: var(--hover); }
 .fav-toggle[aria-pressed="true"] {
     color: var(--primary);

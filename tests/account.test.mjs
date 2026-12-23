@@ -88,6 +88,16 @@ test('favourites travel, the remembered robot does not', () => {
     assert.ok(LOCAL_ONLY_KEYS.includes('nova_last_robot'));
 });
 
+test('recently played drills stay on the phone', () => {
+    reset();
+    local.setItem('nova_recent_drills', JSON.stringify(['push(b)', 'drive(f)']));
+
+    const bundle = collectBundle();
+
+    assert.equal(bundle.nova_recent_drills, undefined, 'recent history is not a backup');
+    assert.ok(LOCAL_ONLY_KEYS.includes('nova_recent_drills'));
+});
+
 test('a key that will not parse is kept as its raw string, not dropped', () => {
     reset();
     local.setItem('nova_theme_pref', 'night');

@@ -77,6 +77,7 @@ v2/                 THE APP. Nothing outside this directory is part of it.
     changelogUi.js    the What's new screen, opened from About
     rowDrag.js        reordering rows by the grip: finger, mouse, arrow keys
     favourites.js     the editor star and the cross-category Favourites view
+    recent.js         the recently played list: run hook, rename/delete follow
     bluetooth.js      Web Bluetooth transport; packets.js owns the bytes
     cloud.js          share-code upload/download
     account.js        sign-in (redirect + PKCE) and authenticated fetch
@@ -2123,6 +2124,37 @@ favourites view.
   else in the editor; a gold star next to a blue BACK capsule reads as a
   rotation setting.
 
+## Recently played
+
+`js/recent.js` + `nova_recent_drills`: the sibling of Favourites, reached from
+a clock toggle next to the ★ in the "Drill Selection" row. It swaps the list
+for a cross-category view, newest first, holding at most 20 drill keys with no
+duplicates. It is not an eighth tab, the two filters are mutually exclusive,
+picking a tab leaves either view, and while one is on no tab claims to be
+selected and the row label says "Recently played" / "Jugados recién" (with the
+same `data-i18n` handling Favourites documents).
+
+- **A list of keys, stored like favourites.** `read()` treats malformed,
+  truncated or non-array storage as empty and never throws; a full
+  `localStorage` costs only this list. Unknown keys are skipped at render, never
+  pruned on read; a rename (`drill-renamed`) moves the key in place and a delete
+  (`drills-updated` with `removed`, a key or an array) drops it. The key is
+  local-only: it is in `LOCAL_ONLY_KEYS` in `sync.js` and pinned by
+  `tests/account.test.mjs`, and the drill CSV is unchanged.
+- **Recorded when the run really starts playing.** `recent.js` listens to
+  `run-state-changed`: the first `running` after a `countdown` records the key.
+  A countdown cancelled with STOP therefore records nothing, and pausing,
+  resuming or starting the next set after a rest does not record it again.
+  `state.js`'s `setLastPlayed()` dispatches `last-played-set` just before a
+  keyed run enters countdown; a draft with no key never calls it, so it records
+  nothing. `runner.js` is not involved and needs no knowledge of this module.
+- **Rows are shared with favourites.** `ui.js` draws both filtered lists with
+  one renderer (`renderSpecialList()` -> `createButton()`): play disc, name,
+  ball count, pencil, ★ chip, "Last" chip and AI drills through `openDrill()`,
+  without the reorder grip. The visible list is not reordered while the run
+  overlay is open; it refreshes when the run closes (`closed`).
+- **Empty state:** one sentence saying the drills you play will show up here.
+
 ## Design
 
 The visual system is [tenisdemesa.ar](https://tenisdemesa.ar)'s, so the app
@@ -2372,13 +2404,15 @@ load-bearing rather than taste:
   `nova_ball_presets`, `nova_sessions`, `nova_active_session`, `nova_lang`,
   `nova_ai_drills`, `nova_ai_config`, `nova_robot_square`, `nova_run_setup`,
   `nova_calibration`, `nova_training_prefs`, `nova_favourites`,
-  `nova_last_robot`, `nova_drill_tap`, plus the account
+  `nova_last_robot`, `nova_drill_tap`, `nova_recent_drills`, plus the account
   trio `nova_account`, `nova_last_sync`, `nova_api_base`.
   `nova_robot_position` is the pre-renumbering square: read once, converted to
   `nova_robot_square`, then removed — see "Robot position".
   `nova_favourites` travels in a backup (it is user content); `nova_last_robot`
   is a Bluetooth device id and stays on the phone - `LOCAL_ONLY_KEYS` in
   `sync.js` says so, and `tests/account.test.mjs` pins it.
+  `nova_recent_drills` is local-only too: recent play history belongs to THIS
+  phone, not to the backup, and `tests/account.test.mjs` pins that as well.
   `nova_calibration` is the table trim and stays on the phone too: it corrects
   THIS table with THIS robot head — see "Playback modifiers".
   `factoryReset()` wipes all of them (it calls `localStorage.clear()`; the key
@@ -2616,12 +2650,12 @@ regression, a half-translated dictionary, and a settings group that renders
 empty — none of which breaks a page load, and therefore none of which
 anything else would see. Keep them.
 
-`node --test tests/*.test.mjs` (ten suites - the changelog, the preset engine, the playback
+`node --test tests/*.test.mjs` (eleven suites - the changelog, the preset engine, the playback
 funnel that turns a stored ball into a packet, the wire packets/reports/split,
-the sets/rest schedule, training
-history, favourites, the assistant's core, the model tier against a fake
-endpoint, and the account / backup invariants; the live counterpart is
-`tools/live-check.mjs`) and the browser checks in `tests/integration.html`.
+the sets/rest schedule, training history, favourites, recently played, the
+assistant's core, the model tier against a fake endpoint, and the account /
+backup invariants; the live counterpart is `tools/live-check.mjs`) and the
+browser checks in `tests/integration.html`.
 `tools/run-checks.sh` runs both in one command and starts the server if it is
 not already up.
 
@@ -2638,13 +2672,13 @@ belong on somebody else's *server* either.
 ## Tests
 
 ```bash
-node --test tests/*.test.mjs            # 214 unit tests, no dependencies
+node --test tests/*.test.mjs            # 231 unit tests, no dependencies
 # or, both gates plus the browser suite, in one command:
 tools/run-checks.sh
 PORT=8361 tools/run-checks.sh           # default 8123; see below
 ```
 
-Browser integration (1329 checks, needs the HTTP server above):
+Browser integration (1379 checks, needs the HTTP server above):
 
 ```bash
 google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \

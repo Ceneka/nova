@@ -19,11 +19,12 @@ import { openEditor } from './editor.js';
 import { t, drillDisplayName } from './i18n.js';
 import { getAiDrills, getAiDrill, deleteAiDrill, clearAiDrills, moveToCustom } from './aiStore.js';
 import { getFavourites, isFavourite } from './favourites.js';
+import { getRecentDrills } from './recent.js';
 // The drill list is where a run starts, so this is where "connect, then start"
 // lives. There is already a cycle between bluetooth.js and runner.js (bluetooth
 // calls handleDone, runner calls sendPacket), and neither module touches the
 // other's exports while it is being evaluated - the same holds here.
-import { startDrillSequence } from './runner.js';
+import { startDrillSequence, isRunOverlayOpen } from './runner.js';
 import { attachRowDrag } from './rowDrag.js';
 
 // --- NEW: Handle Create New Drill ---
@@ -189,7 +190,7 @@ export function renderDrillButtons() {
     });
 
     renderIaList();
-    if (favouritesView) renderFavouritesList();
+    if (specialView) renderSpecialList(specialView);
 
     updateLastPlayedHighlight();
     // Rows are rebuilt from the model, so they are born without the offline
@@ -928,7 +929,8 @@ export function setTheme(themeName, { closeMenu = true } = {}) {
 
 const TAB_VIEWS = ['basic', 'combined', 'complex', 'custom-a', 'custom-b', 'custom-c', 'ia'];
 let currentTab = 'basic';
-let favouritesView = false;
+/** null, 'favourites' or 'recent': the cross-category list on screen instead of a tab. */
+let specialView = null;
 
 /**
  * Show one category and select its tab.
@@ -936,13 +938,13 @@ let favouritesView = false;
  * The second argument is whatever index.html passed as `this` - it is kept so
  * the inline handlers and the drag-and-drop call sites do not have to change;
  * the tab is found by its `data-tab` instead, because the selection is now also
- * driven by the arrow keys and by the favourites filter turning off.
+ * driven by the arrow keys and by the favourites/recent filter turning off.
  */
 export function switchTab(catName, btn) {
     currentTab = catName;
-    favouritesView = false;
+    specialView = null;
     showTab(catName);
-    syncFavouritesUi();
+    syncSpecialViewUi();
 
     // The star control now applies to every category: factory drills pick one
     // of their three hand-tuned levels, while custom and AI drills use the
@@ -956,7 +958,9 @@ function showTab(catName) {
         const el = document.getElementById('view-' + c);
         if (el) el.classList.add('hidden');
     });
-    document.getElementById('view-favourites')?.classList.add('hidden');
+    for (const spec of Object.values(SPECIAL_VIEWS)) {
+        document.getElementById(spec.container)?.classList.add('hidden');
+    }
 
     const target = document.getElementById('view-' + catName);
     if (target) target.classList.remove('hidden');
@@ -996,65 +1000,109 @@ document.addEventListener('keydown', (e) => {
     switchTab(target.dataset.tab, target);
 });
 
-/* --- favourites: a cross-category view, not an eighth tab ------------------
+/* --- favourites and recent: cross-category views, not eighth tabs ----------
    The 3+4 tab strip is a deliberate layout (see AGENTS.md); an eighth cell
-   would leave a hole and cost a row. So the filter lives in the "Drill
-   Selection" label row instead, and the label itself says what you are looking
-   at.
+   would leave a hole and cost a row. So the two filters live in the "Drill
+   Selection" label row instead - ★ for favourites, a clock for recently
+   played - and the label itself says what you are looking at.
 
-   That label is the one node whose text depends on state, so it is handled
-   carefully: `data-i18n` stays on it while the list is unfiltered (applyI18n()
-   then owns it, including the first paint in Spanish), and it is taken off
-   while the filtered view is showing - otherwise the next language switch
-   would put "Drill Selection" back over a list of favourites. */
+   They are mutually exclusive: turning one on turns the other off, and picking
+   a tab leaves either one. The label is the one node whose text depends on
+   state, so it is handled carefully: `data-i18n` stays on it while the list is
+   unfiltered (applyI18n() then owns it, including the first paint in Spanish),
+   and it is taken off while a filtered view is showing - otherwise the next
+   language switch would put "Drill Selection" back over a filtered list. */
+
+const SPECIAL_VIEWS = {
+    favourites: {
+        container: 'view-favourites',
+        emptyKey: 'favourites.empty',
+        titleKey: 'favourites.title',
+        keys: () => getFavourites()
+    },
+    recent: {
+        container: 'view-recent',
+        emptyKey: 'recent.empty',
+        titleKey: 'recent.title',
+        keys: () => getRecentDrills()
+    }
+};
 
 export function isFavouritesView() {
-    return favouritesView;
+    return specialView === 'favourites';
+}
+
+export function isRecentView() {
+    return specialView === 'recent';
+}
+
+function setSpecialView(view) {
+    specialView = SPECIAL_VIEWS[view] ? view : null;
+    if (specialView) renderDrillButtons();
+    else showTab(currentTab);
+    syncSpecialViewUi();
 }
 
 export function setFavouritesView(on) {
-    favouritesView = !!on;
-    if (favouritesView) renderFavouritesList();
-    else showTab(currentTab);
-    syncFavouritesUi();
-    return favouritesView;
+    setSpecialView(on ? 'favourites' : null);
+    return isFavouritesView();
 }
 
 export function toggleFavouritesView() {
-    return setFavouritesView(!favouritesView);
+    return setFavouritesView(!isFavouritesView());
 }
 
-function syncFavouritesUi() {
+export function setRecentView(on) {
+    setSpecialView(on ? 'recent' : null);
+    return isRecentView();
+}
+
+export function toggleRecentView() {
+    return setRecentView(!isRecentView());
+}
+
+function syncSpecialViewUi() {
     const label = document.getElementById('label-drill-selection');
     if (label) {
-        if (favouritesView) {
+        if (specialView) {
             label.removeAttribute('data-i18n');
-            label.textContent = t('favourites.title');
+            label.textContent = t(SPECIAL_VIEWS[specialView].titleKey);
         } else {
             label.setAttribute('data-i18n', 'label.drillSelection');
             label.textContent = t('label.drillSelection');
         }
     }
 
-    const btn = document.getElementById('btn-favourites');
-    if (btn) {
-        btn.setAttribute('aria-pressed', favouritesView ? 'true' : 'false');
-        btn.textContent = favouritesView ? '★' : '☆';
-        btn.title = t('favourites.title');
-        btn.setAttribute('aria-label', t('favourites.title'));
+    const favBtn = document.getElementById('btn-favourites');
+    if (favBtn) {
+        const on = specialView === 'favourites';
+        favBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        favBtn.textContent = on ? '★' : '☆';
+        favBtn.title = t('favourites.title');
+        favBtn.setAttribute('aria-label', t('favourites.title'));
+    }
+
+    const recentBtn = document.getElementById('btn-recent');
+    if (recentBtn) {
+        const on = specialView === 'recent';
+        recentBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        recentBtn.title = t('recent.title');
+        recentBtn.setAttribute('aria-label', t('recent.title'));
     }
 }
 
 /**
- * Every starred drill, in the order they were starred, wherever it lives.
+ * Draw one cross-category list from its keys, in its own order.
  *
- * A favourite key that no longer resolves - the drill was deleted, or a backup
- * brought the list in without the drills - is skipped silently rather than
- * removed: the drill can come back, and a list that deletes its own entries on
- * read is a list that cannot survive a restore.
+ * A key that no longer resolves - the drill was deleted, or a backup brought
+ * the list in without the drills - is skipped silently rather than removed:
+ * the drill can come back, and a list that deletes its own entries on read is
+ * a list that cannot survive a restore.
  */
-export function renderFavouritesList() {
-    const container = document.getElementById('view-favourites');
+function renderSpecialList(view) {
+    const spec = SPECIAL_VIEWS[view];
+    if (!spec) return;
+    const container = document.getElementById(spec.container);
     if (!container) return;
 
     container.innerHTML = '';
@@ -1062,6 +1110,10 @@ export function renderFavouritesList() {
         const el = document.getElementById('view-' + c);
         if (el) el.classList.add('hidden');
     });
+    for (const [name, other] of Object.entries(SPECIAL_VIEWS)) {
+        const el = document.getElementById(other.container);
+        if (el) el.classList.toggle('hidden', name !== view);
+    }
     container.classList.remove('hidden');
 
     // No tab is the current one while the list is filtered, and saying otherwise
@@ -1072,24 +1124,56 @@ export function renderFavouritesList() {
         tab.tabIndex = -1;
     }
 
-    const keys = getFavourites().filter(drillExists);
+    const keys = spec.keys().filter(drillExists);
     if (!keys.length) {
         const empty = document.createElement('div');
         empty.className = 'ia-empty';
-        empty.textContent = t('favourites.empty');
+        empty.textContent = t(spec.emptyKey);
         container.appendChild(empty);
         return;
     }
 
+    // The same rows favourites renders: play disc, name/ball count, pencil and
+    // no reorder grip (a filtered list is not a stored order).
     for (const key of keys) createButton(container, key, drillLabel(key), false, null);
+}
+
+/** Every starred drill, in the order they were starred, wherever it lives. */
+export function renderFavouritesList() {
+    renderSpecialList('favourites');
+}
+
+/** Recently played drills, newest first. */
+export function renderRecentList() {
+    renderSpecialList('recent');
 }
 
 document.addEventListener('favourites-updated', () => {
     renderDrillButtons();
-    syncFavouritesUi();
+    syncSpecialViewUi();
 });
 
-document.addEventListener('locale-changed', syncFavouritesUi);
+// A run that really starts records itself in recent.js. Do not reorder a
+// visible list underneath the run overlay: refresh it when the run closes.
+let recentRefreshPending = false;
+document.addEventListener('recent-updated', () => {
+    if (isRunOverlayOpen()) {
+        recentRefreshPending = true;
+        return;
+    }
+    renderDrillButtons();
+    syncSpecialViewUi();
+});
+
+document.addEventListener('run-state-changed', (e) => {
+    if (!recentRefreshPending) return;
+    if (!e.detail || e.detail.state !== 'closed') return;
+    recentRefreshPending = false;
+    renderDrillButtons();
+    syncSpecialViewUi();
+});
+
+document.addEventListener('locale-changed', syncSpecialViewUi);
 document.addEventListener('drill-tap-changed', renderDrillButtons);
 
 // --- NEW: About Modal Handlers ---
@@ -1188,6 +1272,7 @@ window.moveAiDrill = moveAiDrillTo;
 window.deleteAiDrillRow = deleteAiDrillRow;
 window.clearIaCategory = clearIaCategory;
 window.toggleFavouritesView = toggleFavouritesView;
+window.toggleRecentView = toggleRecentView;
 
 // **A segmented switch's state has to be in the accessibility tree, not only on
 // the class.** The language picker re-renders itself and writes aria-checked at

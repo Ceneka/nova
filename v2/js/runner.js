@@ -422,6 +422,12 @@ export function startSequence(steps, {
 
     clearRunTimers();
     runGeneration++;
+    // An editor Test still being thrown is stopped here, and its DONE swallowed,
+    // or it would be playing when this run's first packet goes out.
+    if (testActive) {
+        packetInFlight = true;
+        sendStopCommand();
+    }
     isRunning = false;
     isPaused = false;
     ballsPlayed = 0;
@@ -886,7 +892,13 @@ function countThrownBalls(delta) {
     if (!n) return;
     appStats.balls += n;
     ballsPlayed += n;
-    localStorage.setItem('nova_stats', JSON.stringify(appStats));
+    // This runs inside the notification that also feeds the next round, so a
+    // full localStorage may cost the counter but never the drill.
+    try {
+        localStorage.setItem('nova_stats', JSON.stringify(appStats));
+    } catch (e) {
+        log('Stats not saved: ' + e);
+    }
     noteSessionBalls(n);
     updateStatsUI();
     // A late report after the finished card is up still belongs on that card.
@@ -1111,6 +1123,17 @@ function startGaplessEndless() {
     transmit(packet, buildPacket(balls, { mode: 3, repetitions: 0 }));
 }
 
+/**
+ * An endless packet that ended on its own. Ignoring it left the robot silent
+ * until the clock ran out, on a screen that still said the drill was playing.
+ */
+function restartEndless(packet) {
+    packetInFlight = false;
+    stopReportWatchdog();
+    if (!packet.sawReport) countPlannedPacket(packet);
+    if (isRunning && !isPaused && !workTimeUp) startGaplessEndless();
+}
+
 function beginSetPlayback() {
     chunkIndex = 0;
     roundChunks = [];
@@ -1220,9 +1243,9 @@ export function handleDone() {
     }
 
     if (packet.kind === 'gapless-endless') {
-        // Endless has no normal finish. A DONE here is a stop's answer (already
-        // swallowed above) or a firmware quirk; never end or advance on it.
-        if (!packet.sawReport) countPlannedPacket(packet);
+        // Endless has no normal finish and a stop's answer is swallowed above,
+        // so this robot ended it by itself. Only the clock ends a time set.
+        restartEndless(packet);
         return;
     }
 
@@ -1280,7 +1303,8 @@ export function togglePause() {
 
         if (pauseSentForPacket) {
             pauseSentForPacket = false;
-            if (bleState.writeChar) {
+            // A packet that finished during the pause has nothing to continue.
+            if (bleState.writeChar && !doneWhilePaused) {
                 sendPacket(buildCommand('continue')).catch(e => log('Continue packet not sent: ' + e));
             }
         }
@@ -1290,7 +1314,7 @@ export function togglePause() {
             pendingChangeBalls = null;
             const packet = activePacket;
             if (packet && packet.kind === 'gapless-endless') {
-                if (!packet.sawReport) countPlannedPacket(packet);
+                restartEndless(packet);
             } else if (packet) {
                 completePacket(packet);
             }
@@ -1561,7 +1585,12 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
         pendingTransmit = null;
     });
 
-    document.addEventListener('robot-test-started', () => { testActive = true; });
+    document.addEventListener('robot-test-started', () => {
+        testActive = true;
+        // The last run's packet is history: a ball reported after the test is
+        // abandoned must not be added to it.
+        if (!isRunning) activePacket = null;
+    });
     document.addEventListener('robot-test-ended', () => { testActive = false; });
 
     document.addEventListener('locale-changed', () => {
