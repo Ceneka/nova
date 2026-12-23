@@ -30,7 +30,7 @@ Repository: **[Ceneka/nova](https://github.com/Ceneka/nova)** · App:
 
 **Requirements:**
 
-  * Chrome, Cromite or any other Chromium-based browser. iPhone is not supported as it uses Webkit browser engine.
+  * Chrome, Cromite or any other Chromium-based browser on Android (and a desktop Chromium with Web Bluetooth). On iPhone, open the app in the **Bluefy** browser, which supports Web Bluetooth; that path works but has not been tested by us on a real iPhone.
 
 **At the table:**
 

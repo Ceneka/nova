@@ -1131,6 +1131,17 @@ button.mode-option {
     letter-spacing: 0.02em;
 }
 
+/* Why a drill longer than one robot packet has a very short break. */
+.editor-ball-limit-note {
+    margin: -4px 0 10px;
+    text-align: center;
+    font-size: 0.65rem;
+    line-height: 1.4;
+    color: var(--text-light);
+}
+
+.editor-ball-limit-note[hidden] { display: none; }
+
 /* Why both Test controls are dim. A disabled button on a phone explains
    nothing on its own, and Test is the one thing people reach for first. */
 .editor-conn-note {

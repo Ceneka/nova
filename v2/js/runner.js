@@ -10,6 +10,10 @@ import { playbackBall, getPlaybackContext } from './playback.js';
 import { holdScreenLock } from './screenLock.js';
 import { primeCues, countdownTick, countdownGo, finishCue, restStart } from './cue.js';
 import { buildSchedule, formatRest, normalizeRest, normalizeSets } from './sets.js';
+import {
+    MAX_BALLS_PER_PACKET, buildPacket, buildChange, buildCommand,
+    splitPackets, plannedThrows
+} from './packets.js';
 
 /**
  * The run overlay is a small state machine, and the state is what the CSS
@@ -31,7 +35,6 @@ let runState = 'closed';
 
 let isRunning = false;
 let isPaused = false;
-let currentCount = 0;
 let targetCount = 0;
 let remainingTime = 0;
 let ballsPlayed = 0;
@@ -43,6 +46,53 @@ let runTimer = null;
 let startTimeout = null; // the 800ms between "GO!" and the first packet
 let finishTimer = null;  // lets "0:00" be painted before the finished state
 let restTimer = null;    // the rest clock, between sets
+
+/**
+ * The robot feeds one packet at a time, and everything below is that one
+ * packet's life: the ball reports that count its throws, the DONE that ends
+ * it, the stop command's own DONE that has to be swallowed, and the next
+ * packet waiting for that acknowledgement.
+ *
+ * A gapless packet can hold up to 255 repetitions of one round (or be endless),
+ * with `0x84` replacing the balls for each following repetition. Everything
+ * that is not gapless - pause > 0, more than 9 steps, or a connection whose
+ * firmware sends no ball reports - uses one packet per round.
+ */
+let activePacket = null;
+let packetInFlight = false;
+let gaplessActive = false;
+let setRoundsDone = 0;
+let roundChunks = [];
+let chunkIndex = 0;
+let awaitingNextRound = false;
+let doneWhilePaused = false;
+let pauseSentForPacket = false;
+let pendingChangeBalls = null;
+let pendingTransmit = null;
+let lastPacketLatency = 100;
+let workTimeUp = false;
+let runGeneration = 0;
+
+/** A stop's answer is a DONE; swallowed inside this window so it cannot end a later packet. */
+const STOP_ACK_WINDOW_MS = 1500;
+const STOP_ACK_WAIT_MS = 1200;
+let stopAck = null;
+
+/** Firmware that sends no reports at all is detected after this long without one. */
+let REPORT_TIMEOUT_MS = 10000;
+let reportTimer = null;
+let reportRemaining = REPORT_TIMEOUT_MS;
+let reportArmedAt = 0;
+let noReports = false;
+
+/** True while the editor's Test is firing, so its reports never count as training. */
+let testActive = false;
+
+/** Test seam for the no-report fallback, like `setConnectTimeouts()`. */
+export function setReportTimeout(ms) {
+    const n = Number(ms);
+    if (Number.isFinite(n) && n > 0) REPORT_TIMEOUT_MS = n;
+}
 
 /**
  * The run's schedule: work, rest, work, ... built once by `buildSchedule()`.
@@ -371,14 +421,28 @@ export function startSequence(steps, {
     };
 
     clearRunTimers();
+    runGeneration++;
     isRunning = false;
     isPaused = false;
     ballsPlayed = 0;
-    currentCount = 0;
     targetCount = 0;
     remainingTime = 0;
     restRemaining = 0;
     lostKeptTotal = false;
+    activePacket = null;
+    packetInFlight = false;
+    gaplessActive = false;
+    setRoundsDone = 0;
+    roundChunks = [];
+    chunkIndex = 0;
+    awaitingNextRound = false;
+    doneWhilePaused = false;
+    pauseSentForPacket = false;
+    pendingChangeBalls = null;
+    pendingTransmit = null;
+    workTimeUp = false;
+    lastPacketLatency = 100;
+    testActive = false;
     runPlan = buildSchedule({ sets: activeConfig.sets, rest: activeConfig.rest });
     planIndex = -1;
     currentSet = 1;
@@ -557,14 +621,20 @@ function enterSegment(index) {
 /**
  * One set of work: `reps` rounds, or `time` seconds.
  *
- * The counters it resets are per set (`currentCount`, `remainingTime`,
- * `targetCount`); `ballsPlayed` is not, because the finished card says how
+ * The counters it resets are per set (`remainingTime`, `targetCount`,
+ * `setRoundsDone`); `ballsPlayed` is not, because the finished card says how
  * many balls the whole run sent.
  */
 function startWorkSet(setNumber) {
     currentSet = setNumber;
     isRunning = true;
     isPaused = false;
+    workTimeUp = false;
+    awaitingNextRound = false;
+    doneWhilePaused = false;
+    pauseSentForPacket = false;
+    pendingChangeBalls = null;
+    setRoundsDone = 0;
 
     setRunState('running');
     applyStateLabels();
@@ -595,6 +665,7 @@ function startWorkSet(setNumber) {
                 // Let "0:00" be painted before the state changes: it was
                 // written but never seen when the overlay closed on the same
                 // tick, which read as the clock jumping from 0:01 to gone.
+                workTimeUp = true;
                 clearInterval(runTimer);
                 runTimer = null;
                 finishTimer = setTimeout(endWorkSet, 400);
@@ -602,13 +673,12 @@ function startWorkSet(setNumber) {
         }, 1000);
     } else {
         targetCount = activeConfig.reps;
-        currentCount = 0;
         setDisplay(String(targetCount), 'reps');
         setUnit('run.unitSeries', targetCount);
         ui.progress.style.transition = 'stroke-dashoffset 0.5s ease';
     }
 
-    runIteration();
+    beginSetPlayback();
 }
 
 /**
@@ -627,6 +697,11 @@ function endWorkSet() {
     clearInterval(runTimer); runTimer = null;
     clearTimeout(finishTimer); finishTimer = null;
     clearTimeout(pauseTimer); pauseTimer = null;
+    awaitingNextRound = false;
+    doneWhilePaused = false;
+    pauseSentForPacket = false;
+    pendingChangeBalls = null;
+    pendingTransmit = null;
 
     const next = runPlan[planIndex + 1];
     if (!next) {
@@ -639,10 +714,9 @@ function endWorkSet() {
     // stopping the robot here is the one packet a rest is allowed to follow,
     // and it is sent at the boundary - nothing at all is sent while the rest
     // itself runs.
-    if (activeConfig.mode === 'time' && bleState.writeChar) {
-        sendPacket([0x80,1,0,1]).catch(e => log('Set stop packet not sent: ' + e));
-    }
+    if (activeConfig.mode === 'time') sendStopCommand();
 
+    awaitingNextRound = false;
     enterSegment(planIndex + 1);
 }
 
@@ -710,23 +784,133 @@ function beginNextSet() {
     enterSegment(planIndex + 1);
 }
 
-async function runIteration() {
-    if(!isRunning || isPaused) return;
-    if (!activeDrillParams) return;
+// --- packets, reports and the stop's own DONE --------------------------------
 
-    if (activeConfig.mode === 'reps') {
-        const remaining = Math.max(0, targetCount - currentCount);
-        setDisplay(String(remaining), 'reps');
-        setUnit('run.unitSeries', remaining);
+/**
+ * A stop while a packet was in flight is answered by a MSG_DONE. That DONE
+ * must never end or advance the next packet, so it is swallowed inside this
+ * window; a new packet wanted while the window is open waits briefly for it.
+ */
+function beginStopAck() {
+    endStopAck();
+    const ack = { waiters: new Set(), timer: null };
+    ack.timer = setTimeout(() => { if (stopAck === ack) endStopAck(); }, STOP_ACK_WINDOW_MS);
+    stopAck = ack;
+}
 
-        const fractionCompleted = currentCount / targetCount;
-        ui.progress.style.strokeDashoffset = 565 * fractionCompleted;
-        currentCount++;
+function endStopAck() {
+    const ack = stopAck;
+    if (!ack) return;
+    stopAck = null;
+    clearTimeout(ack.timer);
+    for (const waiter of [...ack.waiters]) waiter();
+}
+
+function waitForStopAck(maxMs) {
+    if (!stopAck) return Promise.resolve();
+    return new Promise((resolve) => {
+        const ack = stopAck;
+        let done = false;
+        let waitTimer = null;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(waitTimer);
+            ack.waiters.delete(finish);
+            resolve();
+        };
+        const giveUp = () => {
+            if (stopAck === ack) endStopAck();
+            finish();
+        };
+        ack.waiters.add(finish);
+        waitTimer = setTimeout(giveUp, Math.max(0, maxMs));
+    });
+}
+
+function stopReportWatchdog() {
+    if (reportTimer) clearTimeout(reportTimer);
+    reportTimer = null;
+    reportRemaining = REPORT_TIMEOUT_MS;
+}
+
+function pauseReportWatchdog() {
+    if (!reportTimer) return;
+    clearTimeout(reportTimer);
+    reportTimer = null;
+    reportRemaining = Math.max(0, reportRemaining - (Date.now() - reportArmedAt));
+}
+
+function armReportWatchdog(packet) {
+    stopReportWatchdog();
+    if (!packet || !packet.gapless || noReports) return;
+    reportArmedAt = Date.now();
+    reportTimer = setTimeout(onReportTimeout, reportRemaining);
+}
+
+function resumeReportWatchdog() {
+    if (reportTimer || !packetInFlight || !activePacket || !activePacket.gapless || noReports || activePacket.sawReport) return;
+    if (reportRemaining <= 0) {
+        onReportTimeout();
+        return;
     }
+    reportArmedAt = Date.now();
+    reportTimer = setTimeout(onReportTimeout, reportRemaining);
+}
 
-    let sequence = activeDrillParams; 
-    if (activeDrillRandom) {
-        sequence = [...activeDrillParams]; 
+/**
+ * The gapless packet has been playing ~10 s and has not told us a single ball
+ * went out. That firmware sends no reports: stop this packet and carry on with
+ * one packet per round from here. The stopped packet's own DONE is a stop
+ * acknowledgement and is swallowed; the rounds are counted from the following
+ * packets' DONE (planned throws), so nothing hangs on zero balls.
+ */
+function onReportTimeout() {
+    reportTimer = null;
+    const packet = activePacket;
+    if (!packet || !packet.gapless || packet.sawReport || noReports) return;
+    if (!packetInFlight || !isRunning || isPaused) return;
+    noReports = true;
+    log('Robot sends no ball reports; continuing one packet per round');
+    sendStopCommand();
+    if (activeConfig.mode === 'time' && workTimeUp) return;
+    if (activeConfig.mode === 'reps' && setRoundsDone >= targetCount) {
+        endWorkSet();
+        return;
+    }
+    startNonGaplessRound();
+}
+
+function countThrownBalls(delta) {
+    const n = Math.max(0, Math.floor(Number(delta) || 0));
+    if (!n) return;
+    appStats.balls += n;
+    ballsPlayed += n;
+    localStorage.setItem('nova_stats', JSON.stringify(appStats));
+    noteSessionBalls(n);
+    updateStatsUI();
+    // A late report after the finished card is up still belongs on that card.
+    if (runState === 'finished' || (runState === 'lost' && lostKeptTotal)) {
+        setDisplay(String(ballsPlayed), 'reps');
+        setUnit('run.unitBalls', ballsPlayed);
+    }
+}
+
+function countPlannedPacket(packet) {
+    if (!packet || packet.zeroCounted) return;
+    packet.zeroCounted = true;
+    if (packet.plannedThrows > 0) countThrownBalls(packet.plannedThrows);
+}
+
+/**
+ * One freshly drawn pass through the drill: shuffle if asked, choose one
+ * variant per step, pass every ball through the playback funnel and the
+ * scatter walk, and pack it. Shared by the runner and the gapless changes.
+ */
+function drawRound() {
+    let sequence = activeDrillParams;
+    if (activeDrillRandom && sequence.length > 1) {
+        sequence = [...activeDrillParams];
         for (let i = sequence.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [sequence[i], sequence[j]] = [sequence[j], sequence[i]];
@@ -748,7 +932,7 @@ async function runIteration() {
             const maxDrop = currentDrop + scatter;
             const span = maxDrop - minDrop;
             const steps = Math.floor(span / 0.5);
-            
+
             if (steps > 0) {
                 const randomStep = Math.floor(Math.random() * (steps + 1));
                 let newDrop = minDrop + (randomStep * 0.5);
@@ -758,46 +942,324 @@ async function runIteration() {
             }
         }
 
-        log(`TX Ball ${i+1}: ${tempBall.join(' ')}`);
+        log(`TX Ball ${i + 1}: ${tempBall.join(' ')}`);
         balls.push(packBall(...tempBall));
     });
+    return balls;
+}
 
-    // --- FIX: Only increment BALLS here ---
-    appStats.balls += balls.length;
-    ballsPlayed += balls.length;
-    localStorage.setItem('nova_stats', JSON.stringify(appStats));
-    noteSessionBalls(balls.length); // ...and in the training history
-    updateStatsUI();
-    // --------------------------------------
+/**
+ * True when the next repetition is not guaranteed to be the same balls:
+ * varied order, a step with variants, or scatter. A static drill can let the
+ * robot repeat the same packet without a 0x84 at all.
+ */
+function isDynamicDrill() {
+    if (!activeDrillParams) return false;
+    if (activeDrillRandom && activeDrillParams.length > 1) return true;
+    return activeDrillParams.some(step =>
+        Array.isArray(step) && (step.length > 1 ||
+            step.some(ball => (Number(ball && ball[10]) || 0) > 0))
+    );
+}
 
-    const packet = buildPacket(balls);
+function sendChangePacket(balls) {
+    if (!bleState.writeChar) return;
+    try {
+        sendPacket(buildChange(balls)).catch(e => log('Change packet not sent: ' + e));
+    } catch (e) {
+        log('Change packet not sent: ' + e);
+    }
+}
+
+/** Send one packet through the queue, waiting out a recent stop's DONE first. */
+async function transmit(packet, bytes) {
+    const generation = runGeneration;
+    if (stopAck) await waitForStopAck(STOP_ACK_WAIT_MS);
+    if (generation !== runGeneration || !isRunning) return;
+    if (isPaused) {
+        pendingTransmit = { packet, bytes };
+        return;
+    }
+    if (activeConfig.mode === 'time' && workTimeUp) return;
+
+    activePacket = packet;
+    packetInFlight = true;
+    doneWhilePaused = false;
+    pauseSentForPacket = false;
+    pendingChangeBalls = null;
+    armReportWatchdog(packet);
+
     // A dropped link rejects here. The `robot-link-lost` event is what turns
     // that into a terminal state; this await must not become an unhandled
     // rejection on the way there.
     try {
-        await sendPacket(packet);
+        await sendPacket(bytes);
     } catch (e) {
         log('TX skipped: ' + e);
     }
 }
 
-// Callback from bluetooth.js when robot finishes
-export function handleDone() {
-    if(!isRunning) return;
-    
-    if (activeConfig.mode === 'reps' && currentCount >= targetCount) {
-        // The set is over, not necessarily the run: `endWorkSet()` consults
-        // the schedule and either rests or finishes.
+function sendStopCommand() {
+    if (!bleState.writeChar) return;
+    if (packetInFlight) {
+        packetInFlight = false;
+        stopReportWatchdog();
+        beginStopAck();
+    }
+    try {
+        sendPacket(buildCommand('stop')).catch(e => log('Stop packet not sent: ' + e));
+    } catch (e) {
+        log('Stop packet not sent: ' + e);
+    }
+}
+
+function paintRoundsProgress(completedRounds) {
+    if (activeConfig.mode !== 'reps') return;
+    const completed = Math.max(0, Math.min(targetCount, completedRounds));
+    const remaining = Math.max(0, targetCount - completed);
+    setDisplay(String(remaining), 'reps');
+    setUnit('run.unitSeries', remaining);
+    if (ui.progress) ui.progress.style.strokeDashoffset = 565 * Math.min(1, completed / Math.max(1, targetCount));
+}
+
+/** A whole round split into <=9-ball packets, played one after another on DONE. */
+function startNonGaplessRound() {
+    if (!isRunning || isPaused || !activeDrillParams) return;
+    if (activeConfig.mode === 'time' && workTimeUp) return;
+    if (activeConfig.mode === 'reps' && setRoundsDone >= targetCount) {
         endWorkSet();
         return;
     }
-    
-    const pauseMs = Math.max(0, Number(activeConfig.pause) || 0) * 1000;
+    paintRoundsProgress(setRoundsDone);
+    roundChunks = splitPackets(drawRound(), MAX_BALLS_PER_PACKET);
+    chunkIndex = 0;
+    if (!roundChunks.length) return;
+    sendNextChunk();
+}
 
-    if (!isPaused) {
-         pauseTimer = setTimeout(() => { 
-             if(isRunning && !isPaused) runIteration(); 
-         }, pauseMs);
+function sendNextChunk() {
+    if (!isRunning || !roundChunks.length) return;
+    const chunk = roundChunks[chunkIndex];
+    const packet = {
+        kind: 'chunk',
+        balls: chunk,
+        mode: 1,
+        reps: 1,
+        lastCount: 0,
+        sawReport: false,
+        lastReportAt: null,
+        plannedThrows: plannedThrows(chunk),
+        zeroCounted: false
+    };
+    transmit(packet, buildPacket(chunk, { mode: 1, repetitions: 1 }));
+}
+
+/** One gapless 0x81 in reps mode, up to 255 repetitions, and its 0x84 changes. */
+function startGaplessRepsPacket() {
+    if (!isRunning || !activeDrillParams) return;
+    const remainingRounds = Math.max(0, targetCount - setRoundsDone);
+    if (remainingRounds <= 0) {
+        endWorkSet();
+        return;
+    }
+    const reps = Math.min(255, remainingRounds);
+    const balls = drawRound();
+    const throws = Math.max(1, plannedThrows(balls));
+    paintRoundsProgress(setRoundsDone);
+    const packet = {
+        kind: 'gapless',
+        gapless: true,
+        balls,
+        mode: 1,
+        reps,
+        dynamic: isDynamicDrill(),
+        roundThrows: throws,
+        roundOffset: setRoundsDone,
+        cumulativeEnd: throws,
+        repsSeen: 0,
+        lastCount: 0,
+        sawReport: false,
+        lastReportAt: null,
+        plannedThrows: throws * reps,
+        zeroCounted: false
+    };
+    transmit(packet, buildPacket(balls, { mode: 1, repetitions: reps }));
+}
+
+/** One endless 0x81 in time mode; the clock's stop ends it. */
+function startGaplessEndless() {
+    if (!isRunning || !activeDrillParams) return;
+    if (activeConfig.mode === 'time' && workTimeUp) return;
+    const balls = drawRound();
+    const throws = Math.max(1, plannedThrows(balls));
+    const packet = {
+        kind: 'gapless-endless',
+        gapless: true,
+        balls,
+        mode: 3,
+        reps: 0,
+        dynamic: isDynamicDrill(),
+        roundThrows: throws,
+        cumulativeEnd: throws,
+        repsSeen: 0,
+        lastCount: 0,
+        sawReport: false,
+        lastReportAt: null,
+        plannedThrows: throws,
+        zeroCounted: false
+    };
+    transmit(packet, buildPacket(balls, { mode: 3, repetitions: 0 }));
+}
+
+function beginSetPlayback() {
+    chunkIndex = 0;
+    roundChunks = [];
+    pendingTransmit = null;
+    gaplessActive = !noReports && activeConfig.pause <= 0 &&
+        activeDrillParams && activeDrillParams.length <= MAX_BALLS_PER_PACKET;
+    if (!gaplessActive) {
+        startNonGaplessRound();
+        return;
+    }
+    if (activeConfig.mode === 'time') startGaplessEndless();
+    else startGaplessRepsPacket();
+}
+
+/**
+ * The packet's normal DONE arrived (not a stop's answer, not while paused).
+ * Count planned throws if the robot sent no reports for it, then advance.
+ */
+function completePacket(packet) {
+    packetInFlight = false;
+    stopReportWatchdog();
+    if (packet && !packet.sawReport) countPlannedPacket(packet);
+    lastPacketLatency = packet && packet.lastReportAt != null
+        ? clamp(Date.now() - packet.lastReportAt, 0, 400)
+        : 100;
+
+    if (!packet) return;
+    if (packet.kind === 'gapless-endless') return;
+    if (packet.kind === 'gapless') {
+        setRoundsDone = packet.roundOffset + packet.reps;
+        if (activeConfig.mode === 'reps') {
+            if (setRoundsDone >= targetCount) {
+                endWorkSet();
+                return;
+            }
+            startGaplessRepsPacket();
+        }
+        return;
+    }
+    if (packet.kind === 'chunk') {
+        if (chunkIndex + 1 < roundChunks.length) {
+            chunkIndex++;
+            sendNextChunk();
+            return;
+        }
+        setRoundsDone += 1;
+        if (activeConfig.mode === 'reps' && setRoundsDone >= targetCount) {
+            endWorkSet();
+            return;
+        }
+        if (activeConfig.mode === 'time' && workTimeUp) return;
+        scheduleNextRound(lastPacketLatency);
+    }
+}
+
+/**
+ * Between rounds: the configured pause is the intended gap between balls,
+ * not between packets, so subtract the robot's measured DONE latency plus
+ * the app's own ~100 ms. Never below zero.
+ */
+function scheduleNextRound(latency) {
+    awaitingNextRound = true;
+    const pauseMs = Math.max(0, Number(activeConfig.pause) || 0) * 1000;
+    const correction = clamp(Number(latency) || 0, 0, 400) + 100;
+    const delay = pauseMs > 0 ? Math.max(0, pauseMs - correction) : 0;
+    if (delay <= 0) {
+        awaitingNextRound = false;
+        if (isRunning && !isPaused && runState === 'running') startNonGaplessRound();
+        return;
+    }
+    clearTimeout(pauseTimer);
+    pauseTimer = setTimeout(() => {
+        pauseTimer = null;
+        if (!awaitingNextRound) return;
+        awaitingNextRound = false;
+        if (isRunning && !isPaused && runState === 'running') startNonGaplessRound();
+    }, delay);
+}
+
+// Callback from bluetooth.js when robot finishes
+export function handleDone() {
+    if (stopAck) {
+        endStopAck();
+        return;
+    }
+    if (testActive) {
+        document.dispatchEvent(new CustomEvent('robot-done'));
+        return;
+    }
+    if (!activeDrillParams || (!isRunning && !packetInFlight)) {
+        // No run playing: the editor's Test drill owns this DONE.
+        document.dispatchEvent(new CustomEvent('robot-done'));
+        return;
+    }
+
+    const packet = activePacket;
+    if (!packet || !packetInFlight) {
+        if (!isRunning) document.dispatchEvent(new CustomEvent('robot-done'));
+        return;
+    }
+
+    if (isPaused) {
+        doneWhilePaused = true;
+        packetInFlight = false;
+        stopReportWatchdog();
+        return;
+    }
+
+    if (packet.kind === 'gapless-endless') {
+        // Endless has no normal finish. A DONE here is a stop's answer (already
+        // swallowed above) or a firmware quirk; never end or advance on it.
+        if (!packet.sawReport) countPlannedPacket(packet);
+        return;
+    }
+
+    completePacket(packet);
+}
+
+/** Ball report from bluetooth.js: cumulative count per packet, and the live round. */
+export function handleBallReport(report) {
+    if (testActive || !report) return;
+    const packet = activePacket;
+    if (!packet) return;
+
+    const count = Math.max(0, Math.floor(Number(report.count) || 0));
+    const prev = Math.max(0, Number(packet.lastCount) || 0);
+    if (count > prev) {
+        packet.lastCount = count;
+        countThrownBalls(count - prev);
+    }
+    packet.sawReport = true;
+    packet.lastReportAt = Date.now();
+    stopReportWatchdog();
+
+    if (packet.kind === 'gapless' && activeConfig.mode === 'reps') {
+        const rep = Math.max(0, Math.floor(Number(report.repetition) || 0));
+        const completed = packet.roundOffset + Math.min(rep, Math.max(0, packet.reps - 1));
+        if (isRunning || runState === 'paused') paintRoundsProgress(completed);
+    }
+
+    if (!packet.gapless || !packet.dynamic || !packetInFlight || stopAck) return;
+    if (count >= packet.cumulativeEnd) {
+        packet.repsSeen = (packet.repsSeen || 0) + 1;
+        const hasNext = packet.kind === 'gapless-endless' || packet.repsSeen < packet.reps;
+        if (!hasNext) return;
+        const nextBalls = drawRound();
+        packet.cumulativeEnd += Math.max(1, plannedThrows(nextBalls));
+        if (isPaused) pendingChangeBalls = nextBalls;
+        else sendChangePacket(nextBalls);
     }
 }
 
@@ -810,11 +1272,51 @@ export function togglePause() {
         applyStateLabels();
         announce('cue.resumed');
 
-        if(activeConfig.mode === 'time') {
-             ui.progress.style.transition = `stroke-dashoffset ${remainingTime}s linear`;
-             ui.progress.style.strokeDashoffset = '565';
+        if (activeConfig.mode === 'time') {
+            ui.progress.style.transition = `stroke-dashoffset ${remainingTime}s linear`;
+            ui.progress.style.strokeDashoffset = '565';
         }
-        runIteration(); 
+        resumeReportWatchdog();
+
+        if (pauseSentForPacket) {
+            pauseSentForPacket = false;
+            if (bleState.writeChar) {
+                sendPacket(buildCommand('continue')).catch(e => log('Continue packet not sent: ' + e));
+            }
+        }
+
+        if (doneWhilePaused) {
+            doneWhilePaused = false;
+            pendingChangeBalls = null;
+            const packet = activePacket;
+            if (packet && packet.kind === 'gapless-endless') {
+                if (!packet.sawReport) countPlannedPacket(packet);
+            } else if (packet) {
+                completePacket(packet);
+            }
+            return;
+        }
+
+        if (pendingTransmit) {
+            const pending = pendingTransmit;
+            pendingTransmit = null;
+            transmit(pending.packet, pending.bytes);
+            return;
+        }
+
+        if (awaitingNextRound) {
+            awaitingNextRound = false;
+            if (!(activeConfig.mode === 'time' && workTimeUp)) startNonGaplessRound();
+            return;
+        }
+
+        if (pendingChangeBalls) {
+            const balls = pendingChangeBalls;
+            pendingChangeBalls = null;
+            sendChangePacket(balls);
+        }
+        // Else the robot continues the packet it paused in: nothing is
+        // replayed, recounted or returned to the start of the drill.
     } else {
         isPaused = true;
         setRunState('paused');
@@ -822,13 +1324,23 @@ export function togglePause() {
         announce('cue.paused');
         clearTimeout(pauseTimer);
         pauseTimer = null;
-        
-        const computedStyle = window.getComputedStyle(ui.progress);
-        const currentOffset = computedStyle.getPropertyValue('stroke-dashoffset');
-        ui.progress.style.transition = 'none';
-        ui.progress.style.strokeDashoffset = currentOffset;
-        
-        if (bleState.writeChar) sendPacket([0x80,1,0,1]).catch(e => log('Pause packet not sent: ' + e));
+        // `awaitingNextRound` stays true if a between-round pause was pending.
+        pauseReportWatchdog();
+
+        if (activeConfig.mode === 'time') {
+            const computedStyle = window.getComputedStyle(ui.progress);
+            const currentOffset = computedStyle.getPropertyValue('stroke-dashoffset');
+            ui.progress.style.transition = 'none';
+            ui.progress.style.strokeDashoffset = currentOffset;
+        }
+
+        if (packetInFlight) {
+            pauseSentForPacket = true;
+            if (bleState.writeChar) {
+                sendPacket(buildCommand('pause')).catch(e => log('Pause packet not sent: ' + e));
+            }
+        }
+        // Paused between packets: only the app timer stops; no robot command.
     }
 }
 
@@ -844,8 +1356,14 @@ function finishRun() {
     if (runState !== 'running' && runState !== 'paused' && runState !== 'rest') return;
 
     clearRunTimers();
+    runGeneration++;
     isRunning = false;
     isPaused = false;
+    awaitingNextRound = false;
+    doneWhilePaused = false;
+    pauseSentForPacket = false;
+    pendingChangeBalls = null;
+    pendingTransmit = null;
     activeDrillParams = null;
     activeDrillRandom = false;
     activeDrillName = null;
@@ -869,7 +1387,7 @@ function finishRun() {
 
     // Time mode ran out while the robot may still be throwing; reps mode was
     // already done. One packet, and a dead link is not an error.
-    if (bleState.writeChar) sendPacket([0x80,1,0,1]).catch(e => log('Stop packet not sent: ' + e));
+    sendStopCommand();
     log("Drill finished: " + ballsPlayed + " balls");
 }
 
@@ -877,9 +1395,16 @@ export function stopRun() {
     const wasOpen = isRunOverlayOpen();
 
     clearRunTimers();
+    runGeneration++;
     isRunning = false;
     isPaused = false;
     lostKeptTotal = false;
+    awaitingNextRound = false;
+    doneWhilePaused = false;
+    pauseSentForPacket = false;
+    pendingChangeBalls = null;
+    pendingTransmit = null;
+    workTimeUp = false;
 
     activeDrillParams = null;
     activeDrillRandom = false;
@@ -902,9 +1427,7 @@ export function stopRun() {
     // The stop command needs a link. After a drop the write channel is gone,
     // and calling sendPacket() anyway rejected - which surfaced as an uncaught
     // promise on every stop.
-    if (bleState.writeChar) {
-        sendPacket([0x80,1,0,1]).catch(e => log('Stop packet not sent: ' + e));
-    }
+    sendStopCommand();
     if (wasOpen) log("Drill Stopped");
 }
 
@@ -929,8 +1452,18 @@ function loseRun() {
     const wasFinished = runState === 'finished';
 
     clearRunTimers();
+    runGeneration++;
+    endStopAck();
     isRunning = false;
     isPaused = false;
+    activePacket = null;
+    packetInFlight = false;
+    awaitingNextRound = false;
+    doneWhilePaused = false;
+    pauseSentForPacket = false;
+    pendingChangeBalls = null;
+    pendingTransmit = null;
+    workTimeUp = false;
     activeDrillParams = null;
     activeDrillRandom = false;
     activeDrillName = null;
@@ -995,22 +1528,12 @@ function clearRunTimers() {
     clearTimeout(pauseTimer); pauseTimer = null;
     clearTimeout(startTimeout); startTimeout = null;
     clearTimeout(finishTimer); finishTimer = null;
+    stopReportWatchdog();
 }
 
 function formatTime(s) {
     const total = Math.max(0, Math.floor(Number(s) || 0));
     return `${Math.floor(total/60)}:${(total%60).toString().padStart(2,'0')}`;
-}
-
-function buildPacket(balls) {
-    const b = new ArrayBuffer(7 + balls.length*24);
-    const v = new DataView(b);
-    v.setUint8(0, 0x81); v.setUint16(1, 4+balls.length*24, true);
-    v.setUint8(3, 1); v.setUint16(4, 1, true); v.setUint8(6, 0);
-    const u = new Uint8Array(b);
-    let off = 7;
-    balls.forEach(ba => { u.set(ba, off); off+=24; });
-    return u;
 }
 
 // --- cross-module events ----------------------------------------------------
@@ -1020,6 +1543,26 @@ function buildPacket(balls) {
 // language switch is the app's own broadcast.
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('robot-link-lost', () => loseRun());
+
+    // A new connection starts with a clean connection-scoped protocol state:
+    // the no-reports flag, any stop's pending DONE, and the packet context.
+    document.addEventListener('connection-changed', (e) => {
+        if (!e.detail || e.detail.phase !== 'ready') return;
+        noReports = false;
+        testActive = false;
+        endStopAck();
+        stopReportWatchdog();
+        activePacket = null;
+        packetInFlight = false;
+        awaitingNextRound = false;
+        doneWhilePaused = false;
+        pauseSentForPacket = false;
+        pendingChangeBalls = null;
+        pendingTransmit = null;
+    });
+
+    document.addEventListener('robot-test-started', () => { testActive = true; });
+    document.addEventListener('robot-test-ended', () => { testActive = false; });
 
     document.addEventListener('locale-changed', () => {
         if (!isRunOverlayOpen()) return;

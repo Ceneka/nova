@@ -5,6 +5,7 @@ import {
 } from './ball.js';
 import { MAX_STEPS_PER_DRILL, getPresetById, buildVariantStep, buildSequenceSteps, buildSingleBall, presetDisplayName } from './presets.js';
 import { sendPacket, packBall, bleState } from './bluetooth.js';
+import { MAX_BALLS_PER_PACKET, buildPacket, splitPackets } from './packets.js';
 import { showToast, clamp, toggleBodyScroll, drillKeyName } from './utils.js';
 import { t, drillDisplayName } from './i18n.js';
 import { uploadDrill } from './cloud.js';
@@ -27,12 +28,71 @@ let selectedSaveCat = 'custom-a';
 // autosave: `tempDrillData` is the only copy of everything typed here.
 let editorDirty = false;
 
+/**
+ * The editor's Test queue. A test is one or more packets (a >9-ball drill is
+ * split evenly like the runner splits it) sent one per robot DONE; it never
+ * touches the run state or the statistics, and is abandoned on a new test, a
+ * run starting, or a link change.
+ */
+let editorTest = null;
+
+/** Drop the Test in progress (if any) and tell the runner reports are normal again. */
+function cancelEditorTest() {
+    if (!editorTest) return;
+    editorTest = null;
+    document.dispatchEvent(new CustomEvent('robot-test-ended'));
+}
+
+/** Send one test packet, then the next on each robot DONE. */
+async function startEditorTest(packets, successToast) {
+    cancelEditorTest();
+    if (!Array.isArray(packets) || packets.length === 0) return;
+    const test = { packets, index: 0 };
+    editorTest = test;
+    document.dispatchEvent(new CustomEvent('robot-test-started'));
+    try {
+        await sendPacket(packets[0]);
+        showToast(successToast);
+    } catch (e) {
+        console.error(e);
+        if (editorTest === test) cancelEditorTest();
+        showToast(t('toast.testFailed'));
+    }
+}
+
+document.addEventListener('robot-done', () => {
+    if (!editorTest) return;
+    const test = editorTest;
+    test.index += 1;
+    if (test.index >= test.packets.length) {
+        cancelEditorTest();
+        return;
+    }
+    sendPacket(test.packets[test.index]).catch((e) => {
+        console.error(e);
+        if (editorTest === test) cancelEditorTest();
+        showToast(t('toast.testFailed'));
+    });
+});
+
+// A run starting, a dropped/changed link, or leaving the editor abandons a
+// test: its later DONE must not feed packets into whatever is on screen then.
+document.addEventListener('run-state-changed', (e) => {
+    const state = e.detail && e.detail.state;
+    if (state && state !== 'closed' && state !== 'finished' && state !== 'lost') cancelEditorTest();
+});
+document.addEventListener('robot-link-lost', () => cancelEditorTest());
+document.addEventListener('connection-changed', (e) => {
+    if (!e.detail || e.detail.phase !== 'ready') cancelEditorTest();
+});
+
 // --- Public Module Functions ---
 
 /** Remember that `tempDrillData` no longer matches what is stored. */
 function markDirty() { editorDirty = true; }
 
 export function openEditor(key) {
+    cancelEditorTest();
     editingDrillKey = key;
     updateTitleDisplay(key);
 
@@ -74,6 +134,7 @@ window.requestCloseEditor = () => {
 };
 
 export function closeEditor() {
+    cancelEditorTest();
     document.getElementById('editor-modal').classList.remove('open');
     // The deleted-ball toast outlives the editor by design, but its Undo does
     // not: closing throws away `tempDrillData`, and a stale action could only
@@ -145,6 +206,15 @@ export function saveDrillChanges() {
 // --- CORE PHYSICS LOGIC ---
 // calculateRPMs / reverseCalculate now live in js/ball.js so the preset engine
 // and the CSV exporter all use one implementation.
+
+/** Active balls in the edited drill: one per step that plays (undefined = active). */
+function activeStepCount(steps) {
+    if (!Array.isArray(steps)) return 0;
+    return steps.filter(step =>
+        Array.isArray(step) && step.length > 0 &&
+        ((step[0][B.ACTIVE] === undefined ? 1 : step[0][B.ACTIVE]) !== 0)
+    ).length;
+}
 
 function syncDrillContext() {
     document.dispatchEvent(new CustomEvent('drill-editor-state', {
@@ -337,6 +407,18 @@ function renderEditor(focusStep = null) {
     if (playback.mirror) contextBits.push(t('label.mirrorShort'));
     context.textContent = contextBits.join(' \u00b7 ');
     modalBody.appendChild(context);
+
+    // One quiet line, only when the round is longer than one packet: the
+    // robot takes 9 balls at a time, so a longer drill has a very short break.
+    // Rebuilt with the card list, which is what every add/remove/toggle does;
+    // field edits leave it untouched.
+    const tooLong = activeStepCount(tempDrillData) > MAX_BALLS_PER_PACKET;
+    const packetNote = document.createElement('p');
+    packetNote.id = 'editor-ball-limit-note';
+    packetNote.className = 'editor-ball-limit-note';
+    if (tooLong) packetNote.textContent = t('editor.packetLimit', { n: MAX_BALLS_PER_PACKET });
+    else packetNote.hidden = true;
+    modalBody.appendChild(packetNote);
 
     tempDrillData.forEach((stepOptions, stepIndex) => {
         const isActive = stepOptions[0][6] === undefined ? 1 : stepOptions[0][6];
@@ -637,7 +719,7 @@ document.addEventListener('connection-changed', () => {
 /**
  * The balls "Test drill" fires: one variant picked at random per step, and the
  * same optional shuffle over the step order the runner applies (runner.js,
- * runIteration). It used to take variant 1 always and ignore the order toggle,
+ * drawRound). It used to take variant 1 always and ignore the order toggle,
  * so testing a variant drill proved one variant in fixed order. Inactive steps
  * are skipped. Pure apart from Math.random, which is why the suite can stub it.
  */
@@ -1062,7 +1144,7 @@ function ballForRobot(ball) {
 
 /**
  * The scatter walk, applied AFTER `ballForRobot()` - the same order, and the
- * same walk, as `runIteration()` in runner.js: a scattered ball is played at a
+ * same walk, as `drawRound()` in runner.js: a scattered ball is played at a
  * random drop inside `drop ± scatter`, in half-unit steps, and the table's ±10
  * is still the limit.
  *
@@ -1087,17 +1169,10 @@ function walkedScatter(ball) {
 
 window.handleTestBall = async (stepIdx, optIdx) => {
     if (!bleState.isConnected) { showToast(t('toast.notConnected')); return; }
+    if (!tempDrillData || !tempDrillData[stepIdx] || !tempDrillData[stepIdx][optIdx]) return;
     const d = walkedScatter(ballForRobot(tempDrillData[stepIdx][optIdx]));
-    const ballData = packBall(d[0], d[1], d[2], d[3], d[4], 1); 
-    const buffer = new ArrayBuffer(31); 
-    const view = new DataView(buffer);
-    view.setUint8(0, 0x81); view.setUint16(1, 28, true); 
-    view.setUint8(3, 1);
-    view.setUint16(4, 1, true); 
-    view.setUint8(6, 0);
-    new Uint8Array(buffer).set(ballData, 7);
-    try { await sendPacket(new Uint8Array(buffer)); showToast(t('toast.testBallFired')); } 
-    catch (e) { console.error(e); showToast(t('toast.testFailed')); }
+    const packed = packBall(d[0], d[1], d[2], d[3], d[4], 1);
+    await startEditorTest([buildPacket([packed], { mode: 1, repetitions: 1 })], t('toast.testBallFired'));
 };
 
 window.handleTestCombo = async () => {
@@ -1106,7 +1181,7 @@ window.handleTestCombo = async () => {
 
     // The drill you are about to play, not variant 1 in stored order: one
     // random variant per step, and the same shuffle the runner applies when
-    // the order toggle is on (runner.js, runIteration).
+    // the order toggle is on (runner.js, drawRound).
     const chk = document.getElementById('chk-drill-random');
     const chosenBalls = stepsForTest(tempDrillData, !!(chk && chk.checked));
 
@@ -1116,18 +1191,11 @@ window.handleTestCombo = async () => {
         balls.push(packBall(d[0], d[1], d[2], d[3], d[4], 1));
     });
     if (balls.length === 0) { showToast(t('toast.noActiveBalls')); return; }
-    const totalLen = 7 + (balls.length * 24);
-    const buffer = new ArrayBuffer(totalLen);
-    const view = new DataView(buffer);
-    const uint8 = new Uint8Array(buffer);
-    view.setUint8(0, 0x81); view.setUint16(1, 4 + (balls.length * 24), true); 
-    view.setUint8(3, 1);
-    view.setUint16(4, 1, true); 
-    view.setUint8(6, 0);
-    let offset = 7;
-    balls.forEach(b => { uint8.set(b, offset); offset += 24; });
-    try { await sendPacket(uint8); showToast(t('toast.testingDrill')); } 
-    catch (e) { console.error(e); showToast(t('toast.testFailed')); }
+    // The robot takes 9 balls at a time: split a longer drill exactly like the
+    // runner does and send the next packet on each DONE.
+    const packets = splitPackets(balls, MAX_BALLS_PER_PACKET)
+        .map(chunk => buildPacket(chunk, { mode: 1, repetitions: 1 }));
+    await startEditorTest(packets, t('toast.testingDrill'));
 };
 
 window.handleShareDrill = async () => {

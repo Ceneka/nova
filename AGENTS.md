@@ -55,6 +55,7 @@ v2/                 THE APP. Nothing outside this directory is part of it.
   icons/              PWA icon set; *.svg are the sources for tools/make-icons.sh
   js/
     main.js           entry point (loaded by index.html); wires window.* bindings
+    packets.js        wire format: 0x81/0x84, split, reports, DONE  <- read this
     state.js          app state + localStorage + drill CSV import/export
     constants.js      factory drills, physics constants, BLE identifiers
     ball.js           the ball array: layout, RPM maths, limits   <- read this
@@ -76,7 +77,7 @@ v2/                 THE APP. Nothing outside this directory is part of it.
     changelogUi.js    the What's new screen, opened from About
     rowDrag.js        reordering rows by the grip: finger, mouse, arrow keys
     favourites.js     the editor star and the cross-category Favourites view
-    bluetooth.js      Web Bluetooth + the wire packet format
+    bluetooth.js      Web Bluetooth transport; packets.js owns the bytes
     cloud.js          share-code upload/download
     account.js        sign-in (redirect + PKCE) and authenticated fetch
     sync.js           cloud backup: which keys travel, and which never do
@@ -1577,7 +1578,7 @@ becomes two columns - number left, buttons right - because the old card measured
 **The units are honest, not decoration.** In reps mode the number counts
 repetitions of the whole sequence, not balls: one step of a five-ball drill is
 five balls and one "round". Time mode is `mm:ss`, and the end card shows the
-number of balls actually sent.
+number of balls the robot actually reported throwing.
 
 **"Round" and "set" are two numbers on the screen at once, and Spanish said the
 same word for both.** The unit under the count is `run.unitSeries` and the
@@ -1649,15 +1650,72 @@ Three things about that state are easy to undo:
   to lose to a 190px floor) and the padding around it. **No label shrinks**:
   the 0.95rem floor is the reason the ring gives way instead.
 
+**The robot is fed in packets, and the common case is one gapless packet.**
+`js/packets.js` is the pure wire format: a `0x81` packet has mode 1 (play a
+repetition count 1..255) or mode 3 (endless) and up to **9** ball entries; a
+`0x84` replaces the balls for the next repetition; a 4-byte `80 01 00 0N` is
+stop/pause/continue. When pause is 0 and the drill has at most 9 active steps:
+
+- **reps mode** sends one `0x81` mode 1 with `min(255, rounds left)`; a run
+  longer than 255 continues with another packet on DONE.
+- **time mode** sends one `0x81` mode 3 endless; the set/finish stop ends it.
+- **a static drill** (no random order with >1 step, no step with >1 variant, no
+  scatter) lets the robot repeat the packet. **A dynamic drill** sends `0x84`
+  with a freshly drawn round (fresh shuffle, variants, scatter) after the last
+  ball of each repetition - the report's packet-cumulative count reaching the
+  sum of that round's ball reps (minimum 1) - except after the packet's last
+  repetition. `drawRound()` is the one round-drawing function, still through
+  `playbackBall()`/`activePlayback` and the scatter walk.
+
+**Everything else plays one packet per round, or splits the round.** Pause > 0
+uses one packet per round and corrects the configured pause by the measured
+last-report-to-DONE delay (clamped 0..400 ms, default 100) + 100 ms, never below
+0. More than 9 active steps are **not refused**: `splitPackets()` splits each
+round into consecutive packets of at most 9, as even as possible (`10 -> 5+5`,
+`19 -> 7+6+6`), each sent on the previous DONE with no added pause; the
+configured pause still applies only between rounds. These drills are not
+gapless (the robot restarts each packet) and that is accepted. The editor keeps
+its 20-step cap; its Test drill uses the same builder and split, never counts
+in the statistics or starts/ends a run, and is abandoned if a run starts, the
+link drops, or another test begins. More than 9 active balls in the editor show
+one quiet line (`editor.packetLimit`, not a tooltip) saying the robot takes 9 at
+a time; adding/removing/toggling rebuilds the card list with it, field edits
+leave it and its node untouched.
+
+**Pause is native, and a stop has its own DONE.** PAUSE while a packet is in
+flight sends `80 01 00 02`; RESUME sends `80 01 00 03` and nothing is replayed
+or recounted. Between packets only the app timer stops; RESUME sends the next
+packet. A DONE arriving while paused is remembered and processed on RESUME. A
+stop sent while a packet was in flight is answered by a MSG_DONE: that DONE is
+swallowed inside a ~1.5 s window so it can never end or advance the next
+packet, and a new packet wanted inside the window (skip rest, quick REPEAT +
+START NOW) waits for it, max 1.2 s, before sending. Ball reports arriving in
+that window for the stopped packet still count.
+
+**Ball counts come from reports, not from what was queued.** Every 11-byte ball
+report carries the packet-cumulative throw count and the 0-based repetition
+index in the packet. `handleBallReport()` adds the count delta to
+`appStats.balls`, `ballsPlayed` and `noteSessionBalls()`, updates the footer,
+and redraws a finished card if a late report lands; the remaining-rounds number,
+`run.unitSeries` and the ring follow the reported repetition index. The old
+up-front `balls.length` count is gone. If DONE arrives for a packet with zero
+reports, its planned throws are counted instead (each ball's reps, minimum 1,
+times the packet's repetitions), so a DONE-only robot never ends on 0 balls. If
+a gapless packet gets no report for ~10 s of active time (paused time does not
+count; `setReportTimeout()` is the seam), the connection is marked "no reports"
+(resets on ready), the packet is stopped, and the run continues one packet per
+round; the stopped packet's stop DONE is swallowed.
+
 **A rest only falls on a packet boundary.** The robot owns the repetitions
 inside one packet, so "rest after 20 balls" is really "rest after the rounds in
-`Count`": the app stops sending and waits, and `Count` is the granularity. In
-reps mode the robot's own "done" is the boundary and nothing is sent. In time
-mode the clock can land inside a packet, so one stop packet is sent at the
-work→rest boundary - never during the rest itself. The rest countdown does not
-drive the progress ring: a ring draining over a rest is exactly what a finished
-drill looks like. The screen lock stays held through the rest; only `stopRun()`
-gives it back.
+`Count`": the app stops sending and waits, and `Count` is the granularity. With
+a gapless packet a reps set is one packet (up to 255 rounds), so its rest comes
+after that packet's DONE; time mode ends its endless (or per-round) packet with
+a stop at the work→rest boundary, never during the rest itself. A split drill
+finishes the round's last packet before the pause/rest. The rest countdown does
+not drive the progress ring: a ring draining over a rest is exactly what a
+finished drill looks like. The screen lock stays held through the rest; only
+`stopRun()` gives it back.
 
 A run of sets is **one** drill in the training history (`noteSessionDrill()`
 fires once, in `beginDrillExecution()`, not per set) with every set's balls
@@ -1961,11 +2019,13 @@ Rules that have bitten people before:
 - **`Test drill` is the drill you are about to play.** It goes through
   `stepsForTest()`, which draws one variant per step at random and applies the
   same Fisher-Yates shuffle the runner does when the order toggle is on
-  (`runner.js`, `runIteration`). It used to fire variant 1 in stored order,
+  (`runner.js`, `drawRound`). It used to fire variant 1 in stored order,
   which proved the one thing the user already knew. The order toggle is called
   `Random order` / `Orden aleatorio` because the variants are random either
   way; its checkbox is visually hidden, not `display:none`, or it would leave
-  the tab order.
+  the tab order. A Test longer than 9 steps splits with `packets.js` and sends
+  the next packet on DONE; the quiet `#editor-ball-limit-note` line appears
+  above 9 active balls (rebuilt on add/remove/toggle, not on field edits).
 - **Both Test controls are disabled without a robot and the reason is a line of
   text** (`editor.connectToTest`), not a title: the per-ball one already was
   disabled, the footer one used to answer with a toast, and a dim button on a
@@ -2556,8 +2616,9 @@ regression, a half-translated dictionary, and a settings group that renders
 empty — none of which breaks a page load, and therefore none of which
 anything else would see. Keep them.
 
-`node --test tests/*.test.mjs` (nine suites - the changelog, the preset engine, the playback
-funnel that turns a stored ball into a packet, the sets/rest schedule, training
+`node --test tests/*.test.mjs` (ten suites - the changelog, the preset engine, the playback
+funnel that turns a stored ball into a packet, the wire packets/reports/split,
+the sets/rest schedule, training
 history, favourites, the assistant's core, the model tier against a fake
 endpoint, and the account / backup invariants; the live counterpart is
 `tools/live-check.mjs`) and the browser checks in `tests/integration.html`.
@@ -2577,13 +2638,13 @@ belong on somebody else's *server* either.
 ## Tests
 
 ```bash
-node --test tests/*.test.mjs            # 203 unit tests, no dependencies
+node --test tests/*.test.mjs            # 214 unit tests, no dependencies
 # or, both gates plus the browser suite, in one command:
 tools/run-checks.sh
 PORT=8361 tools/run-checks.sh           # default 8123; see below
 ```
 
-Browser integration (1246 checks, needs the HTTP server above):
+Browser integration (1329 checks, needs the HTTP server above):
 
 ```bash
 google-chrome --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
@@ -2714,6 +2775,27 @@ greets *while* `startNotifications()` is still pending, then walks the
 auth handshake. It covers the happy path, the connect/handshake watchdogs, a
 dismissed picker, a GATT failure, a device missing the write channel, and
 rapid double-taps.
+
+The same fake can run a simulated player (`simulatePlayer: true`): it parses
+`0x81`/`0x84`, throws each ball `reps` times with a report after every throw,
+obeys `80 01 00 01/02/03` (a stop is answered with MSG_DONE, optionally after
+one extra report), and can simulate silent firmware (`playerReports: false`).
+Other options check upper-case characteristic UUIDs, notification DataViews
+with a byteOffset/byteLength slice, and `writeMode` for the write-method
+preference. `runner.js` exposes `setReportTimeout()` as the seam for the 10 s
+no-report fallback so the tests do not wait 10 s.
+
+**Transport rules.** Characteristic UUIDs are compared case-insensitively
+(iOS/Bluefy reports upper case); `onNotify()` reads only the DataView's
+`byteOffset`/`byteLength`; ball reports are parsed by `packets.js` and handed to
+`runner.handleBallReport()`; `MSG_DONE` is matched byte-aligned (never a nibble
+substring). `sendPacket()` prefers `writeValueWithResponse` when
+`properties.write`, else `writeValueWithoutResponse` when
+`properties.writeWithoutResponse`, else `writeValue`, keeping the self-healing
+queue. On iOS only (iPhone/iPad/iPod UA, or MacIntel with `maxTouchPoints > 1`)
+`linkDevice()` waits 300 ms after `startNotifications()` before sending `0x07`,
+and only does so if still in the `handshake` state; every other platform keeps
+the immediate order.
 
 The fake also answers `getDevices()`, carries an `id`, and can hang the picker
 or refuse `watchAdvertisements()` - that is how the reconnect path is checked:

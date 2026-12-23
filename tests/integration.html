@@ -4044,6 +4044,24 @@ function installFakeRobot({ replyToHandshake = true, serialOnSubscribe = true,
                             pickerError = null, pickerHangs = false,
                             replyToDrill = false, id = 'nova-test-id',
                             getDevices = null, advertise = null,
+                            // iOS/Bluefy reports upper-case UUIDs; our match must
+                            // still find the characteristics.
+                            upperCaseUuids = false,
+                            // 'withResponse' or 'withoutResponse' adds that write
+                            // method and its property, to check sendPacket's choice.
+                            writeMode = null,
+                            // A simulated player parses 0x81/0x84, throws balls
+                            // with reports, obeys pause/continue/stop and answers
+                            // stop with MSG_DONE. Options shape its timing/behaviour.
+                            simulatePlayer = false,
+                            playerReports = true,
+                            playerBallMs = 5,
+                            playerDoneMs = 5,
+                            playerStopAckMs = 5,
+                            playerStopExtraReport = false,
+                            // Wrap every notification in a larger buffer and hand
+                            // out only a DataView offset/length slice.
+                            notifyByteOffset = 0,
                             // Real Chrome delivers `gattserverdisconnected` from
                             // a QUEUED task, not inside disconnect(). The default
                             // keeps the old synchronous shape so existing checks
@@ -4051,35 +4069,196 @@ function installFakeRobot({ replyToHandshake = true, serialOnSubscribe = true,
                             // async one, which is the timing that found the bug.
                             asyncDisconnect = false } = {}) {
     const notifyHandlers = [];
-    const fire = (bytes) => notifyHandlers.forEach(h => h({ target: { value: new DataView(bytes) } }));
+    const fire = (data) => {
+        const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+        if (notifyByteOffset > 0) {
+            const backing = new Uint8Array(notifyByteOffset + bytes.length + 5);
+            backing.fill(0xaa);
+            backing.set(bytes, notifyByteOffset);
+            const value = new DataView(backing.buffer, notifyByteOffset, bytes.length);
+            notifyHandlers.forEach(h => h({ target: { value } }));
+        } else {
+            const value = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            notifyHandlers.forEach(h => h({ target: { value } }));
+        }
+    };
     // Every packet the app writes, so a test can prove that a repeated run
     // really played the same balls rather than merely reopening the overlay.
     const writes = [];
+    const writeTimes = [];
+    const methodsUsed = [];
     const DONE_BYTES = new Uint8Array(MSG_DONE.match(/../g).map(h => parseInt(h, 16)));
 
+    // --- the simulated player ------------------------------------------------
+    const player = {
+        playing: false, paused: false, timer: null, doneTimer: null, stopTimer: null,
+        entries: [], pendingBalls: null, mode: 1, reps: 1,
+        repIndex: 0, threw: 0, entryIndex: 0, entryThrow: 0, startedAt: 0
+    };
+    const parsePlayerBalls = (bytes, offset, count) => {
+        const list = [];
+        for (let i = 0; i < count; i++) {
+            const ball = new Uint8Array(24);
+            ball.set(bytes.slice(offset + i * 24, offset + (i + 1) * 24));
+            list.push(ball);
+        }
+        return list;
+    };
+    const reportBuffer = (repetition, count, position = 8) => {
+        const bytes = new Uint8Array(11);
+        const dv = new DataView(bytes.buffer);
+        bytes.set([0x00, 0x05, 0x07, 0x00]);
+        dv.setUint16(4, Math.floor((Date.now() - player.startedAt) / 1000) || 0, true);
+        dv.setUint16(6, repetition, true);
+        dv.setUint16(8, count, true);
+        bytes[10] = position;
+        return bytes;
+    };
+    const playerEntryReps = (entry) =>
+        Math.max(1, Math.floor(new DataView(entry.buffer, entry.byteOffset, entry.byteLength).getUint32(20, true) || 0));
+    const clearPlayerTimers = () => {
+        if (player.timer) clearTimeout(player.timer);
+        if (player.doneTimer) clearTimeout(player.doneTimer);
+        if (player.stopTimer) clearTimeout(player.stopTimer);
+        player.timer = null;
+        player.doneTimer = null;
+        player.stopTimer = null;
+    };
+    const playerSchedule = () => {
+        if (!player.playing || player.paused) return;
+        if (player.timer) clearTimeout(player.timer);
+        player.timer = setTimeout(playerThrow, playerBallMs);
+    };
+    const playerFinish = () => {
+        player.playing = false;
+        player.paused = false;
+        if (player.timer) clearTimeout(player.timer);
+        player.timer = null;
+        player.doneTimer = setTimeout(() => {
+            player.doneTimer = null;
+            fire(DONE_BYTES);
+        }, playerDoneMs);
+    };
+    const playerThrow = () => {
+        player.timer = null;
+        if (!player.playing || player.paused) return;
+        // A 0x84 that arrived after the last ball replaces the NEXT repetition.
+        if (player.entryIndex === 0 && player.entryThrow === 0 && player.pendingBalls) {
+            player.entries = player.pendingBalls;
+            player.pendingBalls = null;
+        }
+        if (!player.entries.length) return playerFinish();
+        const entry = player.entries[player.entryIndex];
+        player.entryThrow += 1;
+        player.threw += 1;
+        if (playerReports) fire(reportBuffer(player.repIndex, player.threw));
+        if (player.entryThrow >= playerEntryReps(entry)) {
+            player.entryThrow = 0;
+            player.entryIndex += 1;
+            if (player.entryIndex >= player.entries.length) {
+                player.entryIndex = 0;
+                if (player.mode !== 3 && player.repIndex + 1 >= player.reps) {
+                    playerFinish();
+                    return;
+                }
+                player.repIndex += 1;
+            }
+        }
+        playerSchedule();
+    };
+    const playerWrite = (bytes) => {
+        if (bytes[0] === 0x81) {
+            const length = bytes[1] | (bytes[2] << 8);
+            const count = Math.max(0, Math.floor((length - 4) / 24));
+            clearPlayerTimers();
+            player.entries = parsePlayerBalls(bytes, 7, count);
+            player.pendingBalls = null;
+            player.mode = bytes[3] === 3 ? 3 : 1;
+            player.reps = player.mode === 3 ? Infinity : Math.max(1, bytes[4] || 1);
+            player.repIndex = 0;
+            player.threw = 0;
+            player.entryIndex = 0;
+            player.entryThrow = 0;
+            player.startedAt = Date.now();
+            player.playing = true;
+            player.paused = false;
+            playerSchedule();
+        } else if (bytes[0] === 0x84) {
+            const length = bytes[1] | (bytes[2] << 8);
+            const count = Math.max(0, Math.floor(length / 24));
+            player.pendingBalls = parsePlayerBalls(bytes, 3, count);
+        } else if (bytes[0] === 0x80 && bytes[1] === 1 && bytes[2] === 0) {
+            const code = bytes[3];
+            if (code === 1) {
+                const wasPlaying = player.playing;
+                clearPlayerTimers();
+                player.playing = false;
+                player.paused = false;
+                if (playerStopExtraReport && wasPlaying) {
+                    player.threw += 1;
+                    if (playerReports) fire(reportBuffer(player.repIndex, player.threw));
+                }
+                // The robot always answers a stop with MSG_DONE.
+                if (player.stopTimer) clearTimeout(player.stopTimer);
+                player.stopTimer = setTimeout(() => {
+                    player.stopTimer = null;
+                    fire(DONE_BYTES);
+                }, playerStopAckMs);
+            } else if (code === 2) {
+                if (player.playing) {
+                    player.paused = true;
+                    if (player.timer) clearTimeout(player.timer);
+                    player.timer = null;
+                }
+            } else if (code === 3) {
+                if (player.playing && player.paused) {
+                    player.paused = false;
+                    playerSchedule();
+                }
+            }
+        }
+    };
+
+    const noteUuid = (lower) => upperCaseUuids ? lower.toUpperCase() : lower;
     const notifyChar = {
-        uuid: '02f00000-0000-0000-0000-00000000ff02',
+        uuid: noteUuid('02f00000-0000-0000-0000-00000000ff02'),
         addEventListener: (t, fn) => { if (t === 'characteristicvaluechanged') notifyHandlers.push(fn); },
         // Fires the serial BEFORE resolving, which is the race the old code lost.
         startNotifications: () => new Promise(resolve => {
             setTimeout(() => {
-                if (serialOnSubscribe) fire(new TextEncoder().encode(SERIAL_TEXT).buffer);
+                if (serialOnSubscribe) fire(new TextEncoder().encode(SERIAL_TEXT));
                 resolve(true);
             }, 0);
         })
     };
-    const writeChar = {
-        uuid: '02f00000-0000-0000-0000-00000000ff01',
-        addEventListener: () => {},
-        writeValue: async (arr) => {
-            const bytes = Array.from(arr || []);
-            writes.push(bytes);
-            if (replyToHandshake) setTimeout(() => fire(new Uint8Array([0]).buffer), 0);
-            // A robot that answers a drill packet with MSG_DONE, so a run can
-            // advance without the hardware.
-            if (replyToDrill && bytes[0] === 0x81) setTimeout(() => fire(DONE_BYTES.buffer), 20);
-        }
+    const handleWrite = async (arr) => {
+        const bytes = Array.from(arr || []);
+        writes.push(bytes);
+        writeTimes.push(Date.now());
+        if (replyToHandshake) setTimeout(() => fire(new Uint8Array([0]).buffer), 0);
+        // A robot that answers a drill packet with MSG_DONE, so a run can
+        // advance without the hardware.
+        if (replyToDrill && bytes[0] === 0x81) setTimeout(() => fire(DONE_BYTES), 20);
+        if (simulatePlayer) playerWrite(bytes);
     };
+    const writeChar = {
+        uuid: noteUuid('02f00000-0000-0000-0000-00000000ff01'),
+        addEventListener: () => {},
+        writeValue: (arr) => { methodsUsed.push('writeValue'); return handleWrite(arr); }
+    };
+    if (writeMode) {
+        writeChar.properties = writeMode === 'withResponse'
+            ? { write: true, writeWithoutResponse: true }
+            : { write: false, writeWithoutResponse: true };
+        writeChar.writeValueWithResponse = (arr) => {
+            methodsUsed.push('writeValueWithResponse');
+            return handleWrite(arr);
+        };
+        writeChar.writeValueWithoutResponse = (arr) => {
+            methodsUsed.push('writeValueWithoutResponse');
+            return handleWrite(arr);
+        };
+    }
 
     // A device carries two kinds of listener: the disconnect event, and the
     // advertisement the reconnect path listens for.
@@ -4093,7 +4272,17 @@ function installFakeRobot({ replyToHandshake = true, serialOnSubscribe = true,
         // this run wrote (HEAD's run checks compare them), and the id the
         // reconnect path looks for in getDevices().
         writes,
+        writeTimes,
+        methodsUsed,
+        player,
         id,
+        emitBallReport: (repetition, count, position = 8) => fire(reportBuffer(repetition, count, position)),
+        emitDone: () => fire(DONE_BYTES),
+        stopPlayer: () => {
+            clearPlayerTimers();
+            player.playing = false;
+            player.paused = false;
+        },
         // One listener map serves both callers, through `on`/`off`: the
         // disconnect event bluetooth.js tears down on, and the advertisement a
         // reconnect waits for. A handler list per type is what lets
@@ -4372,7 +4561,8 @@ ok('and the robot did not advance while paused',
    document.getElementById('run-display').textContent);
 
 RUN.togglePause();
-ok('resuming runs again', RUN.getRunState() === 'running', RUN.getRunState());
+ok('resuming runs the DONE remembered while paused, so the two-round packet finishes',
+   RUN.getRunState() === 'finished', RUN.getRunState());
 await sleep(200);
 
 eq('the finished card is held after the last ball', RUN.getRunState(), 'finished', RUN.getRunState());
@@ -4392,7 +4582,8 @@ eq('with the same drill in the header', document.getElementById('run-drill').tex
 RUN.skipCountdown();
 await sleep(200);
 const allPackets = runRobot.writes.filter(w => w[0] === 0x81).map(w => w.join(','));
-eq('and replays the identical steps', allPackets.slice(2), firstRunPackets, `${allPackets.length} packets`);
+eq('and replays the identical steps', allPackets.slice(firstRunPackets.length), firstRunPackets,
+   `${allPackets.length} packets`);
 
 // A factory drill is three hand-tuned stored levels, so `resolveDrillLevel()`
 // reports `stars: 1` for it by contract - and the header then said "★" for a
@@ -4615,7 +4806,7 @@ ok('the drill is still running while it rests', RUN.isDrillRunning() === true);
 
 const packetsAtRest = drillPackets().length;
 const writesAtRest = setsRobot.writes.length;
-eq('the first set sent exactly its two rounds', packetsAtRest, 2);
+eq('the first set sent one gapless packet for its two rounds', packetsAtRest, 1);
 await sleep(1200);
 eq('a rest sends nothing to the robot at all', setsRobot.writes.length, writesAtRest,
    `${setsRobot.writes.length - writesAtRest} writes during the rest`);
@@ -4625,7 +4816,7 @@ ok('and the rest clock moved while it waited', runDisplay() !== '5:00', runDispl
 document.getElementById('btn-skip-rest').click();
 eq('skipping the rest starts the next set at once', RUN.getRunState(), 'running', RUN.getRunState());
 await sleep(200);
-eq('the second set plays its own rounds', drillPackets().length, 4);
+eq('the second set plays its own rounds in one packet', drillPackets().length, 2);
 eq('and the run finishes after both sets', RUN.getRunState(), 'finished', RUN.getRunState());
 eq('the finished card counts the balls from every set', runDisplay(), '4');
 eq('and says how many sets it was', runNoteText(), t('run.setsDone', { n: 2 }));
@@ -4707,6 +4898,475 @@ document.getElementById('input-rest').value = '30';
 
 setRobotPosition(2);
 resetBle();
+
+/* ---- 20d. the robot protocol: gapless packets, reports, pause and 9-ball splits ---- */
+//
+// Every check here drives the real runner against the simulated player in
+// installFakeRobot(): it parses 0x81/0x84, throws balls with reports, obeys
+// pause/continue/stop and answers stop with DONE. Timings are small seams so
+// the whole block stays inside the virtual-time budget.
+{
+    const statsBallsNow = () => JSON.parse(localStorage.getItem('nova_stats') || '{"balls":0}').balls;
+    const freshRobot = async (opts = {}) => {
+        resetBle();
+        const robot = installFakeRobot(opts);
+        await connectDevice();
+        await sleep(30);
+        return robot;
+    };
+    const packets81 = (robot) => robot.writes.filter(w => w[0] === 0x81);
+    const changes84 = (robot) => robot.writes.filter(w => w[0] === 0x84);
+    const commands = (robot, code) => robot.writes.filter(w =>
+        w[0] === 0x80 && w[1] === 1 && w[2] === 0 && w[3] === code);
+    const packetBalls = (packet, offset = 7) => {
+        const list = [];
+        for (let i = offset; i + 24 <= packet.length; i += 24) list.push(packet.slice(i, i + 24));
+        return list;
+    };
+    const packedFor = (ball, stars = 1) => {
+        const b = PB.playbackBall(ball, PB.getPlaybackContext({ stars }));
+        return Array.from(packBall(b[0], b[1], b[2], b[3], b[4], b[5]));
+    };
+    const oneBall = (opts = {}) => makeBall({
+        speed: 5, spin: 2, type: 'top', height: 50, drop: 0, bpm: 60, reps: 1, ...opts
+    });
+    const startRun = (steps, opts = {}) => RUN.startSequence(steps, {
+        label: 'Protocol', key: null, stars: 1, pause: 0, ...opts
+    });
+
+    setRobotPosition(8);
+    PB.resetCalibration();
+
+    /* static reps: one 0x81 with all rounds, and reports count the balls */
+    {
+        const robot = await freshRobot({ simulatePlayer: true, playerBallMs: 2, playerDoneMs: 2, playerStopAckMs: 2 });
+        const before = statsBallsNow();
+        startRun([[oneBall()]], { mode: 'reps', reps: 3, pause: 0 });
+        RUN.skipCountdown();
+        await sleep(55);
+        const sent = packets81(robot);
+        eq('a static reps drill sends exactly one 0x81', sent.length, 1);
+        eq('with mode 1 and all three repetitions', [sent[0][3], sent[0][4]], [1, 3]);
+        eq('and one ball entry', packetBalls(sent[0]).length, 1);
+        eq('the run finishes after that packet DONE', RUN.getRunState(), 'finished');
+        eq('the finished card counts the reported throws', document.getElementById('run-display').textContent, '3');
+        eq('and the statistics count three balls', statsBallsNow() - before, 3);
+        robot.emitBallReport(2, 4, 8);   // a late report after the card is up
+        eq('a late report after the finished card refreshes its count',
+           [document.getElementById('run-display').textContent, statsBallsNow() - before], ['4', 4]);
+        RUN.stopRun();
+        await sleep(20);
+        robot.stopPlayer();
+    }
+
+    /* dynamic: a 0x84 after each repetition except the last, freshly drawn */
+    {
+        const robot = await freshRobot({ simulatePlayer: true, playerBallMs: 2, playerDoneMs: 2, playerStopAckMs: 2 });
+        const vA = oneBall({ drop: -5, height: 40 });
+        const vB = oneBall({ drop: 5, height: 30 });
+        const realRandom = Math.random;
+        const picks = [0, 0.99, 0];   // A, then B, then A again
+        Math.random = () => (picks.length ? picks.shift() : 0);
+        try {
+            startRun([[vA, vB]], { mode: 'reps', reps: 3, pause: 0 });
+            RUN.skipCountdown();
+            await sleep(55);
+        } finally {
+            Math.random = realRandom;
+        }
+        const sent = packets81(robot);
+        const changes = changes84(robot);
+        eq('a dynamic drill still sends one gapless 0x81', sent.length, 1);
+        eq('with its initial variant A', packetBalls(sent[0]), [packedFor(vA)]);
+        eq('and sends one 0x84 after each of the first two repetitions', changes.length, 2);
+        eq('each 0x84 is 24 bytes per ball and has no mode bytes',
+           changes.map(c => [c[0], c[1] | (c[2] << 8), c.length]),
+           [[0x84, 24, 27], [0x84, 24, 27]]);
+        eq('carrying the freshly drawn next rounds B then A',
+           changes.map(c => packetBalls(c, 3)), [[packedFor(vB)], [packedFor(vA)]]);
+        eq('and the run finishes with three reported balls',
+           [RUN.getRunState(), document.getElementById('run-display').textContent], ['finished', '3']);
+        RUN.stopRun();
+        await sleep(20);
+        robot.stopPlayer();
+    }
+
+    /* time mode: one endless 0x81, ended by the stop when the clock runs out */
+    {
+        const robot = await freshRobot({ simulatePlayer: true, playerBallMs: 20, playerDoneMs: 2, playerStopAckMs: 2 });
+        const before = statsBallsNow();
+        startRun([[oneBall()]], { mode: 'time', time: 1, pause: 0 });
+        RUN.skipCountdown();
+        await sleep(10);
+        const sent = packets81(robot);
+        eq('time mode sends one endless 0x81', sent.length, 1);
+        eq('mode 3 with zero repetitions', [sent[0][3], sent[0][4]], [3, 0]);
+        await sleep(1420);
+        eq('the clock ends the run', RUN.getRunState(), 'finished');
+        eq('without sending a second drill packet', packets81(robot).length, 1);
+        ok('and the stop command ended the endless packet', commands(robot, 1).length >= 1);
+        const reported = statsBallsNow() - before;
+        ok('reported throws reached the card and statistics', reported > 0 &&
+           Number(document.getElementById('run-display').textContent) === reported,
+           `${reported} vs ${document.getElementById('run-display').textContent}`);
+        RUN.stopRun();
+        await sleep(20);
+        robot.stopPlayer();
+    }
+
+    /* pause > 0: one packet per round, and the pause is latency-corrected */
+    {
+        const robot = await freshRobot({ simulatePlayer: true, playerBallMs: 2, playerDoneMs: 10, playerStopAckMs: 2 });
+        startRun([[oneBall()]], { mode: 'reps', reps: 2, pause: 0.15 });
+        RUN.skipCountdown();
+        await sleep(140);
+        const sent = packets81(robot);
+        eq('pause > 0 sends one packet per round', sent.length, 2);
+        ok('each packet is one repetition',
+           sent.every(p => p[3] === 1 && p[4] === 1),
+           sent.map(p => `${p[3]}/${p[4]}`).join(','));
+        eq('and both rounds finish the drill', RUN.getRunState(), 'finished');
+        const packetTimes = robot.writes.map((w, i) => w[0] === 0x81 ? robot.writeTimes[i] : null)
+            .filter(t => t !== null);
+        const gap = packetTimes[1] - packetTimes[0];
+        ok('the configured 150 ms pause is corrected by the 110 ms latency + app margin',
+           gap >= 25 && gap < 125, `${gap} ms between packets`);
+        RUN.stopRun();
+        await sleep(20);
+        robot.stopPlayer();
+    }
+
+    /* more than 9 active steps: split evenly, every ball in order, on DONE */
+    {
+        const robot = await freshRobot({});
+        const steps = Array.from({ length: 11 }, (_, i) => [makeBall({
+            speed: 3 + (i % 5) * 0.5, spin: 1, type: 'top',
+            height: 20 + i, drop: -6 + (i % 5), bpm: 60, reps: 1
+        })]);
+        const expected = steps.map(([ball]) => packedFor(ball));
+        const before = statsBallsNow();
+        startRun(steps, { mode: 'reps', reps: 2, pause: 0 });
+        RUN.skipCountdown();
+        await sleep(5);
+        for (let i = 0; i < 4; i++) {
+            robot.emitDone();
+            await sleep(5);
+        }
+        const sent = packets81(robot);
+        eq('an 11-ball drill splits each round into 6 + 5 packets', sent.length, 4);
+        eq('every packet is a single repetition', sent.map(p => p[4]), [1, 1, 1, 1]);
+        eq('with the even 6 + 5 split',
+           sent.map(p => packetBalls(p).length), [6, 5, 6, 5]);
+        eq('round one plays all eleven balls in stored order',
+           [...packetBalls(sent[0]), ...packetBalls(sent[1])], expected);
+        eq('and round two plays the same eleven again',
+           [...packetBalls(sent[2]), ...packetBalls(sent[3])], expected);
+        eq('the finished card counts every planned ball in the DONE-only packets',
+           [RUN.getRunState(), document.getElementById('run-display').textContent], ['finished', '22']);
+        eq('and the statistics count all 22 throws', statsBallsNow() - before, 22);
+        RUN.stopRun();
+        await sleep(5);
+    }
+
+    /* native pause/continue: the same packet pauses, resumes, no ball lost or repeated */
+    {
+        const robot = await freshRobot({ simulatePlayer: true, playerBallMs: 20, playerDoneMs: 5, playerStopAckMs: 5 });
+        const before = statsBallsNow();
+        const ball = oneBall({ reps: 4 });
+        startRun([[ball]], { mode: 'reps', reps: 1, pause: 0 });
+        RUN.skipCountdown();
+        await sleep(25);
+        eq('one throw of the four has been reported', statsBallsNow() - before, 1);
+        RUN.togglePause();
+        await sleep(5);
+        eq('PAUSE sends 80 01 00 02', commands(robot, 2)[0], [0x80, 1, 0, 2]);
+        eq('and only once', commands(robot, 2).length, 1);
+        eq('the overlay is paused', RUN.getRunState(), 'paused');
+        await sleep(60);
+        eq('the robot throws nothing more while paused', robot.player.threw, 1);
+        eq('and no ball is counted while paused', statsBallsNow() - before, 1);
+        RUN.togglePause();
+        await sleep(5);
+        eq('RESUME sends 80 01 00 03', commands(robot, 3)[0], [0x80, 1, 0, 3]);
+        eq('and resumes without replaying a packet', packets81(robot).length, 1);
+        eq('the overlay is running again', RUN.getRunState(), 'running');
+        await sleep(130);
+        eq('the ball\'s own reps are counted as real throws',
+           [robot.player.threw, statsBallsNow() - before], [4, 4]);
+        eq('and the finished card shows four balls',
+           [RUN.getRunState(), document.getElementById('run-display').textContent], ['finished', '4']);
+        RUN.stopRun();
+        await sleep(10);
+        robot.stopPlayer();
+    }
+
+    /* stopping halfway counts only what was thrown, including a late report in the window */
+    {
+        const robot = await freshRobot({
+            simulatePlayer: true, playerBallMs: 15, playerDoneMs: 5,
+            playerStopAckMs: 12, playerStopExtraReport: true
+        });
+        const before = statsBallsNow();
+        startRun([[oneBall({ reps: 5 })]], { mode: 'reps', reps: 1, pause: 0 });
+        RUN.skipCountdown();
+        await sleep(20);
+        eq('one ball was thrown before the stop', statsBallsNow() - before, 1);
+        RUN.stopRun();
+        await sleep(35);
+        eq('the stop counts only the thrown ball plus the late report, not all five planned',
+           statsBallsNow() - before, 2);
+        ok('a stop command went out', commands(robot, 1).length >= 1);
+        eq('the run is closed', RUN.getRunState(), 'closed');
+        robot.stopPlayer();
+    }
+
+    /* a stop's DONE is swallowed; a quick next run waits for it, then plays its own packet */
+    {
+        const robot = await freshRobot({ simulatePlayer: true, playerBallMs: 40, playerDoneMs: 5, playerStopAckMs: 30 });
+        const before = statsBallsNow();
+        const first = oneBall({ drop: -4 });
+        const second = oneBall({ drop: 4 });
+        startRun([[first]], { mode: 'reps', reps: 3, pause: 0 });
+        RUN.skipCountdown();
+        await sleep(5);
+        RUN.stopRun();
+        startRun([[second]], { mode: 'reps', reps: 1, pause: 0, label: 'Second' });
+        RUN.skipCountdown();
+        await sleep(10);
+        eq('the next run waits for the stop DONE instead of sending inside the window',
+           packets81(robot).length, 1);
+        await sleep(100);
+        const sent = packets81(robot);
+        eq('then it sends its own single-round packet', sent.length, 2);
+        ok('which is the new drill, one repetition',
+           sent[1][3] === 1 && sent[1][4] === 1 && packetBalls(sent[1]).length === 1,
+           `${sent[1]?.[3]}/${sent[1]?.[4]}`);
+        eq('the stale stop DONE never ended or advanced it', RUN.getRunState(), 'finished');
+        eq('and only the new run\'s one report is counted', statsBallsNow() - before, 1);
+        RUN.stopRun();
+        await sleep(10);
+        robot.stopPlayer();
+    }
+
+    /* firmware with no reports: 10 s fallback (shortened by the seam), one packet per round */
+    {
+        RUN.setReportTimeout(20);
+        try {
+            const robot = await freshRobot({
+                simulatePlayer: true, playerReports: false,
+                playerBallMs: 12, playerDoneMs: 2, playerStopAckMs: 2
+            });
+            const before = statsBallsNow();
+            startRun([[oneBall()]], { mode: 'reps', reps: 3, pause: 0 });
+            RUN.skipCountdown();
+            await sleep(100);
+            const sent = packets81(robot);
+            eq('the gapless packet goes out first', [sent.length >= 1 && sent[0][4], sent[0][3]], [3, 1]);
+            ok('then the fallback stops it and sends one packet per round',
+               sent.length === 4 && sent.slice(1).every(p => p[3] === 1 && p[4] === 1),
+               sent.map(p => `${p[3]}/${p[4]}`).join(','));
+            ok('the stop was sent when the fallback fired', commands(robot, 1).length >= 1);
+            eq('DONE with zero reports counts each packet\'s planned throws',
+               [RUN.getRunState(), statsBallsNow() - before], ['finished', 3]);
+            eq('and the finished card shows three balls', document.getElementById('run-display').textContent, '3');
+            RUN.stopRun();
+            robot.stopPlayer();
+        } finally {
+            RUN.setReportTimeout(10000);
+        }
+        // The no-reports flag belongs to the connection: a fresh robot is gapless again.
+        const robot = await freshRobot({ simulatePlayer: true, playerBallMs: 2, playerDoneMs: 2, playerStopAckMs: 2 });
+        startRun([[oneBall()]], { mode: 'reps', reps: 2, pause: 0 });
+        RUN.skipCountdown();
+        await sleep(40);
+        const sent = packets81(robot);
+        eq('a new connection resets the no-reports flag', [sent.length, sent[0]?.[4]], [1, 2]);
+        RUN.stopRun();
+        await sleep(10);
+        robot.stopPlayer();
+    }
+
+    /* upper-case characteristic UUIDs, and a notification that is only a DataView slice */
+    {
+        const robot = await freshRobot({
+            upperCaseUuids: true, notifyByteOffset: 5,
+            simulatePlayer: true, playerBallMs: 2, playerDoneMs: 2, playerStopAckMs: 2
+        });
+        eq('upper-case characteristic UUIDs still connect', bleState.phase, 'ready');
+        const before = statsBallsNow();
+        startRun([[oneBall()]], { mode: 'reps', reps: 1, pause: 0 });
+        RUN.skipCountdown();
+        await sleep(40);
+        eq('a notification with a byteOffset still delivers reports and DONE',
+           [RUN.getRunState(), statsBallsNow() - before], ['finished', 1]);
+        RUN.stopRun();
+        await sleep(10);
+        robot.stopPlayer();
+    }
+
+    /* sendPacket prefers the acknowledged write when the characteristic offers it */
+    {
+        resetBle();
+        const withResponse = installFakeRobot({ writeMode: 'withResponse' });
+        await connectDevice();
+        await sleep(30);
+        ok('sendPacket prefers writeValueWithResponse when properties.write',
+           withResponse.methodsUsed.length > 0 && withResponse.methodsUsed.every(m => m === 'writeValueWithResponse'),
+           withResponse.methodsUsed.join(','));
+
+        resetBle();
+        const withoutResponse = installFakeRobot({ writeMode: 'withoutResponse' });
+        await connectDevice();
+        await sleep(30);
+        ok('and uses writeValueWithoutResponse when that is what the robot offers',
+           withoutResponse.methodsUsed.length > 0 && withoutResponse.methodsUsed.every(m => m === 'writeValueWithoutResponse'),
+           withoutResponse.methodsUsed.join(','));
+        resetBle();
+    }
+
+    /* iOS waits 300 ms after notifications before greeting, only if still in handshake */
+    {
+        const savedUa = navigator.userAgent;
+        Object.defineProperty(navigator, 'userAgent', {
+            configurable: true,
+            value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'
+        });
+        try {
+            resetBle();
+            const iosRobot = installFakeRobot({ replyToHandshake: true, serialOnSubscribe: true });
+            await connectDevice();
+            eq('an iPhone robot that greets during the wait still reaches ready', bleState.phase, 'ready');
+            ok('and no second 0x07 greeting is sent after the state moved on',
+               !iosRobot.writes.some(w => w[0] === 0x07 && w.length === 4 && w[1] === 0 && w[2] === 0));
+
+            resetBle();
+            const silentIos = installFakeRobot({ replyToHandshake: true, serialOnSubscribe: false });
+            const pending = connectDevice();
+            await sleep(50);
+            ok('the iOS greeting waits before going out',
+               !silentIos.writes.some(w => w[0] === 0x07));
+            await sleep(300);
+            await pending;
+            ok('then sends 0x07 if the handshake is still waiting for it',
+               silentIos.writes.some(w => w[0] === 0x07));
+            disconnectDevice();
+            await sleep(10);
+        } finally {
+            Object.defineProperty(navigator, 'userAgent', { configurable: true, value: savedUa });
+            resetBle();
+        }
+    }
+
+    ok('the missing Web Bluetooth message names Bluefy for iPhone in both languages',
+       /Bluefy/.test(t('ble.unsupported')) && /Bluefy/.test(en.ble.unsupported) && /Bluefy/.test(es.ble.unsupported));
+
+    /* the editor's quiet 9-ball line, and Test drill's split/abandon rules */
+    {
+        const robot = await freshRobot({});
+        const editorKey = 'cust_A__protocol_editor';
+        currentDrills[editorKey] = { 1: [[oneBall()]], 2: [], 3: [], random: false };
+        openEditor(editorKey);
+        const noteOf = () => document.getElementById('editor-ball-limit-note');
+        ok('a short drill shows no packet-limit text',
+           !!noteOf() && noteOf().hidden && noteOf().textContent === '');
+        for (let i = 0; i < 8; i++) window.handleAddSequenceStep(0);   // 9 steps
+        ok('nine active balls still show no line', noteOf().hidden);
+        window.handleAddSequenceStep(0);                               // 10 steps
+        ok('more than nine active balls show one quiet line, not a tooltip',
+           !noteOf().hidden && noteOf().textContent === t('editor.packetLimit', { n: 9 })
+           && !noteOf().title,
+           noteOf().textContent);
+        window.handleToggleBallActive(0);                              // 9 active again
+        ok('toggling one off hides it again', noteOf().hidden);
+        window.handleToggleBallActive(0);                              // 10 active
+        ok('toggling it back shows it again', !noteOf().hidden);
+        window.handleDeleteBall(0, 0);                                 // 9 active
+        ok('removing a ball hides it again', noteOf().hidden);
+        window.handleAddSequenceStep(0);                               // 10 active
+
+        const noteBeforeEdit = noteOf();
+        const speedInp = document.getElementById('inp-speed-0-0');
+        speedInp.value = '4';
+        window.handleEditorInput(0, 0, B.SPEED, '4', speedInp);
+        ok('a field edit leaves the line (and its node) alone',
+           noteOf() === noteBeforeEdit && !noteOf().hidden);
+        window.handleAddSequenceStep(0);                               // 11 steps
+
+        const beforeStats = statsBallsNow();
+        const beforeRunState = RUN.getRunState();
+        await window.handleTestCombo();
+        await sleep(5);
+        let sentTest = packets81(robot);
+        eq('Test drill splits 11 balls into two packets and sends the first',
+           [sentTest.length, packetBalls(sentTest[0]).length], [1, 6]);
+        robot.emitBallReport(0, 4, 8);
+        eq('reports during a test do not count in the statistics', statsBallsNow(), beforeStats);
+        robot.emitDone();
+        await sleep(5);
+        sentTest = packets81(robot);
+        eq('its DONE sends the second 6/5 packet',
+           [sentTest.length, packetBalls(sentTest[1]).length], [2, 5]);
+        robot.emitDone();
+        await sleep(5);
+        eq('and the test finishes without starting or ending a run',
+           [RUN.getRunState(), RUN.isDrillRunning(), statsBallsNow()],
+           [beforeRunState, false, beforeStats]);
+
+        // Another test begins: only the new queue answers the next DONE.
+        const base = packets81(robot).length;
+        await window.handleTestCombo();
+        await sleep(5);
+        await window.handleTestCombo();
+        await sleep(5);
+        eq('another Test begins its own first packet', packets81(robot).length, base + 2);
+        robot.emitDone();
+        await sleep(5);
+        eq('and its DONE advances the new test, not the abandoned one', packets81(robot).length, base + 3);
+        robot.emitDone();
+        await sleep(5);
+        eq('then the second packet finishes it', packets81(robot).length, base + 3);
+
+        // A run starting abandons the test.
+        await window.handleTestCombo();
+        await sleep(5);
+        const beforeRunStart = packets81(robot).length;
+        startRun([[oneBall()]], { mode: 'reps', reps: 1, pause: 0 });
+        eq('a run starts in its countdown', RUN.getRunState(), 'countdown');
+        robot.emitDone();
+        await sleep(5);
+        eq('its start abandons the test: no follow-up test packet goes out',
+           packets81(robot).length, beforeRunStart);
+        eq('and the run is still in its countdown', RUN.getRunState(), 'countdown');
+        RUN.stopRun();
+
+        // A dropped link abandons the test too.
+        await window.handleTestCombo();
+        await sleep(5);
+        const beforeDrop = packets81(robot).length;
+        robot.gatt.disconnect();
+        await sleep(20);
+        robot.emitDone();
+        await sleep(5);
+        eq('a dropped link abandons the test', packets81(robot).length, beforeDrop);
+        closeEditor();
+        delete currentDrills[editorKey];
+        resetBle();
+    }
+
+    // Restore the shared setup/position the later blocks expect.
+    document.getElementById('input-reps').value = '10';
+    document.getElementById('input-pause').value = '0';
+    document.getElementById('input-time').value = '60';
+    document.getElementById('input-sets').value = '1';
+    document.getElementById('input-rest').value = '30';
+    RUN.setReportTimeout(10000);
+    setRobotPosition(2);
+    resetBle();
+    // Wait out any real wake-lock request the runs above started, so the
+    // owner-keyed wake-lock block below starts with no shared pending promise.
+    await LOCK.acquireScreenLock();
+    LOCK.releaseScreenLock();
+}
 
 /* --- the wake lock is owner-keyed, not one shared flag --- */
 let lockRequests = 0;

@@ -282,7 +282,7 @@ export const es = {
     // --- bluetooth.js: los mensajes de una conexion fallida ---
     ble: {
         pickerFailed: 'No se pudo abrir el selector de dispositivos',
-        unsupported: 'Este navegador no puede hablar con el robot. Abrí la app en Chrome en Android.',
+        unsupported: 'Este navegador no puede hablar con el robot. Abrí la app en Chrome en Android o en Bluefy en iPhone.',
         noAnswer: 'El robot no respondió. Acercalo, fijate que esté encendido y probá de nuevo.',
         noAuthorise: 'Conectado al robot, pero no terminó la autorización. Probá de nuevo.',
         alreadyConnected: 'Ese robot sigue conectado en otra pestaña. Desconectalo y probá de nuevo.',
@@ -317,6 +317,7 @@ export const es = {
         starsModifier: '{stars} · más velocidad y efecto',
         robot: 'Robot: {position}',
         connectToTest: 'Conectá el robot para probar',
+        packetLimit: 'El robot toma {n} pelotas por vez, así que los ejercicios más largos tienen una pausa muy corta.',
         more: 'Más opciones'
     },
 

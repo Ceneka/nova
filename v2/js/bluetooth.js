@@ -1,6 +1,7 @@
-import { SERVICE_UUID, UUID_S, UUID_N, UUID_W, SALT, MSG_DONE } from './constants.js';
+import { SERVICE_UUID, UUID_S, UUID_N, UUID_W, SALT } from './constants.js';
 import { log, showToast, MD5, clamp } from './utils.js';
-import { handleDone } from './runner.js';
+import { handleDone, handleBallReport } from './runner.js';
+import { containsDone, parseBallReport } from './packets.js';
 import { startSession } from './state.js'; // <--- ADDED IMPORT
 // Aliased: state.js already has a startSession() that snapshots the counters
 // for the summary modal. These two are the start/end of the *stored* training
@@ -34,6 +35,24 @@ let HANDSHAKE_TIMEOUT = 10000;
 // attempted anyway. Short on purpose: it can only shorten a reconnect, and a
 // number big enough to notice would make "Connect" feel slower than the picker.
 let ADVERTISE_WAIT = 600;
+
+/**
+ * iPhone/iPad Safari (and Bluefy, which runs on its engine) reports UUIDs in
+ * upper case and needs a breath after enabling notifications before the
+ * greeting byte goes out. Nothing else waits.
+ */
+const IOS_START_DELAY = 300;
+function isIOS() {
+    if (typeof navigator === 'undefined') return false;
+    const ua = String(navigator.userAgent || '');
+    if (/iPhone|iPad|iPod/i.test(ua)) return true;
+    // iPadOS 13+ reports a Macintosh UA with touch points.
+    return /Macintosh|MacIntel/i.test(ua) && Number(navigator.maxTouchPoints) > 1;
+}
+
+function sameUuid(a, b) {
+    return String(a || '').toLowerCase() === String(b || '').toLowerCase();
+}
 
 /** Test seam so the watchdog can be exercised without a 10s wait. */
 export function setConnectTimeouts(connectMs, handshakeMs) {
@@ -230,10 +249,10 @@ async function linkDevice(device) {
         let notifyChar = null;
         let writeChar = null;
         for (const c of chars) {
-            if (c.uuid === UUID_N) {
+            if (sameUuid(c.uuid, UUID_N)) {
                 c.addEventListener('characteristicvaluechanged', onNotify);
                 notifyChar = c;
-            } else if (c.uuid === UUID_W) {
+            } else if (sameUuid(c.uuid, UUID_W)) {
                 writeChar = c;
             }
         }
@@ -251,6 +270,12 @@ async function linkDevice(device) {
         startWatchdog(HANDSHAKE_TIMEOUT, t('ble.noAuthorise'));
 
         await notifyChar.startNotifications();
+        if (isIOS()) {
+            await new Promise(resolve => setTimeout(resolve, IOS_START_DELAY));
+            // The greeting can arrive during the wait and move the state on;
+            // a second 0x07 then would restart a handshake already in flight.
+            if (bleState.handshakeState !== 'handshake') return null;
+        }
         await sendPacket([0x07, 0, 0, 0]); // Start handshake
         return null;
     } catch (e) {
@@ -359,6 +384,20 @@ function onDisconnect() {
     document.dispatchEvent(new CustomEvent('robot-link-lost'));
 }
 
+/** The write method this characteristic supports, preferring acknowledged writes. */
+function writerFor(char) {
+    if (!char) return null;
+    const props = char.properties || {};
+    if (props.write && typeof char.writeValueWithResponse === 'function') {
+        return (value) => char.writeValueWithResponse(value);
+    }
+    if (props.writeWithoutResponse && typeof char.writeValueWithoutResponse === 'function') {
+        return (value) => char.writeValueWithoutResponse(value);
+    }
+    if (typeof char.writeValue === 'function') return (value) => char.writeValue(value);
+    return null;
+}
+
 export function sendPacket(data) {
     if(!bleState.writeChar) return Promise.reject("No Write Char");
     const arr = new Uint8Array(data);
@@ -368,7 +407,9 @@ export function sendPacket(data) {
     const send = () => {
         if (!bleState.writeChar) return false;
         try {
-            return Promise.resolve(bleState.writeChar.writeValue(arr))
+            const write = writerFor(bleState.writeChar);
+            if (!write) return false;
+            return Promise.resolve(write(arr))
                 .catch(e => log("TX Error: " + e));
         } catch (e) {
             // A synchronous throw from a disconnected characteristic must not
@@ -382,13 +423,18 @@ export function sendPacket(data) {
 }
 
 function onNotify(e) {
-    const buf = e.target.value.buffer;
-    const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2,'0')).join('');
+    const value = e.target && e.target.value;
+    if (!value) return;
+    // A notification's DataView may be a window into a larger buffer; only
+    // its own byteOffset/byteLength are the packet.
+    const bytes = ArrayBuffer.isView(value)
+        ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+        : new Uint8Array(value);
 
     // Handshake Sequence
     if(bleState.handshakeState === "handshake") {
         const td = new TextDecoder();
-        const str = td.decode(buf);
+        const str = td.decode(bytes);
         if(str.length > 18) {
             const serial = str.slice(6,18);
             const code = str.slice(18);
@@ -420,8 +466,10 @@ function onNotify(e) {
         setPhase('ready', t('status.connected'));
     }
 
-    // Drill execution callback
-    if (hex.includes(MSG_DONE)) {
+    // A ball report counts throws and drives the round; DONE is byte-aligned.
+    const report = parseBallReport(bytes);
+    if (report) handleBallReport(report);
+    if (containsDone(bytes)) {
         handleDone();
     }
 }

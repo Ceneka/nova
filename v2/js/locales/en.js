@@ -260,7 +260,9 @@ export const en = {
         pickerFailed: 'Could not open the device picker',
         // Every iOS browser, and any desktop browser without Web Bluetooth.
         // "Pick your robot…" for a picker that cannot open is a dead spinner.
-        unsupported: 'This browser cannot talk to the robot. Open the app in Chrome on Android.',
+        // The missing-Web-Bluetooth sentence names Bluefy: an iPhone can run
+        // the app there, so it is not a generic "not supported".
+        unsupported: 'This browser cannot talk to the robot. Open the app in Chrome on Android, or in Bluefy on iPhone.',
         noAnswer: 'The robot did not answer. Move it closer, make sure it is on, then try again.',
         noAuthorise: 'Connected to the robot but it did not finish authorising. Try again.',
         alreadyConnected: 'That robot is still connected to another tab. Disconnect it and try again.',
@@ -293,6 +295,7 @@ export const en = {
         starsModifier: '{stars} · more speed and spin',
         robot: 'Robot: {position}',
         connectToTest: 'Connect the robot to test',
+        packetLimit: 'The robot takes {n} balls at a time, so longer drills have a very short break.',
         more: 'More options'
     },
 
